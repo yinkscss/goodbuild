@@ -13,15 +13,18 @@ export interface CashOutSummary { id: string; status: string; amountG: number; n
 interface Info { amountG: number; banks: Bank[]; limits: { minimumG: number; maximumG: number }; quote: Quote; networkFee: { enough: boolean } | null }
 interface Started { cashOut: CashOutSummary; transaction: CashOutTx; order: CashOutOrder; testMode: boolean; fees: Quote["fees"] }
 
-class ApiError extends Error {}
+class ApiError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
 async function api<T>(url: string, body?: unknown): Promise<T> {
   const res = await fetch(url, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : { cache: "no-store" });
   const data = await res.json().catch(() => null);
-  if (!res.ok) throw new ApiError(data?.message ?? "Something went wrong. Please try again.");
+  if (!res.ok) throw new ApiError(data?.message ?? "Something went wrong. Please try again.", data?.code);
   return data as T;
 }
 
 const LAST_BANK = "goodbuild:cashout-bank"; // the bank only, never the account number
+const GOODDOLLAR_WALLET_URL = "https://wallet.gooddollar.org";
 const field = "w-full rounded-block border border-grey-200 bg-surface px-3 py-2 text-sm";
 const primary = "rounded-full bg-violet px-5 py-2 text-sm font-medium text-white disabled:opacity-50";
 
@@ -45,27 +48,27 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   const [verified, setVerified] = React.useState<{ key: string; name: string } | null>(null);
   const name = verified && verified.key === `${bank}:${number}` ? verified.name : "";
   const [busy, setBusy] = React.useState("");
-  const [error, setError] = React.useState("");
+  const [error, setError] = React.useState<Error | null>(null);
   const [final, setFinal] = React.useState<CashOutSummary | null>(null);
   const attempt = React.useRef("");
 
   async function begin() {
-    setOpen(true); setError(""); setFinal(null); setVerified(null); setInfo(null);
+    setOpen(true); setError(null); setFinal(null); setVerified(null); setInfo(null);
     attempt.current = crypto.randomUUID().replaceAll("-", "");
     try {
       const i = await api<Info>(`/api/ambassador/cashout?payoutId=${payoutId}`);
       setInfo(i);
       try { const last = localStorage.getItem(LAST_BANK); if (last && i.banks.some(b => b.code === last)) setBankState(last); } catch { /* private mode */ }
     }
-    catch (e) { setError((e as Error).message); }
+    catch (e) { setError(e as Error); }
   }
   // The bank's own name for the account, so a typo never sends money to a stranger.
   React.useEffect(() => {
     if (!bank || !/^\d{10}$/.test(number)) return;
     let stop = false;
     api<{ accountName: string }>("/api/ambassador/cashout", { action: "verify", bankCode: bank, accountNumber: number })
-      .then(r => { if (!stop) { setError(""); setVerified({ key: `${bank}:${number}`, name: r.accountName }); } })
-      .catch(e => { if (!stop) setError((e as Error).message); });
+      .then(r => { if (!stop) { setError(null); setVerified({ key: `${bank}:${number}`, name: r.accountName }); } })
+      .catch(e => { if (!stop) setError(e as Error); });
     return () => { stop = true; };
   }, [bank, number]);
 
@@ -79,7 +82,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   }
   async function confirm() {
     if (!info || !name) return;
-    setError(""); setBusy("Getting your cash out ready…");
+    setError(null); setBusy("Getting your cash out ready…");
     try {
       const started = await api<Started>("/api/ambassador/cashout", { action: "start", payoutId, bankCode: bank, accountNumber: number, feePercentShown: info.quote.feePercent, attemptKey: attempt.current });
       const amountWei = parseUnits(String(amountG), 18);
@@ -103,7 +106,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
       }
       await track(started.cashOut.id);
       onChanged();
-    } catch (e) { setError((e as Error).message); }
+    } catch (e) { setError(e as Error); }
     finally { setBusy(""); }
   }
 
@@ -141,7 +144,13 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
               {name && <p className="text-sm">Account name: <span className="font-semibold">{name}</span></p>}
               <button className={`${primary} w-full`} disabled={!!busy || !name || low || (!!info.networkFee && !info.networkFee.enough)} onClick={() => void confirm()}>{busy || `Cash out ${formatNaira(naira)}`}</button>
             </div>}
-          {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+          {error && <p role="alert" className="text-sm text-danger">{error.message}</p>}
+          {error instanceof ApiError && error.code === "not_verified" && (
+            <div className="space-y-2">
+              <a className={`${primary} inline-block`} href={GOODDOLLAR_WALLET_URL} target="_blank" rel="noreferrer">Verify with GoodDollar</a>
+              <p className="text-sm text-grey-600">Use the wallet that received this payout. After verifying, return here and tap Cash out again.</p>
+            </div>
+          )}
           <p className="text-center text-[11px] text-grey-600">Powered by GoodCash</p>
         </DialogContent>
       </Dialog>

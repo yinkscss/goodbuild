@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { GoodCashError, getTopUp, goodCashConfig, isTestKey, topUpBelongsTo, topUpQuote } from "./client";
+import { cashOutApi, GoodCashError, getTopUp, goodCashConfig, isTestKey, topUpBelongsTo, topUpQuote } from "./client";
 
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const cfg = { publishableKey: "gc_pk_test_abc", origin: "https://goodbuildit.xyz" };
@@ -57,5 +57,13 @@ describe("getTopUp", () => {
     const wallet = "0xAbC" + "1".repeat(37);
     expect(topUpBelongsTo({ wallet }, wallet.toLowerCase())).toBe(true);
     expect(topUpBelongsTo({ wallet }, "0x" + "2".repeat(40))).toBe(false);
+  });
+});
+
+it("uses the cash-out retry message for upstream server errors", async () => {
+  const fetcher = vi.fn().mockResolvedValue(json(500, { error: { message: "Internal provider error" } }));
+  await expect(cashOutApi.limits({ ...cfg, secretKey: "gc_sk_test_z" }, fetcher)).rejects.toMatchObject({
+    status: 503,
+    message: "Cashing out is busy right now. Please try again in a moment.",
   });
 });

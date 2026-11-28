@@ -3,7 +3,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { parseUnits } from "viem";
 import type { Db } from "@/server/db/client";
 import { ambassadorAudit as audit, ambassadorCashouts as cashouts, ambassadorPayouts as payouts } from "@/server/db/ambassador-schema";
-import { cashOutApi, cashOutMode, GoodCashError, type GcCashOut } from "@/server/goodcash/client";
+import { cashOutApi, cashOutMode, type GcCashOut } from "@/server/goodcash/client";
 import { checkCashOutTx, isFinalStatus } from "@/lib/goodcash/cashout";
 import { AmbassadorError } from "@/server/ambassador/service";
 
@@ -84,14 +84,7 @@ export async function startCashOut(
   if (p.amountG > limits.maximumG) throw new AmbassadorError(`The most you can cash out at once is ${limits.maximumG.toLocaleString("en-US")} G$. Message us on Telegram and we'll help.`);
 
   const attempt = `gb_${input.attemptKey}`;
-  let created;
-  try {
-    created = await api.create({ wallet: p.wallet, amountG: String(p.amountG), recipient: { bankCode: input.bankCode, accountNumber: input.accountNumber, accountName }, partnerRef: attempt, feePercentShown: input.feePercentShown }, attempt);
-  } catch (e) {
-    if (e instanceof GoodCashError && e.gcCode === "fee_mismatch") throw new AmbassadorError("The price just changed. Go back and look at the new amount.");
-    if (e instanceof GoodCashError && e.gcCode === "insufficient_balance") throw new AmbassadorError("The G$ isn't in your wallet any more. Check your wallet balance.");
-    throw e;
-  }
+  const created = await api.create({ wallet: p.wallet, amountG: String(p.amountG), recipient: { bankCode: input.bankCode, accountNumber: input.accountNumber, accountName }, partnerRef: attempt, feePercentShown: input.feePercentShown }, attempt);
   const check = checkCashOutTx(created.transaction, created.order, parseUnits(String(p.amountG), 18), { testMode: mode === "test" });
   if (!check.ok) {
     console.error(`[ambassador cashout] refused GoodCash transaction ${created.id}: ${check.reason}`);

@@ -146,7 +146,8 @@ async function secretCall<T>(path: string, init: { method?: string; body?: unkno
     const err = body?.error;
     console.warn("goodcash cash-out: refused", path, res.status, err?.code ?? "unknown", err?.detail ?? "");
     const client = res.status >= 400 && res.status < 500;
-    throw new GoodCashError(client ? "bad_request" : "unavailable", err?.message?.slice(0, 200) ?? CASHOUT_BUSY, client ? 400 : 503, err?.code);
+    const message = client && typeof err?.message === "string" && err.message.trim() ? err.message : CASHOUT_BUSY;
+    throw new GoodCashError(client ? "bad_request" : "unavailable", message, client ? 400 : 503, err?.code);
   }
   return body;
 }
