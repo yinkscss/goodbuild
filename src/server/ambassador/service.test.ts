@@ -37,10 +37,20 @@ it("reserves all available earnings once, releases rejected requests, and guards
  await changePayout(db,a.id,p.id,"reject","Incorrect request");
  expect((await ambassadorDashboard(db,a.id)).availableG).toBe(30000);
  const next = await requestPayout(db,a.id); await changePayout(db,a.id,next.id,"process");
- await expect(changePayout(db,a.id,next.id,"reject","no")).rejects.toThrow(/processing/);
- await expect(changePayout(db,a.id,next.id,"reconcile","")).rejects.toThrow(/reason/);
- await changePayout(db,a.id,next.id,"reconcile","Checked wallet and pending transactions; no payment sent");
+ await expect(changePayout(db,a.id,next.id,"reject","no")).rejects.toThrow(/accepted/);
+ await changePayout(db,a.id,next.id,"reconcile");
  const [row] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,next.id)); expect(row.status).toBe("requested");
+});
+
+it("marks a payout sent without a transaction link, and a decline needs a reason", async () => {
+ const db = database.db; const a = await person();
+ for(let i=0;i<5;i++) { const b = await person(); const [r] = await db.insert(referrals).values({referrerUserId:a.id,refereeUserId:b.id}).returning(); await db.insert(ambassadorEarnings).values({referralId:r.id,userId:a.id,root:b.goodidRoot!}); }
+ const p = await requestPayout(db,a.id);
+ await expect(changePayout(db,a.id,p.id,"reject","")).rejects.toThrow(/why/);
+ await expect(confirmPayout(db,a.id,p.id)).rejects.toThrow(/Accept/);
+ await changePayout(db,a.id,p.id,"process"); await confirmPayout(db,a.id,p.id); await confirmPayout(db,a.id,p.id);
+ const [paid] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,p.id));
+ expect(paid.status).toBe("paid"); expect(paid.txHash).toBeNull();
 });
 
 it("verifies exact G$ receipt evidence with finality and makes confirmation idempotent", async () => {

@@ -81,24 +81,30 @@ export async function changePayout(db: Db, actorId: string, id: string, action: 
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, id));
     if (!p) throw new AmbassadorError("Payout request not found.");
     const expected = action === "reconcile" ? "processing" : "requested";
-    if (p.status !== expected) throw new AmbassadorError(`This request is ${p.status}. Refresh before taking action.`);
-    if (action !== "process" && !reason?.trim()) throw new AmbassadorError("A reason is required.");
+    if (p.status !== expected) throw new AmbassadorError(`This request was already ${({ requested: "waiting", processing: "accepted", paid: "marked sent", rejected: "declined" } as Record<string, string>)[p.status] ?? p.status}. Refresh the page.`);
+    if (action === "reject" && !reason?.trim()) throw new AmbassadorError("Tell them why, so they know what to do next.");
     const status = action === "process" ? "processing" : action === "reject" ? "rejected" : "requested";
     await tx.update(payouts).set({ status, reason: reason?.trim() ?? null }).where(eq(payouts.id, id));
     if (action === "reject") await tx.update(earnings).set({ payoutId: null }).where(eq(earnings.payoutId, id));
-    await record(tx, actorId, action, reason?.trim() ?? "Payment processing started", id);
+    await record(tx, actorId, action, reason?.trim() ?? (action === "process" ? "Accepted" : "Sent back to review"), id);
   });
 }
 
-export async function confirmPayout(db: Db, actorId: string, id: string, hash: Hex) {
+/** Marks a payout sent. With a transaction hash the transfer is checked on Celo first; without one the admin's word is recorded (GoodCash still checks the balance before any cash out). */
+export async function confirmPayout(db: Db, actorId: string, id: string, hash?: Hex) {
   // Serialize confirmation with all state changes, including reconciliation and rejection.
   return db.transaction(async raw => {
     const tx = raw as unknown as Db;
     await lock(tx);
     const [p] = await tx.select().from(payouts).where(eq(payouts.id, id));
     if (!p) throw new AmbassadorError("Payout request not found.");
-    if (p.status === "paid" && p.txHash === hash.toLowerCase()) return;
-    if (p.status !== "processing") throw new AmbassadorError("Mark this request Processing before recording payment.");
+    if (p.status === "paid" && (!hash || p.txHash === hash.toLowerCase())) return;
+    if (p.status !== "processing") throw new AmbassadorError("Accept this request first.");
+    if (!hash) {
+      await tx.update(payouts).set({ status: "paid", paidAt: new Date() }).where(eq(payouts.id, id));
+      await record(tx, actorId, "paid", JSON.stringify({ amountG: p.amountG, checked: false }), id);
+      return;
+    }
     // The admin wallets are the payout wallets: the admin pays by hand from one of them. AMBASSADOR_PAYOUT_WALLETS is only an optional override.
     const override = (process.env.AMBASSADOR_PAYOUT_WALLETS ?? "").split(",").map(x => x.trim().toLowerCase()).filter(x => isAddress(x));
     const senders = override.length ? override : [...adminWallets()];
@@ -172,6 +178,9 @@ export async function adminAmbassadors(db: Db, wallet?: string, page = 0) {
 export async function payoutQueue(db: Db, page = 0) {
   const rows = await db.select().from(payouts).where(sql`${payouts.status} in ('requested','processing')`).orderBy(payouts.createdAt).limit(25).offset(page * 25);
   return rows.map(p => ({ ...p, overdue: Date.now() > p.createdAt.getTime() + 86400000 }));
+}
+export async function recentPayouts(db: Db) {
+  return db.select().from(payouts).where(sql`${payouts.status} in ('paid','rejected')`).orderBy(desc(payouts.createdAt)).limit(10);
 }
 export async function payoutAudit(db: Db, userId: string) {
   return db.select({ action: audit.action, detail: audit.detail, at: audit.createdAt, actorId: audit.actorId, payoutId: audit.payoutId }).from(audit).innerJoin(payouts, eq(payouts.id, audit.payoutId)).where(eq(payouts.userId, userId)).orderBy(desc(audit.createdAt)).limit(100);

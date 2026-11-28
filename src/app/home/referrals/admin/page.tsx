@@ -1,15 +1,15 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/home/app-shell";
-import { AmbassadorDashboard } from "@/components/referral/ambassador-dashboard";
+import { AdminPayouts } from "@/components/referral/admin-payouts";
 import { requireSession } from "@/server/auth/http";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 export const metadata = { title: "Ambassador admin · GoodBuild" };
 async function Admin() {
   const session = await requireSession();
   if (!isAdminWallet(session.user.wallet)) notFound();
-  return <AmbassadorDashboard admin />;
+  return <AdminPayouts />;
 }
 export default function AdminPage() {
-  return <AppShell active="home"><h1 className="display text-3xl font-bold">Ambassador payouts</h1><Suspense fallback={<p>Loading…</p>}><Admin /></Suspense></AppShell>;
+  return <AppShell active="home"><h1 className="display text-3xl font-bold">Ambassador payouts</h1><p className="mt-2 text-sm text-grey-600">Accept a request, send the G$, then tell us you sent it. They can then cash out.</p><Suspense fallback={<p>Loading…</p>}><Admin /></Suspense></AppShell>;
 }
