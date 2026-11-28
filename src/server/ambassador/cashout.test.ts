@@ -9,7 +9,8 @@ import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/te
 import { users } from "@/server/db/schema";
 import { ambassadorCashouts, ambassadorPayouts } from "@/server/db/ambassador-schema";
 import { CELO_CHAIN_ID, GOODCASH_ROUTER, TRANSFER_AND_CALL_ABI, encodeOrderData } from "@/lib/goodcash/cashout";
-import { GoodCashError, type CreatedCashOut, type GcCashOut } from "@/server/goodcash/client";
+import { cashOutApi, type CreatedCashOut, type GcCashOut } from "@/server/goodcash/client";
+import { fail } from "@/app/api/ambassador/cashout/_respond";
 import { applyGoodCash, applyWebhookCashOut, cashOutView, refreshCashOut, startCashOut } from "./cashout";
 import { alertPayoutRequested } from "./service";
 import { verifyGoodCashSignature } from "@/server/goodcash/webhook";
@@ -77,10 +78,23 @@ it("refuses a GoodCash transaction that does not match the payout, and saves not
   expect(await database.db.select().from(ambassadorCashouts).where(eq(ambassadorCashouts.payoutId, p.id))).toHaveLength(0);
 });
 
-it("turns GoodCash's own errors into plain words", async () => {
+it.each([
+  ["insufficient_balance", "The amount you entered is more than the G$ balance in your wallet.", 400],
+  ["fee_mismatch", "The rate has changed. Review the new quote and try again.", 400],
+  ["not_verified", "Complete face verification with GoodDollar before you cash out. Use the same wallet that received your payout and follow the verification instructions. Once your verification is approved, come back here and try your cash-out again.", 403],
+])("returns GoodCash's full %s message in the cash-out API response", async (code, message, status) => {
   const { u, p } = await paidPayout();
-  const api = fakeApi(); api.create.mockRejectedValue(new GoodCashError("bad_request", "x", 400, "insufficient_balance"));
-  await expect(startCashOut(database.db, u, input(p.id), api as never)).rejects.toThrow(/isn't in your wallet/);
+  const fetcher = async () => Response.json({ error: { code, message } }, { status });
+  const api: typeof cashOutApi = { ...fakeApi(), create: (body, key) => cashOutApi.create(body, key, undefined, fetcher) };
+  const response = await startCashOut(database.db, u, input(p.id), api).catch(fail);
+  expect(response).toBeInstanceOf(Response);
+  if (!(response instanceof Response)) throw new Error("Expected cash-out to be refused");
+  expect(response.status).toBe(400);
+  expect(await response.json()).toEqual({ code, message });
+  expect(await database.db.select().from(ambassadorCashouts).where(eq(ambassadorCashouts.payoutId, p.id))).toHaveLength(0);
+});
+
+it("refuses a payout below GoodCash's minimum", async () => {
   const small = await paidPayout(25000);
   const strict = fakeApi(); strict.limits.mockResolvedValue({ minimumG: 30000, maximumG: 500000, feePercent: 1 });
   await expect(startCashOut(database.db, small.u, input(small.p.id), strict as never)).rejects.toThrow(/least you can cash out is 30,000/);
