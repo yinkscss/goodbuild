@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Payouts read Requested / Approved, smoother cash out (28 Nov 2026, D180, branch `claude/referral-cashout-feature-a86161`)
+- Labels only (`payoutStatusText`): Requested = waiting, Approved = admin sent the G$ (stored `paid`). Approved opens a top card with **Cash out now**; the dialog remembers the last bank; the wallet reconnects through `ensureWallet()`. No migration.
+- **UNVERIFIED:** in a browser, with a real wallet, and against live GoodCash.
+
 ## Jev classification replaces keyword routing (25 Nov 2026, D174, branch `claude/regex-jev-classification-d8ee9d`)
 - On whenever `TYPESAFE_API_KEY` is set (`JEV_ROUTING=0` forces the old rules). `shadow` logs Jev next to the old rules without changing anything; `1` lets Jev decide. Needs `TYPESAFE_API_KEY`.
 - Eval: `NODE_USE_ENV_PROXY=1 node --import tsx --require ./scripts/worker-preload.cjs scripts/jev-eval.ts --record [--corpus docs/evals/jev/heldout.json] --out-dir .data/jev-eval`, then open `index.html`. Replay without `--record` needs no key. Changing a question re-keys the recordings, so record again.
