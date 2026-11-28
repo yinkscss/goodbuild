@@ -3,10 +3,24 @@ import { NextResponse } from "next/server";
 import { errorResponse, requireSession } from "@/server/auth/http";
 import { FreeGrantError, claimWelcome, freePolicy } from "@/server/credits/free-grants";
 import { getDb } from "@/server/db/client";
-import { readGoodIdentityOnCelo, syncGoodId } from "@/server/goodid";
+import { readGoodIdentityOnCelo, readGoodIdRoot, syncGoodId } from "@/server/goodid";
 import { publicClientFor } from "@/server/deploy/service";
 import { hasVotedForGoodBuild } from "@/server/flowstate/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
+import { type Address } from "viem";
+import { celo } from "viem/chains";
+
+/** Cash-outs need the wallet's current on-chain status, even if GoodBuild previously recorded verification. */
+export async function GET() {
+  try {
+    const { user } = await requireSession();
+    const wallet = user.wallet as Address;
+    const root = await readGoodIdRoot(publicClientFor(celo.id), wallet);
+    return NextResponse.json({ wallet, verified: Boolean(root) }, { headers: { "Cache-Control": "private, no-store" } });
+  } catch (error) {
+    return errorResponse(error);
+  }
+}
 
 /**
  * Check the signed-in wallet against GoodDollar's Identity contract. Once it's verified, the welcome

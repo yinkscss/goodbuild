@@ -7,10 +7,11 @@ import { useAuth } from "@/lib/auth/context";
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { SUPPORT_TELEGRAM_URL } from "@/config/site-links";
 import { TRANSFER_AND_CALL_ABI, checkCashOutTx, cashOutStatusText, formatNaira, isFinalStatus, type Bank, type CashOutOrder, type CashOutTx, type Quote } from "@/lib/goodcash/cashout";
+import { CashOutVerification } from "./cash-out-verification";
 
 export interface CashOutSummary { id: string; status: string; amountG: number; naira: number; bankName: string; accountName: string; accountLast4: string; txHash: string | null; paidAt: string | null }
 
-interface Info { amountG: number; banks: Bank[]; limits: { minimumG: number; maximumG: number }; quote: Quote; networkFee: { enough: boolean } | null }
+interface Info { amountG: number; wallet: string; banks: Bank[]; limits: { minimumG: number; maximumG: number }; quote: Quote; networkFee: { enough: boolean } | null }
 interface Started { cashOut: CashOutSummary; transaction: CashOutTx; order: CashOutOrder; testMode: boolean; fees: Quote["fees"] }
 
 class ApiError extends Error {
@@ -24,7 +25,6 @@ async function api<T>(url: string, body?: unknown): Promise<T> {
 }
 
 const LAST_BANK = "goodbuild:cashout-bank"; // the bank only, never the account number
-const GOODDOLLAR_WALLET_URL = "https://wallet.gooddollar.org";
 const field = "w-full rounded-block border border-grey-200 bg-surface px-3 py-2 text-sm";
 const primary = "rounded-full bg-violet px-5 py-2 text-sm font-medium text-white disabled:opacity-50";
 
@@ -49,11 +49,14 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   const name = verified && verified.key === `${bank}:${number}` ? verified.name : "";
   const [busy, setBusy] = React.useState("");
   const [error, setError] = React.useState<Error | null>(null);
+  const [verifying, setVerifying] = React.useState(false);
+  const [faceVerified, setFaceVerified] = React.useState(false);
   const [final, setFinal] = React.useState<CashOutSummary | null>(null);
   const attempt = React.useRef("");
 
   async function begin() {
     setOpen(true); setError(null); setFinal(null); setVerified(null); setInfo(null);
+    setVerifying(false); setFaceVerified(false);
     attempt.current = crypto.randomUUID().replaceAll("-", "");
     try {
       const i = await api<Info>(`/api/ambassador/cashout?payoutId=${payoutId}`);
@@ -82,7 +85,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   }
   async function confirm() {
     if (!info || !name) return;
-    setError(null); setBusy("Getting your cash out ready…");
+    setError(null); setFaceVerified(false); setBusy("Getting your cash out ready…");
     try {
       const started = await api<Started>("/api/ambassador/cashout", { action: "start", payoutId, bankCode: bank, accountNumber: number, feePercentShown: info.quote.feePercent, attemptKey: attempt.current });
       const amountWei = parseUnits(String(amountG), 18);
@@ -106,7 +109,10 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
       }
       await track(started.cashOut.id);
       onChanged();
-    } catch (e) { setError(e as Error); }
+    } catch (e) {
+      setError(e as Error);
+      if (e instanceof ApiError && e.code === "not_verified") setVerifying(true);
+    }
     finally { setBusy(""); }
   }
 
@@ -116,10 +122,12 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
     <>
       <button className={primary} onClick={() => void begin()}>{label}</button>
       <Dialog open={open} onOpenChange={next => { if (!busy) { setOpen(next); if (!next) onChanged(); } }}>
-        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[440px]">
+        <DialogContent className={`max-h-[90dvh] overflow-y-auto ${verifying ? "sm:max-w-[560px]" : "sm:max-w-[440px]"}`}>
           <DialogTitle className="pr-8 text-xl font-bold">Cash out to your bank</DialogTitle>
           <DialogDescription className="text-sm text-grey-600">Your {amountG.toLocaleString("en-US")} G$ goes to a Nigerian bank account, powered by GoodCash.</DialogDescription>
-          {final?.status === "paid" ? <p role="status" className="rounded-block bg-success/10 p-4 text-sm text-success">Done. {formatNaira(final.naira)} is in your {final.bankName} account.</p>
+          {verifying && info ? (
+            <CashOutVerification wallet={info.wallet} onBack={() => setVerifying(false)} onVerified={() => { setVerifying(false); setError(null); setFaceVerified(true); }} />
+          ) : final?.status === "paid" ? <p role="status" className="rounded-block bg-success/10 p-4 text-sm text-success">Done. {formatNaira(final.naira)} is in your {final.bankName} account.</p>
             : final && isFinalStatus(final.status) ? <p role="alert" className="rounded-block bg-danger/10 p-4 text-sm text-danger">{cashOutStatusText(final.status)}. Your G$ is safe in your wallet. Try again, or <a className="underline" href={SUPPORT_TELEGRAM_URL} target="_blank" rel="noreferrer">message us on Telegram</a>.</p>
             : final && !busy ? <p role="status" className="rounded-block bg-tint p-4 text-sm">{cashOutStatusText(final.status)}. This usually takes a few minutes. You can close this and come back.</p>
             : !info ? (error ? null : <div className="skeleton h-40 rounded-card motion-reduce:animate-none" />)
@@ -145,12 +153,10 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
               <button className={`${primary} w-full`} disabled={!!busy || !name || low || (!!info.networkFee && !info.networkFee.enough)} onClick={() => void confirm()}>{busy || `Cash out ${formatNaira(naira)}`}</button>
             </div>}
           {error && <p role="alert" className="text-sm text-danger">{error.message}</p>}
-          {error instanceof ApiError && error.code === "not_verified" && (
-            <div className="space-y-2">
-              <a className={`${primary} inline-block`} href={GOODDOLLAR_WALLET_URL} target="_blank" rel="noreferrer">Verify with GoodDollar</a>
-              <p className="text-sm text-grey-600">Use the wallet that received this payout. After verifying, return here and tap Cash out again.</p>
-            </div>
+          {!verifying && error instanceof ApiError && error.code === "not_verified" && (
+            <button type="button" className={primary} onClick={() => setVerifying(true)}>Verify with GoodDollar</button>
           )}
+          {faceVerified && <p role="status" className="text-sm text-success">Your wallet is verified. Review the amount and tap Cash out to continue.</p>}
           <p className="text-center text-[11px] text-grey-600">Powered by GoodCash</p>
         </DialogContent>
       </Dialog>
