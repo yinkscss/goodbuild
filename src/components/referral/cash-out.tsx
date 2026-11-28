@@ -21,6 +21,7 @@ async function api<T>(url: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
+const LAST_BANK = "goodbuild:cashout-bank"; // the bank only, never the account number
 const field = "w-full rounded-block border border-grey-200 bg-surface px-3 py-2 text-sm";
 const primary = "rounded-full bg-violet px-5 py-2 text-sm font-medium text-white disabled:opacity-50";
 
@@ -34,11 +35,12 @@ export function CashOutLine({ c }: { c: CashOutSummary }) {
 }
 
 /** One button, then bank and account number, then the wallet asks to confirm. Money goes straight from the wallet to GoodCash. */
-export function CashOutButton({ payoutId, amountG, onChanged }: { payoutId: string; amountG: number; onChanged: () => void }) {
+export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out to Naira" }: { payoutId: string; amountG: number; onChanged: () => void; label?: string }) {
   const auth = useAuth();
   const [open, setOpen] = React.useState(false);
   const [info, setInfo] = React.useState<Info | null>(null);
-  const [bank, setBank] = React.useState("");
+  const [bank, setBankState] = React.useState("");
+  const setBank = (code: string) => { setBankState(code); try { if (code) localStorage.setItem(LAST_BANK, code); } catch { /* private mode */ } };
   const [number, setNumber] = React.useState("");
   const [verified, setVerified] = React.useState<{ key: string; name: string } | null>(null);
   const name = verified && verified.key === `${bank}:${number}` ? verified.name : "";
@@ -50,7 +52,11 @@ export function CashOutButton({ payoutId, amountG, onChanged }: { payoutId: stri
   async function begin() {
     setOpen(true); setError(""); setFinal(null); setVerified(null); setInfo(null);
     attempt.current = crypto.randomUUID().replaceAll("-", "");
-    try { setInfo(await api<Info>(`/api/ambassador/cashout?payoutId=${payoutId}`)); }
+    try {
+      const i = await api<Info>(`/api/ambassador/cashout?payoutId=${payoutId}`);
+      setInfo(i);
+      try { const last = localStorage.getItem(LAST_BANK); if (last && i.banks.some(b => b.code === last)) setBankState(last); } catch { /* private mode */ }
+    }
     catch (e) { setError((e as Error).message); }
   }
   // The bank's own name for the account, so a typo never sends money to a stranger.
@@ -81,10 +87,11 @@ export function CashOutButton({ payoutId, amountG, onChanged }: { payoutId: stri
       if (!check.ok) throw new ApiError("Something didn't look right with this cash out, so we stopped it. Nothing was sent.");
       setFinal(started.cashOut);
       setBusy("Confirm in your wallet…");
+      // Reconnects the wallet they signed in with if the page lost it, so they never connect again by hand.
+      const wallet = await auth.ensureWallet();
       await auth.switchChain(celo.id);
       const client = await auth.getWalletClient();
-      const [account] = await client.getAddresses();
-      if (!account || !auth.user?.wallet || account.toLowerCase() !== auth.user.wallet.toLowerCase()) throw new ApiError("Switch back to the wallet you signed in with.");
+      const account = wallet.address;
       let hash: Hex;
       try {
         hash = await client.writeContract({ account, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [started.order.router as Address, check.amountWei, check.data] });
@@ -104,7 +111,7 @@ export function CashOutButton({ payoutId, amountG, onChanged }: { payoutId: stri
   const low = info ? amountG < info.limits.minimumG : false;
   return (
     <>
-      <button className={primary} onClick={() => void begin()}>Cash out to Naira</button>
+      <button className={primary} onClick={() => void begin()}>{label}</button>
       <Dialog open={open} onOpenChange={next => { if (!busy) { setOpen(next); if (!next) onChanged(); } }}>
         <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[440px]">
           <DialogTitle className="pr-8 text-xl font-bold">Cash out to your bank</DialogTitle>

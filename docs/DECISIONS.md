@@ -2313,3 +2313,10 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Now:** `ensureHoldKeepGoing` reserves whatever is free and lets the call run; `fitToCredit` runs a small fast-model call when nothing fits but some credit remains. The build pauses and saves its draft (D138) only when nothing is held and nothing is free. The real charge is posted with `allowNegative`, so the balance can end a little below zero, by at most one call. **Cost to the owner:** that overshoot, in exchange for builds that don't stop with credit showing.
 - **Not changed:** the free-AI ceiling, the minimum to start a build, the hold on queueing, `ensureHold` (still used by tests and kept as the strict check).
 
+
+### D180. Payouts read Requested, then Approved (27 Nov 2026; amends D179)
+- **Decided by:** the owner. Built by Claude.
+- **Change:** a payout shows **Requested** while it waits (stored `requested` or `processing`) and **Approved** once the admin has sent the G$ and recorded it (stored `paid`). Approved is when Cash out to Naira opens. Rejected stays Rejected. Labels only: no new stored status, no migration. Admin buttons read "Start payment" (still Requested, marked "payment started" for the admin) and "Mark as approved (G$ sent)"; the transaction-hash check is unchanged.
+- **Smoother cash out:** an Approved payout shows a card at the top of Referrals with one **Cash out now** button. The dialog remembers the last bank (the bank only; the account number is never kept). Before signing it calls `ensureWallet()`, which reconnects the wallet they signed in with if the page lost it, so there is no manual reconnect and no "switch back" message.
+- **Still true:** the person signs one transaction in their own wallet to cash out (rule 8).
+- **Not checked:** in a browser.

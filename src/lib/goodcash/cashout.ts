@@ -110,3 +110,14 @@ export function cashOutStatusText(status: string): string {
     default: return status;
   }
 }
+
+/** What the person (and the admin) read for a payout's own status. "Approved" means the admin has put the G$ in the wallet, so Cash out is open. */
+export function payoutStatusText(status: string): string {
+  switch (status) {
+    case "requested":
+    case "processing": return "Requested";
+    case "paid": return "Approved";
+    case "rejected": return "Rejected";
+    default: return status;
+  }
+}

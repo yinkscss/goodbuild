@@ -51,3 +51,13 @@ it("uses plain words for every status", () => {
   expect(isActiveStatus("failed")).toBe(false);
   expect(isActiveStatus("paid")).toBe(true);
 });
+
+import { payoutStatusText } from "./cashout";
+describe("payoutStatusText", () => {
+  it("shows Requested until the admin has sent the G$, then Approved", () => {
+    expect(payoutStatusText("requested")).toBe("Requested");
+    expect(payoutStatusText("processing")).toBe("Requested");
+    expect(payoutStatusText("paid")).toBe("Approved");
+    expect(payoutStatusText("rejected")).toBe("Rejected");
+  });
+});
