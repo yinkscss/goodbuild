@@ -152,3 +152,36 @@ it("treats 'continue.' and 'continue!' as continuing, and a question with no top
   const parsed = parseIntake(args, "a running game", decision);
   expect(parsed?.questions.some((q) => /colours do you like/i.test(q.question) && q.id.startsWith("q") && !q.topic?.match(/palette/))).toBe(false);
 });
+
+it("D182: the next part GoodBuild starts by itself builds that part on the saved decision, with no new Jev call", async () => {
+  const db = await createTestDb();
+  const user = await signInUser(db, { wallet: "0xdef", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
+  const project = await createProjectFromPrompt(db, user.id, { prompt: "Four friends draw together with no wallet", network: "celo-sepolia" });
+  const [message] = await db.select().from(messages).where(eq(messages.projectId, project.id));
+  const env = { JEV_ROUTING: "1", FREE_POLICY: "legacy" };
+  await startTurn(db, { userId: user.id, projectId: project.id, mode: "build", userMessageId: message.id }, env);
+  const first = (await claimJob(db, "w"))!;
+  const answers = Object.fromEntries(
+    Object.keys(questions).map((k) => [k, k === "kind" ? { type: "choice", choice: "game", confidence: 0.98, probabilities: { game: 0.98 } } : { type: "noul", noul: ["game", "knownKind", "multiplayer", "wallet_excluded"].includes(k) ? 0.99 : 0.01 }]),
+  );
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ model: "jev-test", answers, usage: { input_tokens: 300, output_tokens: 30 } })));
+  try {
+    await prepareJevRouting(db, first, await jobContext(db, first, "w", new AbortController().signal), (state, signal) => classifyTurn(state, signal, { TYPESAFE_API_KEY: "fixture" }));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  // The interface passed.
+  const [saved] = await db.select().from(buildDeliveries);
+  await db.update(buildDeliveries).set({ plan: { ...saved.plan, completed: 1 } });
+  await db.update(turnJobs).set({ status: "done" }).where(eq(turnJobs.id, first.id));
+
+  const started = await startTurn(db, { userId: user.id, projectId: project.id, mode: "build", prompt: "Play with others", continueDelivery: true, action: "next_milestone" }, env);
+  expect(started).toHaveProperty("job");
+  const next = (await claimJob(db, "w"))!;
+  const ctx = await jobContext(db, next, "w", new AbortController().signal);
+  const never: typeof classifyTurn = async () => { throw new Error("Jev must not be asked again"); };
+  await prepareJevRouting(db, next, ctx, never);
+  expect(ctx.deliveryIndex).toBe(1);
+  expect(ctx.decision?.reusedFrom).toBe(message.id);
+  expect(await db.select().from(usageEvents)).toHaveLength(1);
+});
