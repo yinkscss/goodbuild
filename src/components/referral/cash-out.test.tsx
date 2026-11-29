@@ -60,6 +60,12 @@ it.each([
     await user.click(screen.getByRole("button", { name: "Start face check" }));
     const frame = await screen.findByTitle("GoodDollar face verification");
     expect(frame).toHaveAttribute("allow", "camera");
+    expect(frame).not.toHaveAttribute("sandbox");
+    const fallback = screen.getByRole("link", { name: "Open face check in a new tab" });
+    expect(fallback).toHaveAttribute("href", frame.getAttribute("src"));
+    expect(fallback).toHaveAttribute("target", "_blank");
+    expect(fallback).toHaveAttribute("rel", "noopener noreferrer");
+    expect(screen.getByText(/If GoodDollar still asks you to switch devices/)).toBeVisible();
     const src = new URL(frame.getAttribute("src")!);
     expect(src.origin).toBe("https://goodid.gooddollar.org");
     expect(JSON.parse(decompressFromEncodedURIComponent(src.searchParams.get("lz")!))).toMatchObject({
@@ -69,6 +75,7 @@ it.each([
     Object.defineProperty(frame, "contentWindow", { value: { location: { href: `${window.location.origin}/goodid-complete.html?isVerified=true` } } });
     fireEvent.load(frame);
     expect(screen.getByRole("status")).toHaveTextContent("Checking your wallet’s verification on Celo");
+    expect(fallback).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Cash out ₦/ })).not.toBeInTheDocument();
     currentStatus(Response.json({ wallet, verified: true }));
     expect(await screen.findByText(/Your wallet is verified/)).toHaveAttribute("role", "status");
