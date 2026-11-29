@@ -12,6 +12,7 @@ export function CashOutVerification({ wallet, onVerified, onBack }: { wallet: st
   const auth = useAuth();
   const [link, setLink] = React.useState<string | null>(null);
   const [signing, setSigning] = React.useState(false);
+  const [frameLoaded, setFrameLoaded] = React.useState(false);
   const [returned, setReturned] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [round, setRound] = React.useState(0);
@@ -60,6 +61,7 @@ export function CashOutVerification({ wallet, onVerified, onBack }: { wallet: st
   async function start() {
     setSigning(true);
     setLink(null);
+    setFrameLoaded(false);
     setReturned(false);
     setError(null);
     try {
@@ -79,6 +81,7 @@ export function CashOutVerification({ wallet, onVerified, onBack }: { wallet: st
   }
 
   function handleReturn(frame: HTMLIFrameElement) {
+    setFrameLoaded(true);
     let location: URL;
     try {
       const href = frame.contentWindow?.location.href;
@@ -98,7 +101,23 @@ export function CashOutVerification({ wallet, onVerified, onBack }: { wallet: st
     <section className="space-y-3">
       {!link && <p className="text-sm text-grey-600">Confirm a message with your payout wallet, then allow camera access to complete the GoodDollar face check here.</p>}
       {link && !returned && (
-        <iframe key={link} src={link} title="GoodDollar face verification" allow="camera" sandbox="allow-scripts allow-same-origin allow-forms" className="h-[min(60dvh,540px)] w-full rounded-block border-0 bg-canvas" onLoad={e => handleReturn(e.currentTarget)} />
+        <>
+          <div className="relative h-[min(58dvh,520px)] overflow-hidden rounded-block bg-canvas">
+            {!frameLoaded && <p role="status" className="absolute inset-0 grid place-items-center p-4 text-sm text-grey-600">Starting face verification…</p>}
+            <iframe
+              key={link}
+              src={link}
+              title="GoodDollar face verification"
+              allow="camera"
+              className={`h-full w-full border-0 ${frameLoaded ? "opacity-100" : "opacity-0"}`}
+              onLoad={e => handleReturn(e.currentTarget)}
+            />
+          </div>
+          <div className="space-y-1 text-sm text-grey-600">
+            <p>Camera not working here? <a href={link} target="_blank" rel="noopener noreferrer" className="font-medium text-violet underline">Open face check in a new tab</a>.</p>
+            <p>If GoodDollar still asks you to switch devices, open GoodBuild on a device with a working front camera and sign in with the same payout wallet.</p>
+          </div>
+        </>
       )}
       {link && returned && !error && <p role="status" className="text-sm">Checking your wallet’s verification on Celo…</p>}
       {error && <p role="alert" className="text-sm text-danger">{error}{!link && returned && <> <a className="underline" href={LINK_WALLET_GUIDE} target="_blank" rel="noreferrer">Wallet linking guide</a></>}</p>}
