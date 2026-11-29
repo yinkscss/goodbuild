@@ -88,7 +88,7 @@ describe("a crowdfund routed by Jev (D182)", () => {
     expect(plan.milestones.map((m) => m.id)).toEqual(["interface", "wallet", "integrations", "payments"]);
   });
 
-  it("still adds it for a game Jev reads as multiplayer, or when the words say so", () => {
+  it("still adds it for a game, or an app Jev can't place, that Jev reads as multiplayer", () => {
     expect(deliveryFor("A racing game", jev({ game: "requested" }, "game")).milestones.map((m) => m.id)).toContain("multiplayer");
     expect(deliveryFor("people play against each other", jev({}, "custom")).milestones.map((m) => m.id)).toContain("multiplayer");
   });

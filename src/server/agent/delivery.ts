@@ -5,11 +5,9 @@ import type { DeliveryMilestone, DeliveryPlan } from "@/server/db/schema";
 
 const INTERFACE: DeliveryMilestone = { id: "interface", title: "Working first interface", acceptance: ["Replace the starter with the requested interface and working local core interactions", "Clearly label local/demo functionality and keep live payments disabled"] };
 
-const MULTIPLAYER = /multiplayer|amongst|among themselves|play (?:with|against)|other players|each other|online game/i;
-
 /**
  * Whether a Multiplayer step can fit Jev's reading of the app: anything but a known kind that isn't a game (a
- * crowdfund, tips, savings...), unless Jev also reads it as a game.
+ * crowdfund, tips, savings...), unless Jev also reads it as a game. Jev's reading only: no new keyword rules (D172).
  */
 function playsTogether(decision: JevDecision): boolean {
   if (!decision.displayKind || decision.displayKind === "game" || decision.displayKind === "custom") return true;
@@ -30,7 +28,7 @@ export function requestedMilestones(text: string, decision?: JevDecision): Deliv
   const milestones: DeliveryMilestone[] = [];
   if (wants(decision, "wallet", () => /wallet|mini\s?pay/i.test(text))) milestones.push({ id: "wallet", title: "Wallet connection", acceptance: ["Connect the wallet, show connection and network states, and preserve local functionality", "Plug in GoodBuild's wallet pieces as they are: ConnectButton, useWallet() (account, networkName, onRightNetwork, wrongNetwork, switchNetwork) and, for G$, useGdBalance(); write no wallet, network or token code of your own"] });
   // Jev alone isn't enough for multiplayer (D182): it rated a crowdfund's "people donate" 0.51 and added a step nobody asked for.
-  if (wants(decision, "multiplayer", () => MULTIPLAYER.test(text)) && (!decision || MULTIPLAYER.test(text) || playsTogether(decision))) milestones.push({ id: "multiplayer", title: "Multiplayer", acceptance: ["Implement joining and playing with another player, including turn synchronisation and recovery"] });
+  if (wants(decision, "multiplayer", () => /multiplayer|amongst|among themselves|play (?:with|against)|other players|each other|online game/i.test(text)) && (!decision || playsTogether(decision))) milestones.push({ id: "multiplayer", title: "Multiplayer", acceptance: ["Implement joining and playing with another player, including turn synchronisation and recovery"] });
   if (wants(decision, "integrations", () => /login|sign.in|authenticat|database|backend|upload|\bAPI\b|orders|checkout|email|notification|booking/i.test(text))) milestones.push({ id: "integrations", title: "Remaining integrations", acceptance: ["Implement the requested saved-data, authentication and external integrations; report anything requiring configuration or live verification"] });
   if (wants(decision, "payments", () => /contract|stake|staking|G\$|token|escrow|payment|on.chain|mint|donat|tip jar|swap|vault|pool/i.test(text))) milestones.push({ id: "payments", title: "On-chain features and payments", acceptance: ["Implement the remaining requested on-chain behaviour with contract tests", "Keep spending disabled until contracts are deployed and validated"] });
   return milestones;
