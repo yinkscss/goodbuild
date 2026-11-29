@@ -9,7 +9,7 @@ import { decideFunding, decideStart, type CapRefusal } from "@/server/credits/ca
 import { findReservationMismatches, repairReservations, type ReservationMismatch } from "@/server/credits/holds";
 import { LeaseLostError, type LoggedCall, type TurnJobContext, type TurnSetup } from "@/server/agent/turn-progress";
 import { Workspace } from "@/server/agent/workspace";
-import { deliveryFor, extendDelivery } from "@/server/agent/delivery";
+import { deliveryFor, extendDelivery, namedMilestone } from "@/server/agent/delivery";
 import { reserveSponsorship, sponsorshipSettings } from "@/server/credits/build-sponsorship";
 import type { GoodIdentity } from "@/server/credits/free-grants";
 import type { Address } from "viem";
@@ -176,7 +176,7 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
       // Answering a queued message names only its id: pick the milestone from that message's text, as the build reads it.
       const [queued] = args.prompt || !args.userMessageId ? [] : await tx.select({ content: messages.content }).from(messages).where(and(eq(messages.id, args.userMessageId), eq(messages.projectId, project.id))).limit(1);
       const prompt = (args.prompt ?? queued?.content ?? "").trim();
-      let picked = delivery.plan.milestones.findIndex((m) => m.title.toLowerCase() === prompt.toLowerCase());
+      let picked = namedMilestone(delivery.plan, prompt);
       // D153: a request naming work the plan hasn't delivered (a G$ tip jar on a portfolio site) adds
       // that milestone if the first message didn't, and builds it, instead of staying scoped forever.
       // Only once the first interface is delivered (until then every build stays the interface), and

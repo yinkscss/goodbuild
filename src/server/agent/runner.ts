@@ -1305,7 +1305,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       const index = job.deliveryIndex;
       const verified = [...new Set([...(delivery.verified ?? []), ...provedNow])];
       const remaining = delivery.milestones.flatMap((m, i) => i > index || !verified.includes(m.id) ? [`${m.title}${report.ok && i <= index && !verified.includes(m.id) ? " (needs verification)" : ""}`] : []);
-      record.delivery = { title: delivery.milestones[index].title, remaining, demo: delivery.milestones[index].id !== "payments" };
+      record.delivery = { title: delivery.milestones[index].title, remaining, demo: delivery.milestones[index].id !== "payments", ...(report.ok && index >= delivery.completed ? { advanced: true } : {}) };
       // D164: plain words. The milestone's technical state stays in record.delivery and the log.
       const milestone = delivery.milestones[index];
       const later = delivery.milestones.slice(index + 1);
@@ -1669,7 +1669,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       priorStatus: finalStatus,
       assetNames: names,
       chainId: project.chainId,
-      contractOptions: { gdToken: intent?.signals.gd === "excluded" ? false : intent?.signals.gd === "requested" || mentionsGd(userText), allowNative: intent?.signals.native === "excluded" ? false : intent?.signals.native === "requested" || mentionsNativeCelo(userText), ...(upgradeable ? { upgradeable } : {}), ...(v2 ? { allowRequire: true } : {}) },
+      contractOptions: { ...(project.chainId === 42220 ? { mainnet: true } : {}), gdToken: intent?.signals.gd === "excluded" ? false : intent?.signals.gd === "requested" || mentionsGd(userText), allowNative: intent?.signals.native === "excluded" ? false : intent?.signals.native === "requested" || mentionsNativeCelo(userText), ...(upgradeable ? { upgradeable } : {}), ...(v2 ? { allowRequire: true } : {}) },
       baseFiles: files,
       prefix,
       imageAssetIds,

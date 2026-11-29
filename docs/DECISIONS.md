@@ -2328,3 +2328,17 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Decided by:** Claude, as a bug fix; no user decision touched.
 - **Change:** a written file moves the plan checklist to the step the builder numbered, else to the step its file name matches (`writtenPlanStep`). Before, a build decided by Jev (D172) skipped the name match, so a builder that left the number out kept the checklist on Step 1 for the whole build.
 - **Not changed:** the stream, the credits chip (it reads server state and updates when a refresh happens), build speed.
+
+### D182. Each part of a request builds the part it names, and the next part starts by itself (29 Nov 2026; amends D153, D164, D172 and D175)
+- **Decided by:** the owner chose "fix routing + auto-continue" over a one-shot first build, after the G$ Music Milestone Fund (project `57abc502`) took five builds and still had no payments. Built by Claude.
+- **What went wrong:** Jev rated a crowdfund's "people donate" 0.51 for multiplayer, so the plan got a Multiplayer step. Jev reads the first message on every turn, so "add the g$ integration, so people can donate" was sent to the first flagged part (Multiplayer). Both "Payments on Celo" chips built Sign-in: the chip sends the plain name (D164), but only the saved title matched.
+- **Change:** (1) Jev alone doesn't add Multiplayer when it reads the app as a known kind that isn't a game (crowdfund, tips, savings...), unless Jev also reads a game (its own reading only: no new keyword rules, per D172's CI check). (2) A later request goes first to the part its own words name (the built-in rules), then to the parts Jev flagged. (3) A milestone matches its plain name as well as its title (`namedMilestone`). (4) A build that delivers a new part passes and starts the next part by itself (`continueMilestones` in the worker, action `next_milestone`, which reuses the saved Jev decision, so nothing extra is charged for routing). It never starts behind a message the person queued, stops at the first part that doesn't pass, and with no credits the "Next" line stays as before. `AUTO_CONTINUE_MILESTONES=0` turns it off.
+- **Not changed:** staged delivery itself (D153/#147). Each part is still its own build and is charged on its own.
+- **Not checked:** in a browser, or against live Jev.
+
+### D183. A mainnet build writes the deploy's exploit tests itself (30 Nov 2026; amends D107)
+- **Decided by:** the owner ("the goal is for a complete dummy to be able to deploy web3 celo g$ app without knowing much"; chose "auto-fix exploit tests" over making them optional). Built by Claude.
+- **What went wrong:** the Music Milestone Fund's G$ contract takes other people's money, but only by what it does (custody), not by a vault or DAO name. D107 required its exploit tests at the mainnet deploy only, so the first deploy stopped, posted a technical repair message, and needed a fix build and a second deploy.
+- **Change:** when a project deploys to Celo mainnet and its compiled code holds other people's money, the build's contract check asks for the same exploit tests the deploy gate requires (`ContractCheckOptions.mainnet`, set from the project's chain). The builder writes and runs them in its own fix loop, so the deploy finds them passing.
+- **Not changed:** the deploy gate still runs every test again at deploy (GB-04). Testnet builds still don't require these tests (D107). Exploit tests stay required: they protect other people's G$.
+- **Not checked:** a live mainnet build.

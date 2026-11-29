@@ -14,8 +14,8 @@ import { MANIFEST_PATH, parseManifest, planManifest } from "@/lib/deploy/manifes
 import { isTestFile } from "@/lib/deploy/test-file";
 
 import { assetRefs } from "./assets";
-import { custodyOf, type CustodyReason } from "./custody";
-import { exploitTestIssues } from "./kits/dao-vault";
+import { custodyOf, custodyText, type CustodyReason } from "./custody";
+import { exploitTestIssues, rolesOf } from "./kits/dao-vault";
 import { KIT_MARKER, kitForPackage, kitReplacing, kitsOf, type Kit } from "./kits/registry";
 import { ALLOWED_DEPENDENCIES, COMPANION_PACKAGES, PLATFORM_DIR, V2_PACKAGES, WALLET_DIR, dependenciesOf, isStarterApp } from "./template";
 
@@ -442,6 +442,11 @@ export interface ContractCheckOptions {
   upgradeChecks?: (files: Record<string, string>) => Promise<CheckIssue[]>;
   /** Harness v2 (D152): require(cond, "text") and revert("text") pass; every security guardrail still applies. */
   allowRequire?: boolean;
+  /**
+   * D183: the project deploys to Celo mainnet. Money-holding code then needs its exploit tests in the build, so the
+   * deploy's gate (exploit-gate.ts) finds them already written and passing instead of stopping the deploy.
+   */
+  mainnet?: boolean;
 }
 
 /** True when a request explicitly asks for native CELO (the word CELO, not "Celo" the network). */
@@ -502,6 +507,12 @@ export async function checkContracts(files: Record<string, string>, options: Con
   const projectFiles = new Set(projectAsts.map((a) => a.file));
   const others = Object.entries(output.sources ?? {}).filter(([file]) => !projectFiles.has(file)).map(([file, src]) => ({ file, ast: src.ast }));
   const custody = custodyOf(projectAsts, others);
+  // D183: on mainnet, code that holds other people's money gets the deploy gate's exploit tests now (testnet stays as D107).
+  // A vault or DAO shape is already required by checkFiles, so only the custody-only case is added here.
+  if (options.mainnet && custody.length && !rolesOf(files).length) {
+    const where = ` (${custodyText(custody[0])}.)`;
+    errors.push(...exploitTestIssues(files, { custody: true }).map((i) => ({ ...i, message: `${i.message}${where} The deploy to Celo checks these tests ran and passed, so write them now.` })));
+  }
   const contracts: CompiledContract[] = [];
   const tests: CompiledTest[] = [];
   const abis: unknown[][] = [];

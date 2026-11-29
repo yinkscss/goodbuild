@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Builds go to the wrong part, and stop between parts (29 Nov 2026, D182, branch `claude/one-shot-build`)
+- Fixes: no Multiplayer step on a non-game app from Jev alone; a request's own words pick its part; a chip's plain name ("Payments on Celo") picks its part; after a part passes, the next one starts by itself (`continueMilestones`, off with `AUTO_CONTINUE_MILESTONES=0`).
+- Tests: `delivery.test.ts` (the Music Milestone Fund's own signals) and `build-recovery.test.ts` (D182 auto-continue).
+- Not checked in a browser or against live Jev.
+- D183: a mainnet build of money-holding code writes the exploit tests the deploy needs, so the deploy isn't stopped (`ContractCheckOptions.mainnet`; test in `gb02.test.ts`).
+
 ## Build checklist stuck on Step 1 (29 Nov 2026, D181, branch `claude/fix-build-progress-stall-08be3e`)
 Seen live: the workspace sat on "Step 1 of 7" with an empty preview for 9+ minutes while the build ran; a reload showed Step 2.
 - **Cause (commit 8e0837f3a, Jev port, 25 Nov):** with a Jev decision, a written file moved the checklist only when the builder passed `step`; the name match (`planStepFor`) was switched off. Builders often leave `step` out, so the cursor never moved. Now `writtenPlanStep` (`runner.ts`) uses the number if given, else the file name, always.

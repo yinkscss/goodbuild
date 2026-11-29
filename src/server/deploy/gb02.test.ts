@@ -237,3 +237,26 @@ describe("custodyOf", { timeout: 60_000 }, () => {
     expect(custodyOf([])).toEqual([]);
   });
 });
+
+describe("D183: a mainnet build writes the deploy's exploit tests itself", { timeout: 60_000 }, () => {
+  it("asks for them in a mainnet build of money-holding code, and not on testnet (D107)", async () => {
+    const files = { "contracts/GoodPool.sol": POOL() };
+    const exploit = (r: Awaited<ReturnType<typeof checkContracts>>) => r.errors.filter((e) => /exploit test/i.test(e.message));
+    const mainnet = await checkContracts(files, { mainnet: true });
+    expect(exploit(mainnet).length).toBeGreaterThan(0);
+    expect(exploit(mainnet)[0].message).toMatch(/deploy to Celo checks these tests/);
+    expect(exploit(await checkContracts(files))).toEqual([]);
+  });
+});
+
+describe("D183 on the contract that stopped a real deploy (Music Milestone Fund, 29 Nov 2026)", { timeout: 120_000 }, () => {
+  it("asks for the missing exploit tests in the build, and the fixed version passes the deploy gate", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { exploitGate } = await import("./exploit-gate");
+    const fixture = JSON.parse(readFileSync(new URL("../agent/fixtures/campaign-fund-d183.json", import.meta.url), "utf8")) as Record<"before" | "after", Record<string, string>>;
+    const before = await checkContracts(fixture.before, { mainnet: true, gdToken: true, allowRequire: true });
+    expect(before.errors.map((e) => e.message).join("\n")).toMatch(/testExploitUnauthorizedCall[\s\S]*testExploitReentrancy/);
+    expect((await checkContracts(fixture.after, { mainnet: true, gdToken: true, allowRequire: true })).errors).toEqual([]);
+    expect((await exploitGate(fixture.after)).exploitTests).toBe("passed");
+  });
+});

@@ -133,7 +133,8 @@ export interface TurnRecord {
   refundedMicro?: number;
   jobId?: string;
   draftSaved?: boolean;
-  delivery?: { title: string; remaining: string[]; demo: boolean };
+  /** advanced: this build delivered a milestone that wasn't delivered before (D182 starts the next one from it). */
+  delivery?: { title: string; remaining: string[]; demo: boolean; advanced?: boolean };
   /**
    * A finished build's end in plain words (D164): a one-sentence headline, what the person can do now (the
    * builder's short list from suggest_next), and what comes later. A milestone build fills in what it knows.

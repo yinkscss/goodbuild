@@ -18,7 +18,7 @@ SSH as root with the deploy key, which is not in git:
 ```bash
 ssh -i .data/goodbuild-deploy -o IdentitiesOnly=yes -o UserKnownHostsFile=.data/known_hosts root@193.181.221.210
 ```
-`.data/` is in the `landing-publish` worktree. If that worktree is removed, move the key first, or have the owner add a new one.
+The `landing-publish` worktree that held `.data/` is gone (checked 29 Nov 2026). The owner's default key (`~/.ssh/id_ed25519`) is authorised on the server, so `ssh root@193.181.221.210` works from the owner's machine. The production database: `docker exec goodbuild-goodbuild-postgres-1 psql -U goodbuild -d goodbuild`.
 
 ## Reaching Coolify
 Its ports aren't public. From a machine with the deploy key, open a tunnel, then browse to http://localhost:8000:
