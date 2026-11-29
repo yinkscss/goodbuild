@@ -237,3 +237,14 @@ describe("custodyOf", { timeout: 60_000 }, () => {
     expect(custodyOf([])).toEqual([]);
   });
 });
+
+describe("D183: a mainnet build writes the deploy's exploit tests itself", { timeout: 60_000 }, () => {
+  it("asks for them in a mainnet build of money-holding code, and not on testnet (D107)", async () => {
+    const files = { "contracts/GoodPool.sol": POOL() };
+    const exploit = (r: Awaited<ReturnType<typeof checkContracts>>) => r.errors.filter((e) => /exploit test/i.test(e.message));
+    const mainnet = await checkContracts(files, { mainnet: true });
+    expect(exploit(mainnet).length).toBeGreaterThan(0);
+    expect(exploit(mainnet)[0].message).toMatch(/deploy to Celo checks these tests/);
+    expect(exploit(await checkContracts(files))).toEqual([]);
+  });
+});

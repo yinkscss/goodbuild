@@ -1669,7 +1669,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       priorStatus: finalStatus,
       assetNames: names,
       chainId: project.chainId,
-      contractOptions: { gdToken: intent?.signals.gd === "excluded" ? false : intent?.signals.gd === "requested" || mentionsGd(userText), allowNative: intent?.signals.native === "excluded" ? false : intent?.signals.native === "requested" || mentionsNativeCelo(userText), ...(upgradeable ? { upgradeable } : {}), ...(v2 ? { allowRequire: true } : {}) },
+      contractOptions: { ...(project.chainId === 42220 ? { mainnet: true } : {}), gdToken: intent?.signals.gd === "excluded" ? false : intent?.signals.gd === "requested" || mentionsGd(userText), allowNative: intent?.signals.native === "excluded" ? false : intent?.signals.native === "requested" || mentionsNativeCelo(userText), ...(upgradeable ? { upgradeable } : {}), ...(v2 ? { allowRequire: true } : {}) },
       baseFiles: files,
       prefix,
       imageAssetIds,
