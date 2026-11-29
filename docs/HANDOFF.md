@@ -2,6 +2,13 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Build checklist stuck on Step 1 (29 Nov 2026, D181, branch `claude/fix-build-progress-stall-08be3e`)
+Seen live: the workspace sat on "Step 1 of 7" with an empty preview for 9+ minutes while the build ran; a reload showed Step 2.
+- **Cause (commit 8e0837f3a, Jev port, 25 Nov):** with a Jev decision, a written file moved the checklist only when the builder passed `step`; the name match (`planStepFor`) was switched off. Builders often leave `step` out, so the cursor never moved. Now `writtenPlanStep` (`runner.ts`) uses the number if given, else the file name, always.
+- **Checked and fine:** the live stream (replay and live use the same reducer; the page follows a second job, guarded by `follow-job.test.tsx`). The credits chip reads server state, so it only moves on a refresh at the end of a build; that is by design, not the stall.
+- **Not found:** a clear cause for slower builds. The two new awaits (Jev call 15 s, provider checks 10-20 s) are time-limited. **To check after deploy:** the `tokens:` and timing lines in the worker log for one game build.
+- No migration.
+
 ## Payouts read Requested / Approved, smoother cash out (28 Nov 2026, D180, branch `claude/referral-cashout-feature-a86161`)
 - Labels only (`payoutStatusText`): Requested = waiting, Approved = admin sent the G$ (stored `paid`). Approved opens a top card with **Cash out now**; the dialog remembers the last bank; the wallet reconnects through `ensureWallet()`. No migration.
 - **UNVERIFIED:** in a browser, with a real wallet, and against live GoodCash.

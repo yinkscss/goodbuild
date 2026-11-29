@@ -661,8 +661,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           }
           if (outcome.change) {
             if (record.plan && planCursor < record.plan.steps.length) {
-              const step = typeof args.step === "number" && Number.isInteger(args.step) && args.step > 0 && args.step <= record.plan.steps.length ? args.step - 1 : undefined;
-              const matched = setup.decision ? step : step ?? planStepFor(record.plan.steps, outcome.change.path);
+              const matched = writtenPlanStep(record.plan.steps, outcome.change.path, args.step);
               planCursor = Math.max(planCursor, matched ?? planCursor);
             }
             record.changes.push(outcome.change);
@@ -2095,6 +2094,16 @@ function nameWords(text: string): string[] {
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length > 2 && !["use", "app", "index", "main", "page", "the", "and", "for", "src", "components", "pages", "hooks", "lib"].includes(w))
     .map((w) => w.replace(/s$/, ""));
+}
+
+/**
+ * The plan step a file write belongs to: the number the builder gave, else the step the file's name matches.
+ * The name match stays on when Jev decided the build (D172): builders often leave the number out, and without it
+ * the checklist sat on step 1 for the whole build.
+ */
+export function writtenPlanStep(steps: string[], path: string, given: unknown): number | undefined {
+  const n = typeof given === "number" && Number.isInteger(given) && given > 0 && given <= steps.length ? given - 1 : undefined;
+  return n ?? planStepFor(steps, path);
 }
 
 /**

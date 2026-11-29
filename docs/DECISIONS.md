@@ -2323,3 +2323,8 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Plain-language pages (28 Nov 2026, owner asked after seeing the first admin page: no jargon, "a simple accept and send button"):** the admin page (`admin-payouts.tsx`) is now cards: **Accept** or **Decline** (with a reason the person sees), then **I've sent it**, with "Not sent yet? Move it back". The wallet shows short with **Copy full wallet**. The transaction link is optional: given one, we still check the transfer on Celo; without one, the admin's word is recorded (audit `checked:false`) and GoodCash checks the wallet balance before any cash out. Decide whether that trade is acceptable; it is the owner's request. The person's Referrals section drops the table of IDs and the raw statuses for plain tiles, one line per payment, and a list of friends who earned.
 - **Still true:** the person signs one transaction in their own wallet to cash out (rule 8).
 - **Not checked:** in a browser.
+
+### D181. The build checklist always falls back to the file's name (29 Nov 2026; amends D164 and D172)
+- **Decided by:** Claude, as a bug fix; no user decision touched.
+- **Change:** a written file moves the plan checklist to the step the builder numbered, else to the step its file name matches (`writtenPlanStep`). Before, a build decided by Jev (D172) skipped the name match, so a builder that left the number out kept the checklist on Step 1 for the whole build.
+- **Not changed:** the stream, the credits chip (it reads server state and updates when a refresh happens), build speed.
