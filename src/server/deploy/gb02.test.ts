@@ -248,3 +248,15 @@ describe("D183: a mainnet build writes the deploy's exploit tests itself", { tim
     expect(exploit(await checkContracts(files))).toEqual([]);
   });
 });
+
+describe("D183 on the contract that stopped a real deploy (Music Milestone Fund, 29 Nov 2026)", { timeout: 120_000 }, () => {
+  it("asks for the missing exploit tests in the build, and the fixed version passes the deploy gate", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { exploitGate } = await import("./exploit-gate");
+    const fixture = JSON.parse(readFileSync(new URL("../agent/fixtures/campaign-fund-d183.json", import.meta.url), "utf8")) as Record<"before" | "after", Record<string, string>>;
+    const before = await checkContracts(fixture.before, { mainnet: true, gdToken: true, allowRequire: true });
+    expect(before.errors.map((e) => e.message).join("\n")).toMatch(/testExploitUnauthorizedCall[\s\S]*testExploitReentrancy/);
+    expect((await checkContracts(fixture.after, { mainnet: true, gdToken: true, allowRequire: true })).errors).toEqual([]);
+    expect((await exploitGate(fixture.after)).exploitTests).toBe("passed");
+  });
+});
