@@ -45,3 +45,14 @@ describe("forgetting what GoodBuild remembers (D164)", () => {
     expect(withoutDecision(null, "x")).toBeNull();
   });
 });
+
+describe("the checklist keeps moving when the builder leaves the step number out (D164, D172)", () => {
+  const spec = ["SavingsGoals: holds each saver's G$", "Home: shows every goal", "/goals/new: add a goal"];
+  it("uses the number when it is given, else the file's name", async () => {
+    const { writtenPlanStep } = await import("./runner");
+    expect(writtenPlanStep(spec, "src/pages/HomePage.tsx", 3)).toBe(2);
+    expect(writtenPlanStep(spec, "src/pages/HomePage.tsx", undefined)).toBe(1);
+    expect(writtenPlanStep(spec, "src/pages/HomePage.tsx", 99)).toBe(1);
+    expect(writtenPlanStep(spec, "src/index.css", undefined)).toBeUndefined();
+  });
+});
