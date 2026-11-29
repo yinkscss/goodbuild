@@ -1,14 +1,36 @@
 import { kitById } from "./kits/registry";
 import { wants, type JevDecision } from "./jev";
+import { milestoneName } from "@/lib/plain-words";
 import type { DeliveryMilestone, DeliveryPlan } from "@/server/db/schema";
 
 const INTERFACE: DeliveryMilestone = { id: "interface", title: "Working first interface", acceptance: ["Replace the starter with the requested interface and working local core interactions", "Clearly label local/demo functionality and keep live payments disabled"] };
+
+const MULTIPLAYER = /multiplayer|amongst|among themselves|play (?:with|against)|other players|each other|online game/i;
+
+/**
+ * Whether a Multiplayer step can fit Jev's reading of the app: anything but a known kind that isn't a game (a
+ * crowdfund, tips, savings...), unless Jev also reads it as a game.
+ */
+function playsTogether(decision: JevDecision): boolean {
+  if (!decision.displayKind || decision.displayKind === "game" || decision.displayKind === "custom") return true;
+  return decision.signals.game === "requested" || decision.signals.turnBased === "requested" || decision.signals.ticTacToe === "requested";
+}
+
+/**
+ * The saved milestone a message names, by its title or by the plain name a next-step chip sends ("Payments on Celo",
+ * D164), or -1. Before D182 only the title matched, so the chip for payments built whatever came next instead.
+ */
+export function namedMilestone(plan: DeliveryPlan, text: string): number {
+  const said = text.trim().replace(/[.!]+$/, "").toLowerCase();
+  return plan.milestones.findIndex((m) => m.title.toLowerCase() === said || milestoneName(m.id, m.title).toLowerCase() === said);
+}
 
 /** The later milestones a request asks for, in delivery order. The interface milestone is never included. */
 export function requestedMilestones(text: string, decision?: JevDecision): DeliveryMilestone[] {
   const milestones: DeliveryMilestone[] = [];
   if (wants(decision, "wallet", () => /wallet|mini\s?pay/i.test(text))) milestones.push({ id: "wallet", title: "Wallet connection", acceptance: ["Connect the wallet, show connection and network states, and preserve local functionality", "Plug in GoodBuild's wallet pieces as they are: ConnectButton, useWallet() (account, networkName, onRightNetwork, wrongNetwork, switchNetwork) and, for G$, useGdBalance(); write no wallet, network or token code of your own"] });
-  if (wants(decision, "multiplayer", () => /multiplayer|amongst|among themselves|play (?:with|against)|other players|each other|online game/i.test(text))) milestones.push({ id: "multiplayer", title: "Multiplayer", acceptance: ["Implement joining and playing with another player, including turn synchronisation and recovery"] });
+  // Jev alone isn't enough for multiplayer (D182): it rated a crowdfund's "people donate" 0.51 and added a step nobody asked for.
+  if (wants(decision, "multiplayer", () => MULTIPLAYER.test(text)) && (!decision || MULTIPLAYER.test(text) || playsTogether(decision))) milestones.push({ id: "multiplayer", title: "Multiplayer", acceptance: ["Implement joining and playing with another player, including turn synchronisation and recovery"] });
   if (wants(decision, "integrations", () => /login|sign.in|authenticat|database|backend|upload|\bAPI\b|orders|checkout|email|notification|booking/i.test(text))) milestones.push({ id: "integrations", title: "Remaining integrations", acceptance: ["Implement the requested saved-data, authentication and external integrations; report anything requiring configuration or live verification"] });
   if (wants(decision, "payments", () => /contract|stake|staking|G\$|token|escrow|payment|on.chain|mint|donat|tip jar|swap|vault|pool/i.test(text))) milestones.push({ id: "payments", title: "On-chain features and payments", acceptance: ["Implement the remaining requested on-chain behaviour with contract tests", "Keep spending disabled until contracts are deployed and validated"] });
   return milestones;
@@ -29,7 +51,12 @@ export function extendDelivery(plan: DeliveryPlan, request: string, decision?: J
   const wanted = requestedMilestones(request, decision);
   const missing = wanted.filter((w) => !plan.milestones.some((m) => m.id === w.id));
   const next = missing.length ? { ...plan, milestones: [...plan.milestones, ...missing] } : plan;
-  const picked = next.milestones.findIndex((m, i) => i >= next.completed && wanted.some((w) => w.id === m.id));
+  // The request's own words come first (D182). Jev reads the first message too, so it flags the goal's parts on every
+  // turn: "add the g$ integration, so people can donate" was sent to Multiplayer because that came first in the plan.
+  const said = decision ? requestedMilestones(request) : [];
+  const open = (ids: DeliveryMilestone[]) => next.milestones.findIndex((m, i) => i >= next.completed && ids.some((w) => w.id === m.id));
+  const bySaid = open(said);
+  const picked = bySaid >= 0 ? bySaid : open(wanted);
   return { plan: next, picked, added: missing.length > 0 };
 }
 

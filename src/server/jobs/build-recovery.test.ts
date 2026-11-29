@@ -18,7 +18,7 @@ import { getBalanceMicro, postLedgerEntry } from "@/server/credits/ledger";
 import { recordUsage } from "@/server/agent/store";
 import { sponsorshipCanCall } from "@/server/credits/build-sponsorship";
 import { claimJob, jobContext, startTurn } from "./jobs";
-import { continueOnCredits, holdAfterProviderFunds } from "./worker";
+import { continueMilestones, continueOnCredits, holdAfterProviderFunds } from "./worker";
 import { checkHolds, enqueueTurn, stopProject } from "./jobs";
 import { anyProviderPaused, pauseProvider, projectWaiting, resumeProvider } from "@/server/agent/provider-status";
 import { providerStatus } from "@/server/db/provider-schema";
@@ -188,6 +188,28 @@ describe("first delivery and recovery", () => {
     expect(next.funding).not.toBe("platform");
     // Only an allowance stop continues: other failures keep their card.
     expect(await continueOnCredits(db, started.job, { status: "error", error: "boom" }, tiny)).toBe(false);
+  });
+
+  it("D182: a part that passes starts the next one by itself, once, and not behind a queued message", async () => {
+    const first = await start();
+    const record = await run(scriptedModel([writeApp, { text: "Ready" }]).client);
+    expect(record.status).toBe("ready");
+    expect(record.delivery?.advanced).toBe(true);
+    expect(await continueMilestones(db, first, record, { ...ENV, AUTO_CONTINUE_MILESTONES: "0" })).toBe(false);
+    expect(await continueMilestones(db, first, { status: "needs_fix", delivery: { advanced: true } }, ENV)).toBe(false);
+    // A message the person queued goes first.
+    await db.insert(turnJobs).values({ projectId, userId, mode: "build", prompt: "x", userMessageId: crypto.randomUUID(), funding: "free" });
+    expect(await continueMilestones(db, first, record, ENV)).toBe(false);
+    await db.delete(turnJobs).where(eq(turnJobs.prompt, "x"));
+
+    expect(await continueMilestones(db, first, record, ENV)).toBe(true);
+    const [next] = await db.select().from(turnJobs).where(eq(turnJobs.prompt, "Connect a wallet"));
+    expect(next.status).toBe("queued");
+    expect(next.deliveryIndex).toBe(1);
+    const [message] = await db.select().from(messages).where(eq(messages.id, next.userMessageId));
+    expect(message.meta?.turnAction).toBe("next_milestone");
+    // An edit that delivers nothing new doesn't start anything.
+    expect(await continueMilestones(db, first, { status: "ready", delivery: {} }, ENV)).toBe(false);
   });
 
   it("gives the free allowance back when our AI account was empty and the build can't be held (23 Nov 2026)", async () => {

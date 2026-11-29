@@ -8,8 +8,9 @@ import { SKIP_PLAN_TEXT, START_BUILDING_TEXT } from "./plan";
  * - repair: fix what a check reported (a crash, visual problems, a stopped deploy, errors left by the last build).
  * - resume: carry on a build that paused (for credits), from its saved files.
  * - add_saved_data: the backend card's request for saved data and wallet sign-in.
+ * - next_milestone: GoodBuild starting the plan's next part by itself after one passes (D182). Its text is the part's plain name.
  */
-export const TURN_ACTIONS = ["start_building", "skip_questions", "repair", "resume", "add_saved_data"] as const;
+export const TURN_ACTIONS = ["start_building", "skip_questions", "repair", "resume", "add_saved_data", "next_milestone"] as const;
 export type TurnAction = (typeof TURN_ACTIONS)[number];
 
 export const VISUAL_FIX_LEAD = "Fix these visual problems the preview check found";

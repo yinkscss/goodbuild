@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import { MILESTONE_FACTS, deliveryFor, deliveryContext, extendDelivery, milestoneAllows, requestedMilestones, scopeRefusal } from "./delivery";
+import { MILESTONE_FACTS, deliveryFor, deliveryContext, extendDelivery, milestoneAllows, namedMilestone, requestedMilestones, scopeRefusal } from "./delivery";
 
 describe("progressive first delivery", () => {
   it("keeps the complete staking game request while bounding the first milestone", () => {
@@ -71,5 +71,39 @@ describe("wallet layer refusal (D162)", () => {
   it("keeps the on-chain advice for contract files", () => {
     const plan = deliveryFor("a G$ savings app where people connect their wallet");
     expect(scopeRefusal(plan, 0, { path: "contracts/Savings.sol" })).toMatch(/on-chain milestone/);
+  });
+});
+
+/**
+ * D182: the G$ Music Milestone Fund (29 Nov 2026), with the signals Jev gave it. It took five builds, and the G$
+ * request and both "Payments on Celo" chips built the wrong part.
+ */
+describe("a crowdfund routed by Jev (D182)", () => {
+  const goal = "i would like to build a gofundme to sponsor my music career, i want people to be able to donate g$ to my wallet, i want to be able to withdraw once i reach my g$ 1,000,000, goal";
+  const signals = (extra: Record<string, string>) => ({ gd: "requested", game: "unspecified", turnBased: "unspecified", ticTacToe: "unspecified", wallet: "unspecified", payments: "unspecified", multiplayer: "requested", integrations: "requested", ...extra });
+  const jev = (extra: Record<string, string>, displayKind = "crowdfund") => ({ displayKind, signals: signals(extra) }) as never;
+
+  it("doesn't add a Multiplayer step to an app that isn't a game", () => {
+    const plan = deliveryFor(goal, jev({ wallet: "requested", payments: "requested" }));
+    expect(plan.milestones.map((m) => m.id)).toEqual(["interface", "wallet", "integrations", "payments"]);
+  });
+
+  it("still adds it for a game Jev reads as multiplayer, or when the words say so", () => {
+    expect(deliveryFor("A racing game", jev({ game: "requested" }, "game")).milestones.map((m) => m.id)).toContain("multiplayer");
+    expect(deliveryFor("people play against each other", jev({}, "custom")).milestones.map((m) => m.id)).toContain("multiplayer");
+  });
+
+  it("sends a G$ request to payments, not to the first part Jev flagged", () => {
+    const plan = { ...deliveryFor(goal, jev({ wallet: "requested", payments: "requested" })), completed: 2 };
+    const { picked, plan: next } = extendDelivery(plan, "add the g$ integration, so people can donate to the cause.", jev({ payments: "requested" }));
+    expect(next.milestones[picked].id).toBe("payments");
+  });
+
+  it("matches a next-step chip's plain name to its milestone", () => {
+    const plan = deliveryFor(goal, jev({ wallet: "requested", payments: "requested" }));
+    expect(plan.milestones[namedMilestone(plan, "Payments on Celo")].id).toBe("payments");
+    expect(plan.milestones[namedMilestone(plan, "connect a wallet.")].id).toBe("wallet");
+    expect(namedMilestone(plan, "On-chain features and payments")).toBe(plan.milestones.findIndex((m) => m.id === "payments"));
+    expect(namedMilestone(plan, "make it blue")).toBe(-1);
   });
 });

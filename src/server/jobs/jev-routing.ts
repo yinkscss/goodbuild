@@ -9,7 +9,7 @@ import { buildDeliveries, messages, projects, turnJobs, type TurnJob } from "../
 import { classifyTurn, isContinuation, questions, thresholds, type IntentState, type JevDecision } from "../agent/jev";
 import { disagreements } from "../agent/jev-legacy";
 import { latestIntake, planBrief } from "../agent/plan-intake";
-import { deliveryFor, extendDelivery } from "../agent/delivery";
+import { deliveryFor, extendDelivery, namedMilestone } from "../agent/delivery";
 import type { TurnJobContext } from "../agent/turn-progress";
 import { keepsScope, type TurnAction } from "@/lib/turn-actions";
 
@@ -105,7 +105,7 @@ export async function prepareJevRouting(db: Db, job: TurnJob, ctx: TurnJobContex
         index = 0;
         if (plan.completed > 0) {
           // A repair or resume keeps its milestone (D175): no new milestone, no advancing.
-          const explicit = keep ? -1 : plan.milestones.findIndex((m) => m.title.toLowerCase() === source.content.trim().toLowerCase());
+          const explicit = keep ? -1 : namedMilestone(plan, source.content);
           const extension = keep ? { plan, picked: -1 } : extendDelivery(plan, source.content, decision);
           const picked = explicit >= 0 ? explicit : marker.advance ? -1 : extension.picked;
           if (explicit < 0 && !marker.advance) plan = extension.plan;
