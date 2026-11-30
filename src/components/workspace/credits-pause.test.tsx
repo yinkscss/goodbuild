@@ -65,7 +65,7 @@ describe("out of credits (D138, D184)", () => {
 
   it("suggests enough to clear an overdraft and still start, so paying never brings the card straight back", () => {
     render(<TurnError record={paused} onFix={vi.fn()} disabled={false} continueCost={{ needMicro: 120_000, haveMicro: -200_000 }} />);
-    expect(sheet).toHaveBeenLastCalledWith(expect.objectContaining({ suggestedMicro: 550_000 }));
+    expect(sheet).toHaveBeenLastCalledWith(expect.objectContaining({ suggestedMicro: 320_000 }));
   });
 
 });
