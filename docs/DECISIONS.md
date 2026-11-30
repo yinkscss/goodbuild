@@ -2360,3 +2360,12 @@ The owner approved implementing all five parts of the first-build fix and openin
   - The workspace header is tighter on phones so the chip fits (checked at 360px and 390px, no sideways scroll); below 380px the chip shows just the +.
 - **Not changed:** what a build needs to start (35 credits), the pricing, the markup.
 - **Checked:** the card, the chip and the sheet at 360px and 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay (its network fee may not be CELO, so the sheet's "keep 0.1 CELO" line may be wrong there). A sponsored first build that runs out of its free allowance with no credits still shows the old Fix it card; it's rare and left for later.
+
+### D187. Ten games in the eval suite, some of them through the plan (30 Nov 2026; amends D70)
+- **Decided by:** the owner approved "a game eval set from real prompts" from the build review. Built by Claude.
+- **Correction:** the review said only tic-tac-toe gets played. That was wrong: since D94 the run check plays every kit game with a bot (rounds, score, difficulty, controls), and since D93 and D178 it checks that the start screen draws and that the menu works. The missing piece was measurement: one game in a 21-scenario suite.
+- **Change:**
+  - Ten game scenarios (nine builds and one edit): platformer, 3D runner, match puzzle, word grid, quiz with a leaderboard, cards against the computer, a two-player room, an original idea, a MiniPay racer, and a shooter that gets a boss. The prompts are written for the suite and are not users' messages.
+  - `"plan": true` runs the plan, then presses Start building with the recommended answers; four games use it, so D186's three versions are measured.
+  - `"tag": "game"` adds a "Games passed" line to the report.
+- **Not changed:** the checks themselves. **Not run:** a real suite run costs money (see SUITE.md), so the owner starts it from the Evals workflow.

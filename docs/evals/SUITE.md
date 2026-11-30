@@ -1,17 +1,19 @@
 # The eval suite
 
-Twenty-one real builds, run with real model keys and scored, so a change to the builder's prompt, guides, checks or model routing shows up as numbers before it reaches users. Decision: D70. The older, hand-run scenarios are in [HARNESS.md](HARNESS.md).
+Thirty-one real builds, run with real model keys and scored, so a change to the builder's prompt, guides, checks or model routing shows up as numbers before it reaches users. Decision: D70. The older, hand-run scenarios are in [HARNESS.md](HARNESS.md).
 
 ## What it runs
 [suite/suite.json](suite/suite.json): each scenario is a fresh project and a throwaway wallet.
 
 | Kind | Count | Passes when |
 |---|---|---|
-| `build` | 15 (10 dApps, 4 websites and pages, 1 game) | the turn ends ready and the built app opens in the run check |
-| `edit` | 4 | a build, then a change to it, both ready |
+| `build` | 24 (10 dApps, 4 websites and pages, 10 games) | the turn ends ready and the built app opens in the run check |
+| `edit` | 5 (one a game) | a build, then a change to it, both ready |
 | `refuse` | 2 | the builder answers and writes no files |
 
-The plan-first questions (D32) are skipped with the product's own "Skip, just build it", because the suite measures building.
+The plan-first questions (D32) are skipped with the product's own "Skip, just build it", because the suite measures building. A scenario with `"plan": true` runs the plan instead and then presses "Start building" with the recommended answers, as someone who doesn't read the cards would (D187): four games do, so the "Which version?" step (D186) is measured too.
+
+Games are tagged `"tag": "game"` (D187) and reported on their own line, "Games passed". The run check plays each one with the game kit's bot (D94): rounds, score, difficulty, controls, the start screen and the menu.
 
 ## What it reports
 - Scenarios passed.

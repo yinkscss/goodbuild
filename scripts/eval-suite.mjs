@@ -154,6 +154,11 @@ export function verdict(kind, turns) {
     return t.status === "answered" ? null : `expected an answer without a build, got "${t.status}"`;
   }
   for (const [i, t] of turns.entries()) {
+    // A plan turn (scenario.plan) only has to have asked its questions.
+    if (t.plan) {
+      if (t.status === "error") return `the plan failed: ${t.error ?? "unknown"}`;
+      continue;
+    }
     if (t.status !== "ready") return `turn ${i + 1} ended "${t.status}"${t.error ? `: ${t.error}` : ""}`;
     if (t.runCheck.startsWith("error")) return `turn ${i + 1}: the app didn't run (${t.runCheck})`;
   }
@@ -171,22 +176,33 @@ export async function runScenario(scenario) {
     const state = await (await call(`/api/projects/${projectId}`)).json();
     const queued = state.messages.find((m) => m.status === "queued")?.id;
     for (const [i, prompt] of scenario.turns.entries()) {
-      // The suite measures building, so the plan-first questions are skipped (D32's own "Skip, just build it").
+      // The suite measures building, so the plan-first questions are skipped (D32's own "Skip, just build it"),
+      // unless the scenario measures the plan too (D186: a game's three versions). Then the plan runs and
+      // "Start building" takes its recommended answers, as someone who doesn't read the cards would.
+      if (i === 0 && scenario.plan) {
+        const plan = await runTurn(call, projectId, queued ? { mode: "build", userMessageId: queued } : { mode: "build", prompt }, prompt);
+        turns.push({ ...plan, plan: true });
+        if (plan.status === "error") break;
+        turns.push(await runTurn(call, projectId, { mode: "build", prompt: "Start building", action: "start_building" }, "Start building"));
+        if (turns.at(-1).status === "error") break;
+        continue;
+      }
       const body = i === 0 && queued ? { mode: "build", userMessageId: queued, skipPlan: true } : { mode: "build", prompt, skipPlan: true };
       turns.push(await runTurn(call, projectId, body, prompt));
       if (turns.at(-1).status === "error") break;
     }
     const failure = verdict(scenario.kind, turns);
-    return { id: scenario.id, kind: scenario.kind, projectId, pass: !failure, failure, turns };
+    return { id: scenario.id, kind: scenario.kind, ...(scenario.tag ? { tag: scenario.tag } : {}), projectId, pass: !failure, failure, turns };
   } catch (error) {
-    return { id: scenario.id, kind: scenario.kind, pass: false, failure: String(error?.message ?? error), turns };
+    return { id: scenario.id, kind: scenario.kind, ...(scenario.tag ? { tag: scenario.tag } : {}), pass: false, failure: String(error?.message ?? error), turns };
   }
 }
 
 export function summarise(results) {
   const turns = results.flatMap((r) => r.turns);
   const builds = results.filter((r) => r.kind !== "refuse");
-  const buildTurns = builds.flatMap((r) => r.turns);
+  const buildTurns = builds.flatMap((r) => r.turns).filter((t) => !t.plan);
+  const games = results.filter((r) => r.tag === "game");
   const sum = (xs) => xs.reduce((a, b) => a + b, 0);
   const share = (n, d) => (d ? n / d : 0);
   return {
@@ -199,6 +215,8 @@ export function summarise(results) {
     usd: sum(turns.map((t) => t.usd)),
     strongShare: share(sum(turns.map((t) => t.strongUsd)), sum(turns.map((t) => t.usd))),
     seconds: sum(turns.map((t) => t.seconds)),
+    // D186: games on their own, since a change to the game kit or planner shows there first.
+    ...(games.length ? { games: games.length, gamesPassed: games.filter((r) => r.pass).length } : {}),
   };
 }
 
@@ -225,6 +243,7 @@ export function markdown(results, summary, baseline, problems) {
   lines.push(`| Checks the builder ran itself | ${cell(summary.toolChecks, b?.toolChecks, String)} |`);
   lines.push(`| Cost | ${cell(summary.usd, b?.usd, (x) => `$${x.toFixed(2)}`)} |`);
   lines.push(`| Share of cost on the fix model | ${cell(summary.strongShare, b?.strongShare, pct)} |`);
+  if (summary.games) lines.push(`| Games passed | ${summary.gamesPassed} of ${summary.games} |`);
   lines.push(`| Time | ${Math.round(summary.seconds / 60)} min of builds |`, "");
   if (problems.length) lines.push(`**Regression:** ${problems.join("; ")}.`, "");
   lines.push("| Scenario | Kind | Result | Fixes | Cost | Time | Note |", "|---|---|---|---|---|---|---|");
