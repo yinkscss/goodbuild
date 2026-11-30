@@ -21,12 +21,13 @@ export function CreditsChip({ balanceMicro, lowMicro = 350_000, className, onPai
         onClick={() => setOpen(true)}
         aria-label={balanceMicro === null ? "Add credits" : `${formatCreditsShort(balanceMicro)} credits. Add credits`}
         className={cn(
-          "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs font-semibold shadow-card outline-none focus-visible:shadow-focus",
+          "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full py-1 pr-1 pl-3 text-xs font-semibold max-[379px]:px-0.5 shadow-card outline-none focus-visible:shadow-focus",
           low ? "bg-warning/10 text-warning" : "bg-surface text-ink",
           className,
         )}
       >
-        {balanceMicro !== null && <span>{formatCreditsShort(Math.max(0, balanceMicro))}</span>}
+        {/* The smallest phones keep just the + so the header still fits; the label says the balance. */}
+        {balanceMicro !== null && <span className="max-[379px]:hidden">{formatCreditsShort(Math.max(0, balanceMicro))}</span>}
         <span className={cn("grid size-7 place-items-center rounded-full text-white", low ? "bg-warning" : "bg-violet")} aria-hidden>
           <Plus className="size-3.5" strokeWidth={2.5} />
         </span>

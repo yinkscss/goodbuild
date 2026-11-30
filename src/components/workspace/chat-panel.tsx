@@ -8,7 +8,6 @@ import { isDeployableSource } from "@/lib/deploy/test-file";
 import type { AssetInfo, AssetKind } from "@/server/agent/assets";
 import { DRAFT_PLAN_TEXT, nextQuestion, PLAN_OTHER_MAX, planBuildPrompt, START_BUILDING_TEXT } from "@/lib/plan";
 import { OutOfCreditsCard } from "./out-of-credits";
-import { AddCreditsSheet } from "@/components/credits/add-credits";
 import { START_BUILD_MICRO } from "@/lib/credits-math";
 import { CONTINUE_PROMPT, FIX_PROMPT, previewFixPrompt } from "@/lib/preview-errors";
 import { milestoneName } from "@/lib/plain-words";
@@ -124,11 +123,11 @@ export function ChatPanel({
   const heldHead = Boolean(live && holding && state.jobs[0]?.status === "queued" && live.record.jobId === state.jobs[0].id && !live.text && !live.record.steps.length);
   const continueCost = { needMicro: state.estimate.buildMicro, haveMicro: state.availableMicro };
   // D184: what would cover the next build, and the finished part whose next part waits on credits.
-  const shortfall = Math.max(Math.max(state.estimate.buildMicro, START_BUILD_MICRO) - Math.max(state.availableMicro ?? 0, 0), 0);
+  // Counts an overdraft as debt: paying it must leave enough to start, or the card would come straight back.
+  const shortfall = Math.max(Math.max(state.estimate.buildMicro, START_BUILD_MICRO) - (state.availableMicro ?? 0), 0);
   const waitingNext = !running && lastRecord?.waiting === "credits";
   const outOfCredits = ws.needsCredits || waitingNext || (!running && lastRecord?.paused === "credits");
-  // "Add credits & build": the message the person sent with too little to start, sent once they've paid.
-  const [topUpFor, setTopUpFor] = React.useState<{ prompt: string; mode: TurnMode } | null>(null);
+
   const miniPay = hasMiniPayKit(state.files);
   // D176: next steps once the newest build works and nothing waits on the person.
   const next = nextSteps({
@@ -314,7 +313,6 @@ export function ChatPanel({
         estimate={state.estimate}
         availableMicro={state.availableMicro}
         onSend={onComposerSend}
-        onShort={openQuestion ? undefined : (prompt, mode) => setTopUpFor({ prompt, mode })}
         onStop={ws.stop}
         focusCue={composerCue}
         placeholder={
@@ -328,15 +326,6 @@ export function ChatPanel({
                   ? 'Ask for a change… e.g. "let members vote to skip a week"'
                   : "Describe the dApp you want to build…"
         }
-      />
-      <AddCreditsSheet
-        open={topUpFor !== null}
-        onOpenChange={(open) => !open && setTopUpFor(null)}
-        suggestedMicro={shortfall}
-        onPaid={() => {
-          if (topUpFor) onComposerSend(topUpFor.prompt, topUpFor.mode);
-          setTopUpFor(null);
-        }}
       />
     </section>
   );
@@ -353,7 +342,6 @@ export function Composer({
   estimate,
   availableMicro = null,
   onSend,
-  onShort,
   onStop,
   placeholder,
   focusCue = 0,
@@ -370,8 +358,6 @@ export function Composer({
   /** What the person can spend now (paid plus free); null when unknown. Below a build's estimate, the composer says so (D138). */
   availableMicro?: number | null;
   onSend: (prompt: string, mode: TurnMode) => void;
-  /** D184: a build sent with too little to start: open Add credits, and send it once they've paid. */
-  onShort?: (prompt: string, mode: TurnMode) => void;
   onStop?: () => Promise<void>;
   placeholder: string;
   /** Each increase puts the cursor in the box and switches to Plan mode (a drafted plan's "Change something"). */
@@ -400,18 +386,13 @@ export function Composer({
 
   function submit() {
     if (!value.trim()) return;
-    if (cannotStart && onShort) onShort(value, mode);
-    else onSend(value, mode);
+    onSend(value, mode);
     setValue("");
   }
 
   const est = mode === "plan" ? estimate.planMicro : estimate.buildMicro;
   // D138: a build bigger than the balance still starts (it pauses and saves if it runs low), but the person knows first.
   const short = mode === "build" && availableMicro !== null && est > 0 && availableMicro < est;
-  // D184: below what a build needs to start, Send becomes "Add credits & build" (pay, then it sends). A queued
-  // message behind a running build is left alone: it is checked when it starts.
-  // Only offered with onShort: answering the plan's questions costs nothing, so it never asks for credits first.
-  const cannotStart = Boolean(onShort) && mode === "build" && !running && availableMicro !== null && availableMicro < START_BUILD_MICRO;
   const [dragging, setDragging] = React.useState(false);
   // Chips are the files going with the next message. Files already sent live in their messages,
   // and stay reachable under "Project files" to remove or re-classify.
@@ -530,15 +511,6 @@ export function Composer({
               Stop
             </button>
           )}
-          {cannotStart ? (
-            <button
-              type="submit"
-              disabled={!value.trim()}
-              className="inline-flex h-9 items-center rounded-full bg-violet px-4 text-xs font-semibold text-white outline-none hover:bg-violet/92 focus-visible:shadow-focus disabled:opacity-55"
-            >
-              Add credits &amp; build
-            </button>
-          ) : (
           <button
             type="submit"
             disabled={!value.trim()}
@@ -547,7 +519,6 @@ export function Composer({
           >
             <ArrowUp className="size-4" strokeWidth={2.5} />
           </button>
-          )}
         </div>
       </div>
     </form>

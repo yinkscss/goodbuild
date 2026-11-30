@@ -92,7 +92,14 @@ async function creditRow(db: Db, row: typeof onchainCreditEvents.$inferSelect): 
     return { credited: !posted.replayed, userId: user.id, amountMicro: locked.amountMicro };
   });
   // D184: a build waiting on credits carries on by itself, wherever the person paid from.
-  if (result.credited && result.userId) await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, result.userId);
+  if (result.credited && result.userId) {
+    // A credit that landed is never reported as an error, whatever happens here.
+    try {
+      await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, result.userId);
+    } catch (e) {
+      console.warn(`[credits] resume after a credit failed: ${(e as Error).message}`);
+    }
+  }
   return result;
 }
 

@@ -35,9 +35,12 @@ export async function startNextMilestone(
   }
 }
 
+/** How recently a build must have stopped for a top-up to carry it on by itself. */
+export const RESUME_WINDOW_MS = 6 * 60 * 60_000;
+
 /**
  * D184: credits just landed for this person, so what was waiting on them carries on, with nothing to press. Only their
- * newest build is looked at: one that stopped for credits is retried from its saved files, and a finished part whose
+ * newest build is looked at, if it stopped in the last six hours: one that stopped for credits is retried from its saved files, and a finished part whose
  * next part couldn't start starts it. Safe to call any number of times: a retry that exists already is reused, and a
  * build that is queued or running blocks a new one. Never throws.
  */
@@ -45,6 +48,8 @@ export async function resumeAfterCredit(db: Db, userId: string, env: Record<stri
   try {
     const [job] = await db.select().from(turnJobs).where(eq(turnJobs.userId, userId)).orderBy(desc(turnJobs.createdAt)).limit(1);
     if (!job || job.mode !== "build" || !job.assistantMessageId) return false;
+    // Only a build that stopped recently: a top-up made days later, to start something new, mustn't spend itself on it.
+    if (!job.finishedAt || Date.now() - job.finishedAt.getTime() > RESUME_WINDOW_MS) return false;
     const [reply] = await db.select({ meta: messages.meta }).from(messages).where(eq(messages.id, job.assistantMessageId));
     const meta = (reply?.meta ?? {}) as { paused?: string; waiting?: string };
     if (job.status === "error" && meta.paused === "credits") {

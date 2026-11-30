@@ -332,7 +332,14 @@ export async function claimWelcome(db: Db, user: { id: string; wallet: string },
     return { grantedMicro: amount, done: true };
   });
   // D184: free credits landing carry on a build that was waiting for them, like a payment does.
-  if (result.grantedMicro > 0) await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+  if (result.grantedMicro > 0) {
+    // A credit that landed is never reported as an error, whatever happens here.
+    try {
+      await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+    } catch (e) {
+      console.warn(`[credits] resume after a credit failed: ${(e as Error).message}`);
+    }
+  }
   return result;
 }
 
@@ -433,7 +440,14 @@ export async function claimRefill(db: Db, user: { id: string; wallet: string }, 
     return { grantedMicro: settings.refillMicro, status: refillStatusGd(await refillTimes(tx, root, now), now, settings) };
   });
   // D184: free credits landing carry on a build that was waiting for them, like a payment does.
-  if (result.grantedMicro > 0) await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+  if (result.grantedMicro > 0) {
+    // A credit that landed is never reported as an error, whatever happens here.
+    try {
+      await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+    } catch (e) {
+      console.warn(`[credits] resume after a credit failed: ${(e as Error).message}`);
+    }
+  }
   return result;
 }
 

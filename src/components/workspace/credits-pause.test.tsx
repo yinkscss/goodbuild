@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 
 import type { TurnRecord } from "@/lib/turn-types";
 
-vi.mock("@/components/credits/add-credits", () => ({ AddCreditsSheet: () => null }));
+const sheet = vi.fn();
+vi.mock("@/components/credits/add-credits", () => ({ AddCreditsSheet: (props: { suggestedMicro?: number }) => (sheet(props), null) }));
 import { Composer } from "./chat-panel";
 import { TurnError } from "./turn-view";
 
@@ -62,22 +63,9 @@ describe("out of credits (D138, D184)", () => {
     expect(screen.queryByText(/pause/)).toBeNull();
   });
 
-  it("below what a build needs to start, Send becomes Add credits & build and hands the message over", () => {
-    const onSend = vi.fn();
-    const onShort = vi.fn();
-    render(
-      <Composer assets={[]} assetUrls={{}} onUpload={vi.fn()} onRemove={vi.fn()} onChangeKind={vi.fn()} uploading={false} running={false} estimate={{ buildMicro: 740_000, planMicro: 0 }} availableMicro={100_000} onSend={onSend} onShort={onShort} placeholder="Ask" />,
-    );
-    fireEvent.change(screen.getByPlaceholderText("Ask"), { target: { value: "make it blue" } });
-    fireEvent.click(screen.getByRole("button", { name: "Add credits & build" }));
-    expect(onShort).toHaveBeenCalledWith("make it blue", "build");
-    expect(onSend).not.toHaveBeenCalled();
+  it("suggests enough to clear an overdraft and still start, so paying never brings the card straight back", () => {
+    render(<TurnError record={paused} onFix={vi.fn()} disabled={false} continueCost={{ needMicro: 120_000, haveMicro: -200_000 }} />);
+    expect(sheet).toHaveBeenLastCalledWith(expect.objectContaining({ suggestedMicro: 550_000 }));
   });
 
-  it("says nothing extra when the balance covers it or is unknown", () => {
-    composer(1_000_000);
-    expect(screen.queryByRole("button", { name: "Add credits & build" })).toBeNull();
-    composer(null);
-    expect(screen.queryByRole("button", { name: "Add credits & build" })).toBeNull();
-  });
 });

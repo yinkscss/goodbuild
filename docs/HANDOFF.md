@@ -3,8 +3,8 @@
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
 ## Credit flow for people who don't read (30 Nov 2026, D184, branch `claude/credit-flow-ux`)
-- One out-of-credits card with one button, a bottom sheet on phones, a credits chip in the phone header, "Add credits & build", the server restarting a waiting build when credits land, and a 20-credit overdraft so a running part finishes.
-- Tests: `holds.test.ts` (overdraft, resume after a deposit, waiting next part), `out-of-credits.test.tsx`, `credits-pause.test.tsx`. Screenshots at 390px checked locally.
+- One out-of-credits card with one button, a bottom sheet on phones, a credits chip in the phone header, a refused message that sends itself after paying, the server restarting a waiting build (stopped in the last 6 hours) when credits land, and a 20-credit overdraft so a running part finishes.
+- Tests: `holds.test.ts` (overdraft, resume after a deposit, waiting next part), `out-of-credits.test.tsx`, `credits-pause.test.tsx`. Screenshots at 360px and 390px checked locally.
 - Not checked: a real G$ payment end to end, MiniPay.
 
 ## Builds go to the wrong part, and stop between parts (29 Nov 2026, D182, branch `claude/one-shot-build`)

@@ -556,6 +556,11 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       await expectBooksBalance(a.userId);
       // D184: once credits land the build carries on by itself, once, with nothing to press.
       await deposit(a.userId, 2_000_000);
+      // A build that stopped days ago isn't carried on by a top-up made for something new.
+      const stoppedAt = row.finishedAt;
+      await db.update(turnJobs).set({ finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60_000) }).where(eq(turnJobs.id, job.id));
+      expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(false);
+      await db.update(turnJobs).set({ finishedAt: stoppedAt }).where(eq(turnJobs.id, job.id));
       expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(true);
       const [retry] = await db.select().from(turnJobs).where(eq(turnJobs.retryOfJobId, job.id));
       expect(retry.status).toBe("queued");

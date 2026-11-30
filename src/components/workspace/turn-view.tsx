@@ -6,7 +6,7 @@ import { ArrowRight, ArrowUpRight, Check, Eye, Hexagon, Undo2, Wrench } from "lu
 import { DeployButton, useDeployAction } from "@/components/deploy/deploy-trigger";
 import { Button } from "@/components/ui/button";
 import { chainLabel } from "@/lib/deploy/explorer";
-import { formatCredits } from "@/lib/credits-math";
+import { START_BUILD_MICRO, formatCredits } from "@/lib/credits-math";
 import { OutOfCreditsCard } from "./out-of-credits";
 import type { Step, TurnRecord } from "@/lib/turn-types";
 import { formatClock, useElapsed, WaitNote, WaveDots } from "@/components/ui/wait";
@@ -250,7 +250,7 @@ export function TurnError({
       <div className="mt-4">
         <OutOfCreditsCard
           line="What it made is saved. Add credits and it carries on from there by itself."
-          suggestedMicro={Math.max(need - Math.max(have ?? 0, 0), 0)}
+          suggestedMicro={Math.max(Math.max(need, START_BUILD_MICRO) - (have ?? 0), 0)}
           enough={have !== null && need > 0 && have >= need}
           onPaid={onFix}
           onContinue={onFix}

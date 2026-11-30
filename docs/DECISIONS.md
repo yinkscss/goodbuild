@@ -2353,6 +2353,9 @@ The owner approved implementing all five parts of the first-build fix and openin
   - A next part that can't start for credits marks the finished reply `waiting: "credits"`, which shows the card.
   - **Overdraft (`CREDIT_OVERDRAFT_MICRO`, default 200,000 micro-USD = 20 credits):** a running build finishes its part below zero, down to the overdraft; a new build still needs credit to start. Nothing extra is reserved (the database never lets a hold exceed the balance); the charge posts below zero as in D180. GoodBuild carries it if they never pay. `0` turns it off.
   - A credits chip (balance and +) in the phone header of the home page and the workspace opens the sheet.
-  - Below what a build needs to start, Send becomes "Add credits & build": pay, then the message sends. Not while answering the plan's free questions. A send refused for credits is kept and sent once they've paid.
+  - A send refused for credits is kept, shows the card, and sends itself once they've paid. (An "Add credits & build" button that checked the balance in the browser was tried and dropped: it copied the server's start rule, which has exceptions, such as sponsored and exempt builds.)
+  - The suggested amount counts an overdraft as debt, so paying always leaves enough to start.
+  - Only a build that stopped in the last six hours is carried on by a top-up (`RESUME_WINDOW_MS`), so a top-up made days later for something new isn't spent on an old build. A failure in the carry-on never turns a credited payment into an error.
+  - The workspace header is tighter on phones so the chip fits (checked at 360px and 390px, no sideways scroll); below 380px the chip shows just the +.
 - **Not changed:** what a build needs to start (35 credits), the pricing, the markup.
-- **Checked:** the card, the chip and the sheet at 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay.
+- **Checked:** the card, the chip and the sheet at 360px and 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay (its network fee may not be CELO, so the sheet's "keep 0.1 CELO" line may be wrong there). A sponsored first build that runs out of its free allowance with no credits still shows the old Fix it card; it's rare and left for later.
