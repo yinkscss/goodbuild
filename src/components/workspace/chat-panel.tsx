@@ -121,10 +121,11 @@ export function ChatPanel({
   const holding = Boolean(state.aiPaused) && state.jobs.some((j) => j.status === "queued");
   // The head request hasn't started: show that it's waiting, not a "Thinking" clock running for hours.
   const heldHead = Boolean(live && holding && state.jobs[0]?.status === "queued" && live.record.jobId === state.jobs[0].id && !live.text && !live.record.steps.length);
-  const continueCost = { needMicro: state.estimate.buildMicro, haveMicro: state.availableMicro };
+  const continueCost = { needMicro: state.estimate.buildHighMicro ?? state.estimate.buildMicro, haveMicro: state.availableMicro };
   // D184: what would cover the next build, and the finished part whose next part waits on credits.
   // Counts an overdraft as debt: paying it must leave enough to start, or the card would come straight back.
-  const shortfall = Math.max(Math.max(state.estimate.buildMicro, START_BUILD_MICRO) - (state.availableMicro ?? 0), 0);
+  // D185: a big build of this kind (90th percentile), so one top-up covers what's next.
+  const shortfall = Math.max(Math.max(state.estimate.buildHighMicro ?? state.estimate.buildMicro, START_BUILD_MICRO) - (state.availableMicro ?? 0), 0);
   const waitingNext = !running && lastRecord?.waiting === "credits";
   const outOfCredits = ws.needsCredits || waitingNext || (!running && lastRecord?.paused === "credits");
 
@@ -250,13 +251,14 @@ export function ChatPanel({
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
         {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
-          <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.buildMicro)}.</p>
+          <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.nextPartMicro ?? state.estimate.buildMicro)}.</p>
         )}
         {/* D184: one card, one button, wherever credits ran out. Paying carries on by itself. */}
         {ws.needsCredits && !running && (
           <OutOfCreditsCard
             line={ws.pendingSend ? "Add credits and your message sends by itself." : undefined}
             suggestedMicro={shortfall}
+            perBuildMicro={state.estimate.buildMicro}
             freeCredits={state.freePolicy === "verified"}
             onPaid={continueAfterCredits}
             onRefresh={ws.refresh}
@@ -266,6 +268,7 @@ export function ChatPanel({
           <OutOfCreditsCard
             line={`${lastRecord?.waitingFor ?? "The next part"} starts by itself once you add credits.`}
             suggestedMicro={shortfall}
+            perBuildMicro={state.estimate.buildMicro}
             enough={(state.availableMicro ?? 0) >= START_BUILD_MICRO}
             freeCredits={state.freePolicy === "verified"}
             onPaid={() => void ws.refresh()}
@@ -354,7 +357,7 @@ export function Composer({
   onChangeKind: (id: string, kind: AssetKind) => Promise<void>;
   uploading: boolean;
   running: boolean;
-  estimate: { buildMicro: number; planMicro: number };
+  estimate: { buildMicro: number; planMicro: number; buildHighMicro?: number; nextPartMicro?: number };
   /** What the person can spend now (paid plus free); null when unknown. Below a build's estimate, the composer says so (D138). */
   availableMicro?: number | null;
   onSend: (prompt: string, mode: TurnMode) => void;

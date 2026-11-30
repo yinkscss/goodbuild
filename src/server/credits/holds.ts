@@ -29,6 +29,7 @@ import { postLedgerEntry } from "./ledger";
  * balance used to fail the check and stop the build; since D138 the call is fitted instead (fitCall:
  * the fast model, then a lower output limit), and a build that still can't go on pauses with its files
  * saved as a draft. The checks before each call keep spending safe at any size. PAID_MIN_START_MICRO overrides.
+ * The workspace's copy is START_BUILD_MICRO in src/lib/credits-math.ts: keep them the same.
  */
 export const PAID_MIN_START_MICRO = 100_000;
 

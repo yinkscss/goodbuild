@@ -546,6 +546,35 @@ describe("a game's plan (D93)", () => {
     expect(none.game?.template).toBeUndefined();
   });
 
+  it("offers three different takes first, at most one from a template, and builds the one they pick (D186)", () => {
+    const brief = {
+      name: "Night Lanes", pitch: "Weave through traffic.", loop: "dodge", lose: "you crash", harder: "faster", extras: [], template: "lane-racer",
+      twist: "Near misses slow time", look: "Neon lines on black", feel: ["a near miss flashes the screen", "coins burst into the counter"],
+      alternatives: [
+        { name: "Rush Hour Rescue", pitch: "Pick up stranded riders before the storm.", twist: "Riders ride along", template: "kart-track" },
+        { name: "Ghost Lane", pitch: "Race your own ghost from yesterday.", twist: "Your best run races you", look: "Pale blue fog" },
+      ],
+    };
+    const parsed = parseIntake(args([card("How do you steer?", ["Tap", "Tilt"]), card("What gets in the way?", ["Cars", "Cones"]), card("Which power-ups?", ["Boost", "Shield"]), card("Who else?", ["Police", "Rivals"]), card("Day or night?", ["Day", "Night"])], { game_brief: brief }), racer)!;
+    const versions = parsed.questions[0];
+    expect(versions.id).toBe("game_concept");
+    expect(versions.options.map((o) => o.label)).toEqual(["Night Lanes", "Rush Hour Rescue", "Ghost Lane"]);
+    expect(versions.options[0].recommended).toBe(true);
+    // Never more cards than before: the concept card takes the last game card's place.
+    expect(parsed.questions.filter((q) => q.id.startsWith("q")).length).toBe(4);
+    // The planner's pick already starts from a template, so the first alternative's template is dropped.
+    expect(parsed.game?.alternatives?.[0].template).toBeUndefined();
+    expect(planBrief(parsed, true).text).toMatch(/Twist: Near misses slow time[\s\S]*Neon lines on black[\s\S]*coins burst/);
+    expect(planBrief(parsed, true).gameTemplate).toBe("lane-racer");
+    // Picking the ghost race builds the ghost race, from scratch.
+    const picked = { ...parsed, answers: { game_concept: { picks: ["c2"] } } } as typeof parsed;
+    const text = planBrief(picked, true).text;
+    expect(text).toMatch(/"Ghost Lane"[\s\S]*Race your own ghost/);
+    expect(text).toMatch(/Twist: Your best run races you/);
+    expect(text).not.toMatch(/Near misses slow time/);
+    expect(planBrief(picked, true).gameTemplate).toBeUndefined();
+  });
+
   it("never starts a multiplayer or social game from a one-player template (D139)", () => {
     const brief = { name: "Shadow Crew", pitch: "Fix the ship before the saboteur wrecks it.", loop: "do tasks, find the saboteur", lose: "the ship breaks", harder: "more sabotage", extras: [] };
     const crew = "A 3D multiplayer crew vs saboteur game: rooms with a join code, wallet sign-in, voting someone out, hidden roles";

@@ -214,3 +214,22 @@ describe("PlanCard for Plan mode's questions (D103)", () => {
     expect(a.start).toHaveBeenCalledOnce();
   });
 });
+
+describe("a game's versions (D186)", () => {
+  const game = {
+    name: "Night Lanes", pitch: "Weave through traffic.", loop: "dodge", lose: "you crash", harder: "faster", extras: [], twist: "Near misses slow time",
+    alternatives: [{ name: "Ghost Lane", pitch: "Race your own ghost.", twist: "Your best run races you" }],
+  };
+  const versions = { id: "game_concept", kind: "choice" as const, label: "Version", question: "Which version should we build?", multiple: false, options: [{ id: "c0", label: "Night Lanes", detail: "Weave through traffic.", recommended: true }, { id: "c1", label: "Ghost Lane", detail: "Race your own ghost." }] };
+  const gameIntake = (answers: PlanIntake["answers"]): PlanIntake => ({ summary: "A racer.", answers, questions: [versions], game });
+
+  it("shows the version they picked, with its twist, on the finished plan", () => {
+    const { rerender } = render(<PlanCard intake={gameIntake({ game_concept: { picks: ["c0"] } })} actions={actions()} />);
+    expect(screen.getAllByText("Night Lanes").length).toBeGreaterThan(0);
+    expect(screen.getByText("Near misses slow time")).toBeInTheDocument();
+    rerender(<PlanCard intake={gameIntake({ game_concept: { picks: ["c1"] } })} actions={actions()} />);
+    expect(screen.getByText("Race your own ghost.", { selector: "p" })).toBeInTheDocument();
+    expect(screen.getByText("Your best run races you")).toBeInTheDocument();
+    expect(screen.queryByText("Near misses slow time")).toBeNull();
+  });
+});

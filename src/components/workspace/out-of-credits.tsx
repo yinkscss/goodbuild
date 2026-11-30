@@ -22,6 +22,7 @@ export function OutOfCreditsCard({
   onContinue,
   onRefresh,
   disabled = false,
+  perBuildMicro,
 }: {
   line?: string;
   /** What would cover what's waiting; the sheet rounds it up to a tidy amount. */
@@ -33,6 +34,7 @@ export function OutOfCreditsCard({
   onContinue?: () => void;
   onRefresh?: () => unknown;
   disabled?: boolean;
+  perBuildMicro?: number;
 }) {
   const [open, setOpen] = React.useState(false);
   const [free, setFree] = React.useState(false);
@@ -69,7 +71,7 @@ export function OutOfCreditsCard({
           )}
         </div>
       )}
-      <AddCreditsSheet open={open} onOpenChange={setOpen} suggestedMicro={suggestedMicro} onPaid={onPaid} />
+      <AddCreditsSheet open={open} onOpenChange={setOpen} suggestedMicro={suggestedMicro} onPaid={onPaid} perBuildMicro={perBuildMicro} />
     </div>
   );
 }

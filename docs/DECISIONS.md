@@ -2360,6 +2360,26 @@ The owner approved implementing all five parts of the first-build fix and openin
   - The workspace header is tighter on phones so the chip fits (checked at 360px and 390px, no sideways scroll); below 380px the chip shows just the +.
 - **Not changed:** what a build needs to start (35 credits), the pricing, the markup.
 - **Checked:** the card, the chip and the sheet at 360px and 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay (its network fee may not be CELO, so the sheet's "keep 0.1 CELO" line may be wrong there). A sponsored first build that runs out of its free allowance with no credits still shows the old Fix it card; it's rare and left for later.
+### D185. Estimates come from what builds really cost, and a weekly margin report (30 Nov 2026; amends D13's preflight, D180)
+- **Decided by:** the owner approved "estimates from real data" and the "monthly margin report" from the build and credits review; no base fee for now ("decide from real numbers"). Built by Claude.
+- **Why:** the "≈ N credits" before a build came from D13's formula (4 strong-model calls, nothing cached). Production over 30 days (finished turns): a typical other build cost 7 credits (90th percentile 21), a first build 6 (25), the payments part 9 (25), a plan 0.1 (1.4). The formula said about 12 for a follow-up and far more for a first build.
+- **Change:**
+  - `src/server/credits/estimates.ts` reads the last 30 days of charges for finished turns, by kind: plan, first build, payments part, other build. It gives the median (typical) and the 90th percentile (a big one). Kinds with fewer than 15 finished turns fall back to the formula. It's cached for 10 minutes and reads as "no data" on error.
+  - The workspace shows the typical charge before a build. The "Next:" line prices the next part by its own kind. `buildHighMicro` (the 90th percentile) is there for top-up amounts.
+  - With D184: the suggested top-up covers a big build of the next kind (`buildHighMicro`), and the add-credits sheet says the amount in builds ("That's about 14 builds"), from the typical charge.
+  - `pnpm margin` (read-only, like `pnpm funnel`): per week, the credit charged for paid AI less refunds, against AI cost split by who paid (the person, GoodBuild's sponsored builds, free AI, exempt accounts), and the margin.
+- **Correction to D184 (owner: "yes lower"):** a paid build needs 10 credits free to start (D123, `PAID_MIN_START_MICRO`), not 35. D184's screen used the free trial's per-build reserve (35), which made top-up suggestions and the build count too high. The screen's `START_BUILD_MICRO` is now 10 credits, matching the server; the chip turns amber below it.
+- **Not changed:** the server's start check, the smallest purchase (35 credits), the markup, prices. The margin report covers AI cost only: servers, the browser checker and chain fees need their own numbers before a base fee is decided.
+### D186. A game is designed before it is built, and the person picks one of three versions (30 Nov 2026; amends D93, D114)
+- **Decided by:** the owner ("i don't need it following templates all the time, how can we increase the creativity"; approved the design step and the three concepts). Built by Claude.
+- **Change:**
+  - The planner's game brief now carries a design: one twist that sets it apart, a look in one line (shapes, mood, motion), and three moments that should feel great.
+  - It also carries two alternatives that are really different (another twist, mood or way to win, never a reskin), keeping the controls they asked for. At most one of the three may start from a GoodBuild template; the others are designed from scratch.
+  - The three show as the first card, "Which version should we build?", with the planner's pick recommended. It takes the place of the last game card, so there are never more cards than before.
+  - The chosen version (`chosenGame`, shared by the server and the plan card) is the build's spec, its template included, and the builder is told to build it as designed, not as a generic game of its kind.
+  - The planner's output limit rose from 2,000 to 2,600 tokens to fit the alternatives.
+- **Not changed:** the templates themselves (the parts library is a later change), the game kit, the checks.
+- **Not checked:** a live planner run. DeepSeek may fill the new fields thinly; the eval set planned next measures it.
 
 ### D188. People pay only for parts that work: a paid build that fails is refunded in full (30 Nov 2026; amends D49, D153)
 - **Decided by:** the owner ("Refund in full" over half or none). Built by Claude.

@@ -7,7 +7,7 @@ import { useGoodIdVerify } from "@/components/auth/use-goodid-verify";
 import { BuyDialog } from "@/components/buy/buy-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { MICRO_PER_CREDIT, formatCredits, formatCreditsShort } from "@/lib/credits-math";
+import { MICRO_PER_CREDIT, buildsFor, formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { LINK_WALLET_GUIDE } from "@/lib/goodid";
 import { isTxHash, redeemTx, shortHash, type RedeemOutcome } from "./pending-payments";
 import { UNITS, estimateGdWei, formatGd, useBuyCredits, useCreditsInfo, type ChainInfo } from "./use-buy-credits";
@@ -44,7 +44,7 @@ function suggestedCredits(suggestedMicro: number | undefined, min: number, max: 
  * phone it rises from the bottom. `suggestedMicro` fills in an amount that covers what's waiting, so paying is one tap;
  * `onPaid` runs once the credit has landed, and the sheet closes itself.
  */
-export function AddCreditsSheet({ open, onOpenChange, suggestedMicro, onPaid }: { open: boolean; onOpenChange: (open: boolean) => void; suggestedMicro?: number; onPaid?: () => void }) {
+export function AddCreditsSheet({ open, onOpenChange, suggestedMicro, onPaid, perBuildMicro }: { open: boolean; onOpenChange: (open: boolean) => void; suggestedMicro?: number; onPaid?: () => void; /** D185: what a typical build costs, to say the amount in builds. */ perBuildMicro?: number }) {
   const router = useRouter();
   const setOpen = onOpenChange;
   const { info, pricing, reload } = useCreditsInfo(open);
@@ -101,6 +101,9 @@ export function AddCreditsSheet({ open, onOpenChange, suggestedMicro, onPaid }: 
                 {gd ? (
                   <>
                     You pay about <b>{formatGd(gd)} G$</b> and get <b>{formatCredits(amountMicro)}</b>{bonusMicro > 0 && <>, plus <b>{formatCredits(bonusMicro)}</b> bonus for being verified</>}.
+                    {perBuildMicro && buildsFor(Math.max(pricing.balanceMicro ?? 0, 0) + amountMicro + bonusMicro, perBuildMicro) > 0 ? (
+                      <> That&apos;s about <b>{buildsFor(Math.max(pricing.balanceMicro ?? 0, 0) + amountMicro + bonusMicro, perBuildMicro)} builds</b> with what you have.</>
+                    ) : null}
                   </>
                 ) : (
                   <span className="text-warning">Pick an amount from {formatCreditsShort(min)} to {formatCreditsShort(max)} credits.</span>
