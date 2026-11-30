@@ -155,6 +155,11 @@ export interface TurnRecord {
   sponsoredMicro?: number;
   /** Credits handed back because the server refused the change for milestone scope and nothing was built (D153). */
   refundedMicro?: number;
+  /**
+   * D188, D189: a failed build's refund. "failed": refunded (refundedMicro, all or part of it). "streak": not refunded,
+   * the last failures on this project were. "daily": not refunded, today's refunds are used up.
+   */
+  refundReason?: "failed" | "streak" | "daily";
   jobId?: string;
   draftSaved?: boolean;
   /** advanced: this build delivered a milestone that wasn't delivered before (D182 starts the next one from it). */
