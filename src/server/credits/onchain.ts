@@ -75,7 +75,7 @@ async function creditRow(db: Db, row: typeof onchainCreditEvents.$inferSelect): 
   if (row.ledgerEntryId) return { credited: false, userId: row.userId, amountMicro: row.amountMicro };
   const [user] = await db.select({ id: users.id }).from(users).where(eq(users.wallet, row.wallet)).limit(1);
   if (!user) return { credited: false, userId: null, amountMicro: row.amountMicro };
-  return db.transaction(async (raw) => {
+  const result: CreditResult = await db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     // Lock the event row so two readers can't both pass the check above.
     const [locked] = await tx.select().from(onchainCreditEvents).where(eq(onchainCreditEvents.id, row.id)).for("update");
@@ -91,6 +91,9 @@ async function creditRow(db: Db, row: typeof onchainCreditEvents.$inferSelect): 
     await tx.update(onchainCreditEvents).set({ userId: user.id, ledgerEntryId: posted.entry.id, creditedAt: new Date() }).where(eq(onchainCreditEvents.id, locked.id));
     return { credited: !posted.replayed, userId: user.id, amountMicro: locked.amountMicro };
   });
+  // D184: a build waiting on credits carries on by itself, wherever the person paid from.
+  if (result.credited && result.userId) await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, result.userId);
+  return result;
 }
 
 /**

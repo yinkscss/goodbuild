@@ -7,7 +7,9 @@ import { formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { isDeployableSource } from "@/lib/deploy/test-file";
 import type { AssetInfo, AssetKind } from "@/server/agent/assets";
 import { DRAFT_PLAN_TEXT, nextQuestion, PLAN_OTHER_MAX, planBuildPrompt, START_BUILDING_TEXT } from "@/lib/plan";
-import { OutOfCredits } from "./out-of-credits";
+import { OutOfCreditsCard } from "./out-of-credits";
+import { AddCreditsSheet } from "@/components/credits/add-credits";
+import { START_BUILD_MICRO } from "@/lib/credits-math";
 import { CONTINUE_PROMPT, FIX_PROMPT, previewFixPrompt } from "@/lib/preview-errors";
 import { milestoneName } from "@/lib/plain-words";
 import { isSubmitShortcut } from "@/lib/prompt";
@@ -107,6 +109,9 @@ export function ChatPanel({
   const previousVersion = state.versions.map((v) => v.number).filter((n) => n < state.project.currentVersion).sort((a, b) => b - a)[0];
   const crashWords = ws.previewError ? [ws.previewError.title, ws.previewError.message].filter(Boolean).join(": ") : null;
   const continueAfterCredits = () => {
+    // D184: a message refused for credits sends now; otherwise the stopped build carries on (the server already
+    // resumed it when the credit landed, and this retry reuses that one).
+    if (ws.pendingSend) return ws.sendPending();
     ws.clearNeedsCredits();
     const last = [...state.messages].reverse().find((m) => m.role === "assistant");
     const record = last?.meta as TurnRecord | null;
@@ -118,6 +123,12 @@ export function ChatPanel({
   // The head request hasn't started: show that it's waiting, not a "Thinking" clock running for hours.
   const heldHead = Boolean(live && holding && state.jobs[0]?.status === "queued" && live.record.jobId === state.jobs[0].id && !live.text && !live.record.steps.length);
   const continueCost = { needMicro: state.estimate.buildMicro, haveMicro: state.availableMicro };
+  // D184: what would cover the next build, and the finished part whose next part waits on credits.
+  const shortfall = Math.max(Math.max(state.estimate.buildMicro, START_BUILD_MICRO) - Math.max(state.availableMicro ?? 0, 0), 0);
+  const waitingNext = !running && lastRecord?.waiting === "credits";
+  const outOfCredits = ws.needsCredits || waitingNext || (!running && lastRecord?.paused === "credits");
+  // "Add credits & build": the message the person sent with too little to start, sent once they've paid.
+  const [topUpFor, setTopUpFor] = React.useState<{ prompt: string; mode: TurnMode } | null>(null);
   const miniPay = hasMiniPayKit(state.files);
   // D176: next steps once the newest build works and nothing waits on the person.
   const next = nextSteps({
@@ -239,10 +250,30 @@ export function ChatPanel({
         )}
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
-        {!running && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
+        {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
           <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.buildMicro)}.</p>
         )}
-        <OutOfCredits open={ws.needsCredits} freeCredits={state.freePolicy === "verified"} onContinue={continueAfterCredits} onRefresh={ws.refresh} />
+        {/* D184: one card, one button, wherever credits ran out. Paying carries on by itself. */}
+        {ws.needsCredits && !running && (
+          <OutOfCreditsCard
+            line={ws.pendingSend ? "Add credits and your message sends by itself." : undefined}
+            suggestedMicro={shortfall}
+            freeCredits={state.freePolicy === "verified"}
+            onPaid={continueAfterCredits}
+            onRefresh={ws.refresh}
+          />
+        )}
+        {waitingNext && !ws.needsCredits && (
+          <OutOfCreditsCard
+            line={`${lastRecord?.waitingFor ?? "The next part"} starts by itself once you add credits.`}
+            suggestedMicro={shortfall}
+            enough={(state.availableMicro ?? 0) >= START_BUILD_MICRO}
+            freeCredits={state.freePolicy === "verified"}
+            onPaid={() => void ws.refresh()}
+            onContinue={() => send(lastRecord?.waitingFor ?? "continue", "build")}
+            onRefresh={ws.refresh}
+          />
+        )}
         {state.outdatedContracts.length > 0 && !running && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-block bg-warning/10 p-4 text-sm" role="status">
             <p className="min-w-0 flex-1">
@@ -254,7 +285,8 @@ export function ChatPanel({
         )}
         {!running && state.remembered && state.remembered.length > 0 && <Remembered items={state.remembered} projectId={state.project.id} onChange={ws.refresh} />}
         <OldFundsCard projectId={state.project.id} chainId={state.project.chainId} refreshKey={state.project.currentVersion} busy={running} onAsk={suggest} />
-        {state.freePolicy === "verified" ? !running && <FreeCreditsCard compact onChange={ws.refresh} /> : state.offerVerification && !running && <VerifyCard onVerified={ws.refresh} />}
+        {/* D184: while an out-of-credits card shows, free credits sit behind its one line instead of a second card. */}
+        {state.freePolicy === "verified" ? !running && !outOfCredits && <FreeCreditsCard compact onChange={ws.refresh} /> : state.offerVerification && !running && <VerifyCard onVerified={ws.refresh} />}
         {/* A MiniPay app (D88): deploy, publish, then the steps to open it in MiniPay. */}
         {miniPay && state.project.currentVersion > 0 && !running && onPublish && (
           <MiniPayGuide
@@ -282,6 +314,7 @@ export function ChatPanel({
         estimate={state.estimate}
         availableMicro={state.availableMicro}
         onSend={onComposerSend}
+        onShort={openQuestion ? undefined : (prompt, mode) => setTopUpFor({ prompt, mode })}
         onStop={ws.stop}
         focusCue={composerCue}
         placeholder={
@@ -295,6 +328,15 @@ export function ChatPanel({
                   ? 'Ask for a change… e.g. "let members vote to skip a week"'
                   : "Describe the dApp you want to build…"
         }
+      />
+      <AddCreditsSheet
+        open={topUpFor !== null}
+        onOpenChange={(open) => !open && setTopUpFor(null)}
+        suggestedMicro={shortfall}
+        onPaid={() => {
+          if (topUpFor) onComposerSend(topUpFor.prompt, topUpFor.mode);
+          setTopUpFor(null);
+        }}
       />
     </section>
   );
@@ -311,6 +353,7 @@ export function Composer({
   estimate,
   availableMicro = null,
   onSend,
+  onShort,
   onStop,
   placeholder,
   focusCue = 0,
@@ -327,6 +370,8 @@ export function Composer({
   /** What the person can spend now (paid plus free); null when unknown. Below a build's estimate, the composer says so (D138). */
   availableMicro?: number | null;
   onSend: (prompt: string, mode: TurnMode) => void;
+  /** D184: a build sent with too little to start: open Add credits, and send it once they've paid. */
+  onShort?: (prompt: string, mode: TurnMode) => void;
   onStop?: () => Promise<void>;
   placeholder: string;
   /** Each increase puts the cursor in the box and switches to Plan mode (a drafted plan's "Change something"). */
@@ -355,13 +400,18 @@ export function Composer({
 
   function submit() {
     if (!value.trim()) return;
-    onSend(value, mode);
+    if (cannotStart && onShort) onShort(value, mode);
+    else onSend(value, mode);
     setValue("");
   }
 
   const est = mode === "plan" ? estimate.planMicro : estimate.buildMicro;
   // D138: a build bigger than the balance still starts (it pauses and saves if it runs low), but the person knows first.
   const short = mode === "build" && availableMicro !== null && est > 0 && availableMicro < est;
+  // D184: below what a build needs to start, Send becomes "Add credits & build" (pay, then it sends). A queued
+  // message behind a running build is left alone: it is checked when it starts.
+  // Only offered with onShort: answering the plan's questions costs nothing, so it never asks for credits first.
+  const cannotStart = Boolean(onShort) && mode === "build" && !running && availableMicro !== null && availableMicro < START_BUILD_MICRO;
   const [dragging, setDragging] = React.useState(false);
   // Chips are the files going with the next message. Files already sent live in their messages,
   // and stay reachable under "Project files" to remove or re-classify.
@@ -459,8 +509,8 @@ export function Composer({
         </div>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {short ? (
-            <span className="text-xs text-warning" role="status" title="This build may cost more than you have. If your credits run low it pauses, saves what it made, and Continue picks up from there after a top-up.">
-              ≈ {formatCredits(est)} · you have {formatCreditsShort(availableMicro ?? 0)}, it may pause {running ? "· runs after this build" : ""}
+            <span className="text-xs text-warning" role="status">
+              ≈ {formatCredits(est)} · you have {formatCreditsShort(Math.max(availableMicro ?? 0, 0))} {running ? "· runs after this build" : ""}
             </span>
           ) : (
             <span className="text-xs text-grey-400" title="Estimated charge for this request: AI cost + 25%. Planning is free. Verify with GoodDollar for 40 free credits.">
@@ -480,6 +530,15 @@ export function Composer({
               Stop
             </button>
           )}
+          {cannotStart ? (
+            <button
+              type="submit"
+              disabled={!value.trim()}
+              className="inline-flex h-9 items-center rounded-full bg-violet px-4 text-xs font-semibold text-white outline-none hover:bg-violet/92 focus-visible:shadow-focus disabled:opacity-55"
+            >
+              Add credits &amp; build
+            </button>
+          ) : (
           <button
             type="submit"
             disabled={!value.trim()}
@@ -488,6 +547,7 @@ export function Composer({
           >
             <ArrowUp className="size-4" strokeWidth={2.5} />
           </button>
+          )}
         </div>
       </div>
     </form>

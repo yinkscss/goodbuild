@@ -2342,3 +2342,17 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Change:** when a project deploys to Celo mainnet and its compiled code holds other people's money, the build's contract check asks for the same exploit tests the deploy gate requires (`ContractCheckOptions.mainnet`, set from the project's chain). The builder writes and runs them in its own fix loop, so the deploy finds them passing.
 - **Not changed:** the deploy gate still runs every test again at deploy (GB-04). Testnet builds still don't require these tests (D107). Exploit tests stay required: they protect other people's G$.
 - **Not checked:** a live mainnet build.
+
+### D184. Running out of credits is one card with one button, and paying carries on by itself (30 Nov 2026; amends D129, D138, D180, D182)
+- **Decided by:** the owner ("pausing confuses user. the average user doesnt read texts, they just want it to happen. the add credit flow should be visible for the mobile users"), and chose "finish the part" for the overdraft. Built by Claude.
+- **Before:** a stop for credits showed a pop-up, a "Paused: your credits ran low" card with cost maths, and a pay strip, each with its own text. Only paying from that pop-up restarted the build. On phones the credits pill and Add credits were hidden, so there was no way to top up until a build stopped. D182's auto-continue stopped silently when the next part couldn't start.
+- **Change:**
+  - One card (`OutOfCreditsCard`) wherever credits run out: a send refused, a build stopped, or the next part waiting. One line and one "Add credits" button; free credits sit behind a single "Or get free credits" line, and the standalone free-credits card hides meanwhile. The pop-up (`OutOfCredits`) and the pay strip (`TopUpPill`) are gone.
+  - `AddCreditsSheet`: the add-credits dialog, reusable, rising from the bottom on a phone, with the amount that covers what's waiting already filled in.
+  - **The server carries on by itself** when credits land (`resumeAfterCredit`, called after an on-chain credit and after a free grant): the newest build that stopped for credits is retried from its saved files, or the next part that was waiting starts. Wherever the person paid from, there is nothing to press.
+  - A next part that can't start for credits marks the finished reply `waiting: "credits"`, which shows the card.
+  - **Overdraft (`CREDIT_OVERDRAFT_MICRO`, default 200,000 micro-USD = 20 credits):** a running build finishes its part below zero, down to the overdraft; a new build still needs credit to start. Nothing extra is reserved (the database never lets a hold exceed the balance); the charge posts below zero as in D180. GoodBuild carries it if they never pay. `0` turns it off.
+  - A credits chip (balance and +) in the phone header of the home page and the workspace opens the sheet.
+  - Below what a build needs to start, Send becomes "Add credits & build": pay, then the message sends. Not while answering the plan's free questions. A send refused for credits is kept and sent once they've paid.
+- **Not changed:** what a build needs to start (35 credits), the pricing, the markup.
+- **Checked:** the card, the chip and the sheet at 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay.
