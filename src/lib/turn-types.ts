@@ -66,6 +66,26 @@ export interface GameBrief {
   /** The GoodBuild game template the first build starts from (D114), by id, and its name for the plan card. */
   template?: string;
   templateName?: string;
+  /** D186: the one thing that makes it different from other games like it. */
+  twist?: string;
+  /** D186: how it looks and moves, in one line. */
+  look?: string;
+  /** D186: the moments that should feel good (a hit, a combo, a near miss). */
+  feel?: string[];
+  /** D186: two other takes on the same request, offered on the "Which version?" card. */
+  alternatives?: GameConcept[];
+}
+
+/** D186: one take on a game, as the planner pitched it. The chosen one replaces the brief's own fields. */
+export interface GameConcept {
+  name: string;
+  pitch: string;
+  loop?: string;
+  twist?: string;
+  look?: string;
+  style?: "action" | "puzzle" | "turns";
+  template?: string;
+  templateName?: string;
 }
 
 export interface PlanIntake {

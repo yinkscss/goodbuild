@@ -1,5 +1,6 @@
 "use client";
 
+import { chosenGame } from "@/lib/game-concept";
 import * as React from "react";
 import { Check } from "lucide-react";
 
@@ -203,12 +204,14 @@ function AnswerList({ intake, onChange }: { intake: PlanIntake; onChange?: (inde
 
 /** A game's pitch (D93): the planner's best version of their idea, built as the spec. */
 function GameIdea({ intake }: { intake: PlanIntake }) {
-  const game = intake.game;
+  // D186: the version they picked on the "Which version?" card, as they pick it.
+  const game = chosenGame(intake);
   if (!game) return null;
   return (
     <div className="mb-3 rounded-block bg-surface p-3">
       <p className="text-sm font-semibold">{game.name}</p>
       <p className="mt-0.5 text-sm text-grey-600">{game.pitch}</p>
+      {game.twist && <p className="mt-1 text-sm"><span className="font-medium">Twist:</span> <span className="text-grey-600">{game.twist}</span></p>}
       {game.templateName && <p className="mt-1 text-xs text-grey-600">Starts from a ready-made {game.templateName.toLowerCase()} we reshape for you.</p>}
       <dl className="mt-2 grid gap-1 text-xs text-grey-600">
         <div className="flex gap-2">
