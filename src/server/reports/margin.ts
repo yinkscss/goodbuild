@@ -8,7 +8,7 @@ import { weeksStart } from "./funnel";
 /**
  * The weekly margin (D185): what people paid for AI against what the AI cost GoodBuild, so prices and the 25% markup
  * can be set from real numbers. Totals only, in micro-USD; nothing about a person or a project.
- * - charged: credit taken for paid AI use, less credit given back for scope refunds and failed parts.
+ * - charged: credit taken for paid AI use, less credit given back: scope refunds, failed parts and our own failures (D188, D189).
  * - cost: what the AI providers charged, split by who paid: the person (paid), GoodBuild's sponsored first builds and
  *   repairs (platform), free AI and free credits (free), and owner or test accounts (exempt).
  * - margin: charged less every cost. Weeks are Monday (UTC) weeks of the usage.
@@ -55,7 +55,7 @@ export async function marginReport(db: Db, opts: { weeks?: number; now?: Date } 
         SELECT to_char(date_trunc('week', created_at at time zone 'UTC'), 'YYYY-MM-DD') AS week,
           coalesce(sum(amount_micro), 0) AS refunded
         FROM ledger_entries
-        WHERE created_at >= ${fromIso}::timestamptz AND kind = 'adjust' AND ref_type IN ('scope_refund', 'failed_part_refund')
+        WHERE created_at >= ${fromIso}::timestamptz AND kind = 'adjust' AND ref_type IN ('scope_refund', 'failed_part_refund', 'service_refund')
         GROUP BY 1`),
     );
     const refundBy = new Map(refunds.map((r) => [r.week, Number(r.refunded)]));
