@@ -38,14 +38,12 @@ export function StartCredits({ freeCredits }: { freeCredits: boolean }) {
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none sm:max-w-lg">
         <DialogTitle className="pr-10 text-xl font-semibold">Get credits to start building</DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-grey-600">Credits pay for the AI that builds your app. Pick one to begin.</DialogDescription>
+        <DialogDescription className="mt-1 text-sm text-grey-600">Credits pay for the AI that builds your app.</DialogDescription>
         <div className="mt-5 grid gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-block bg-tint p-4 text-sm">
-            <p className="min-w-0 flex-1">
-              <b>Add credits</b> <span className="text-grey-600">and start right away.</span>
-            </p>
+            <p className="min-w-0 flex-1 font-semibold">Buy with G$</p>
             <AddCredits />
           </div>
           {freeCredits && <FreeCreditsCard compact />}

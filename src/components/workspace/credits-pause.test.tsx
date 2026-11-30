@@ -2,10 +2,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 import type { TurnRecord } from "@/lib/turn-types";
+
+const sheet = vi.fn();
+vi.mock("@/components/credits/add-credits", () => ({ AddCreditsSheet: (props: { suggestedMicro?: number }) => (sheet(props), null) }));
 import { Composer } from "./chat-panel";
 import { TurnError } from "./turn-view";
 
-/** D138: a build paused for credits says what Continue costs, and the composer warns before a build the balance can't cover. */
+/** D138, D184: running out of credits is one card with one button, and the composer offers Add credits & build. */
 const paused: TurnRecord = {
   kind: "turn",
   mode: "build",
@@ -15,7 +18,7 @@ const paused: TurnRecord = {
   chargedMicro: 0,
   status: "needs_fix",
   paused: "credits",
-  error: "This build paused because your credits ran low.",
+  error: "This build paused because your credits ran out.",
 };
 
 function composer(availableMicro: number | null, buildMicro = 740_000) {
@@ -36,34 +39,33 @@ function composer(availableMicro: number | null, buildMicro = 740_000) {
   );
 }
 
-describe("a build paused for credits (D138)", () => {
-  it("offers Continue with its cost, and warns when the balance is short", () => {
+describe("out of credits (D138, D184)", () => {
+  it("a stopped build shows the one card: Add credits, or Carry on once the credit is in", () => {
     const onFix = vi.fn();
-    render(<TurnError record={paused} onFix={onFix} disabled={false} continueCost={{ needMicro: 740_000, haveMicro: 220_000 }} />);
-    expect(screen.getByText("Paused: your credits ran low")).toBeInTheDocument();
-    expect(screen.getByText(/Continuing costs about 74 credits; you have 22 credits/)).toHaveClass("text-warning");
-    fireEvent.click(screen.getByRole("button", { name: "Continue · ≈ 74" }));
+    const { unmount } = render(<TurnError record={paused} onFix={onFix} disabled={false} continueCost={{ needMicro: 740_000, haveMicro: 220_000 }} />);
+    expect(screen.getByText("Out of credits")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add credits" })).toBeInTheDocument();
+    expect(screen.queryByText(/Paused/)).toBeNull();
+    unmount();
+    render(<TurnError record={paused} onFix={onFix} disabled={false} continueCost={{ needMicro: 740_000, haveMicro: 900_000 }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Carry on" }));
     expect(onFix).toHaveBeenCalledOnce();
   });
 
-  it("is plain Continue without a cost, and other problems have one Fix it for me button", () => {
-    const { unmount } = render(<TurnError record={paused} onFix={vi.fn()} disabled={false} />);
-    expect(screen.getByRole("button", { name: "Continue" })).toBeInTheDocument();
-    unmount();
+  it("other problems keep their one Fix it for me button", () => {
     render(<TurnError record={{ ...paused, paused: undefined }} onFix={vi.fn()} disabled={false} continueCost={{ needMicro: 740_000, haveMicro: 0 }} />);
     expect(screen.getByRole("button", { name: "Fix it for me" })).toBeInTheDocument();
-    expect(screen.queryByText(/Continuing costs/)).toBeNull();
   });
 
-  it("the composer warns before a build bigger than the balance, and stays quiet otherwise", () => {
-    composer(330_000);
-    expect(screen.getByRole("status")).toHaveTextContent("≈ 74 credits · you have 33, it may pause");
+  it("the composer shows the estimate against the balance, with no pause wording", () => {
+    composer(400_000);
+    expect(screen.getByRole("status")).toHaveTextContent("≈ 74 credits · you have 40");
+    expect(screen.queryByText(/pause/)).toBeNull();
   });
 
-  it("says nothing extra when the balance covers it or is unknown", () => {
-    composer(1_000_000);
-    expect(screen.queryByText(/it may pause/)).toBeNull();
-    composer(null);
-    expect(screen.queryByText(/it may pause/)).toBeNull();
+  it("suggests enough to clear an overdraft and still start, so paying never brings the card straight back", () => {
+    render(<TurnError record={paused} onFix={vi.fn()} disabled={false} continueCost={{ needMicro: 120_000, haveMicro: -200_000 }} />);
+    expect(sheet).toHaveBeenLastCalledWith(expect.objectContaining({ suggestedMicro: 550_000 }));
   });
+
 });

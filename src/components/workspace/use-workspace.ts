@@ -39,6 +39,9 @@ export interface UseWorkspace {
   error: string | null;
   /** The last send was refused because the AI credit is used up: the chat offers a one-click top-up. */
   needsCredits: boolean;
+  /** A message refused for credits is waiting to send (D184). */
+  pendingSend: boolean;
+  sendPending: () => void;
   clearNeedsCredits: () => void;
   /** Upload a logo, image or design reference to the project. */
   upload: (file: File, kind: AssetKind) => Promise<void>;
@@ -115,12 +118,16 @@ export async function visualCheckFailure(res: Response): Promise<string> {
   return CHECK_FAILED;
 }
 
+type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction };
+
 /** Workspace state, streamed turns, a follow-up queue, and recovery after reloads. */
 export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [state, setState] = React.useState(initial);
   const [live, setLive] = React.useState<LiveTurn | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [needsCredits, setNeedsCredits] = React.useState(false);
+  /** D184: the message a send was refused for credits on, sent again once credits land. */
+  const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
   const [previewError, setPreviewErrorState] = React.useState<PreviewError | null>(null);
   // The crash as it is now, for a retry to remember which one its note carried (D164).
   const previewErrorRef = React.useRef<PreviewError | null>(null);
@@ -148,7 +155,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
    * queue behind a running turn on the server, so they survive a reload or a closed tab.
    */
   const enqueue = React.useCallback(
-    async (body: { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction }) => {
+    async (body: EnqueueBody) => {
       setError(null);
       setCheckFailed(null);
       // A new message answers whatever the preview showed; a crash after it is shown again.
@@ -172,11 +179,17 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
-        if (res.ok) setNeedsCredits(false);
+        if (res.ok) {
+          setNeedsCredits(false);
+          setPendingSend(null);
+        }
         if (!res.ok) {
-          if (res.status === 402) setNeedsCredits(true);
           const failure = await res.json().then((b: { error?: string; message?: string }) => b).catch(() => null);
-          setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : res.status === 402 && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
+          // D184: out of credits shows the one card, and the message waits to send once credits land. No error text.
+          if (res.status === 402 && failure?.error !== "one_build_at_a_time") {
+            setNeedsCredits(true);
+            setPendingSend(body);
+          } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : res.status === 402 && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
       } catch {
         setError("Couldn't reach GoodBuild. Check your connection and try again.");
@@ -474,6 +487,13 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     error,
     needsCredits,
     clearNeedsCredits: () => setNeedsCredits(false),
+    pendingSend: pendingSend !== null,
+    sendPending: () => {
+      const body = pendingSend;
+      setPendingSend(null);
+      setNeedsCredits(false);
+      if (body) void enqueue(body);
+    },
     upload,
     removeAsset,
     uploading: uploading > 0,

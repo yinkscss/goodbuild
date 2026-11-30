@@ -41,3 +41,6 @@ export function formatCelo(wei: bigint): string {
   const frac = ((wei % WEI_PER_CELO) * BigInt(10000)) / WEI_PER_CELO;
   return `${whole}.${frac.toString().padStart(4, "0")}`;
 }
+
+/** What a person needs on hand to start a build (RESERVED_PER_BUILD_MICRO in server/credits/cap.ts). */
+export const START_BUILD_MICRO = 350_000;

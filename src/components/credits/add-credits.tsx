@@ -20,13 +20,46 @@ const PRESET_CREDITS = [100, 500, 1000, 2500];
  * contract; the contract burns the credits out of its fixed supply and the server credits the ledger from the
  * event. People verified with GoodDollar get 10% more credits. The screen never decides the balance.
  */
-export function AddCredits({ className }: { className?: string }) {
-  const router = useRouter();
+export function AddCredits({ className, label = "Add credits" }: { className?: string; label?: string }) {
   const [open, setOpen] = React.useState(false);
+  return (
+    <>
+      <Button variant="secondary" className={className} onClick={() => setOpen(true)}>
+        {label}
+      </Button>
+      <AddCreditsSheet open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+/** Whole credits for a suggested amount, rounded up to 50 and kept inside the allowed range. */
+function suggestedCredits(suggestedMicro: number | undefined, min: number, max: number): string {
+  if (!suggestedMicro || suggestedMicro <= 0) return "100";
+  const micro = Math.min(Math.max(Math.ceil(suggestedMicro / (50 * MICRO_PER_CREDIT)) * 50 * MICRO_PER_CREDIT, min), max);
+  return String(Math.round(micro / MICRO_PER_CREDIT));
+}
+
+/**
+ * The add-credits sheet (D184), opened from the header chip, the out-of-credits card and "Add credits & build". On a
+ * phone it rises from the bottom. `suggestedMicro` fills in an amount that covers what's waiting, so paying is one tap;
+ * `onPaid` runs once the credit has landed, and the sheet closes itself.
+ */
+export function AddCreditsSheet({ open, onOpenChange, suggestedMicro, onPaid }: { open: boolean; onOpenChange: (open: boolean) => void; suggestedMicro?: number; onPaid?: () => void }) {
+  const router = useRouter();
+  const setOpen = onOpenChange;
   const { info, pricing, reload } = useCreditsInfo(open);
   const { phase, setPhase, buy, wallet, recoveredMicro } = useBuyCredits(info);
   const { busy: verifyBusy, note: verifyNote, showLinkGuide, verify } = useGoodIdVerify(reload);
   const [credits, setCredits] = React.useState("100");
+  // Each time it opens, start from the amount that covers what's waiting.
+  const [wasOpen, setWasOpen] = React.useState(false);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setCredits(suggestedCredits(suggestedMicro, pricing?.minMicro ?? 350_000, pricing?.maxMicro ?? 900 * UNITS));
+      setPhase({ name: "idle" });
+    }
+  }
   const [buyAsset, setBuyAsset] = React.useState<"g" | "celo" | null>(null);
 
   const amountMicro = Math.round(Number(credits) * MICRO_PER_CREDIT);
@@ -44,15 +77,10 @@ export function AddCredits({ className }: { className?: string }) {
 
   return (
     <>
-      <Button variant="secondary" className={className} onClick={() => { setPhase({ name: "idle" }); setOpen(true); }}>
-        Add credits
-      </Button>
       <Dialog open={open} onOpenChange={(v) => !busy && setOpen(v)}>
-        <DialogContent className="sm:w-[440px]">
-          <DialogTitle className="display text-xl font-bold">Add AI credits</DialogTitle>
-          <DialogDescription className="mt-1 text-sm text-grey-600">
-            Pay with G$. Each build uses a few credits, and you can add as little as {formatCredits(min)}. Credits pay for AI, not for network fees, and they are not a token you can trade.
-          </DialogDescription>
+        <DialogContent className="max-sm:top-auto max-sm:bottom-0 max-sm:w-full max-sm:max-w-full max-sm:translate-y-0 max-sm:rounded-b-none sm:w-[440px]">
+          <DialogTitle className="display text-xl font-bold">Add credits</DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-grey-600">Pay with G$. Your build carries on by itself once they land.</DialogDescription>
           {(info === undefined || pricing === undefined) && <p className="mt-5 text-sm text-grey-600">Checking…</p>}
           {info === null && <p className="mt-5 text-sm text-grey-600">Credits aren&apos;t switched on yet. Your free AI still works.</p>}
           {info && pricing === null && <p className="mt-5 text-sm text-grey-600">We can&apos;t price G$ right now. Try again in a minute.</p>}
@@ -130,7 +158,11 @@ export function AddCredits({ className }: { className?: string }) {
                   {phase.addedMicro > 0 ? `Added ${formatCredits(phase.addedMicro)}.` : "Payment already credited."} Your balance is {formatCredits(phase.balanceMicro)}.
                 </p>
               )}
-              <Button variant="primary" className="w-full" disabled={busy || !valid || !wallet || phase.name === "done" || phase.name === "paid"} onClick={() => void buy(amountMicro)}>
+              <Button variant="primary" className="w-full" disabled={busy || !valid || !wallet || phase.name === "done" || phase.name === "paid"} onClick={() => void buy(amountMicro).then((ok) => {
+                if (!ok) return;
+                onPaid?.();
+                setOpen(false);
+              })}>
                 {phase.name === "signing" ? "Confirm in your wallet…" : phase.name === "crediting" ? "Confirming payment…" : "Pay with G$"}
               </Button>
               <p className="text-center text-xs text-grey-600">Price follows the live G$ market price, quoted for 10 minutes. Keep about 0.1 CELO in your wallet for the network fee.</p>
