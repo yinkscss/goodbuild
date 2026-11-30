@@ -215,6 +215,8 @@ async function describeImage(
   let text = "";
   for await (const ev of args.model.stream({
     tier: TIER_FOR.build,
+    // D190: a short side answer; thinking would spend its small output limit on reasoning.
+    noThinking: true,
     maxTokens: 700,
     messages: [{ role: "user", content: [{ type: "text", text: describePrompt(args.kind, name) }, { type: "image", ...image }] }],
   })) {

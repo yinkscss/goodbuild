@@ -38,6 +38,8 @@ export async function nameProject(db: Db, model: ModelClient, input: { projectId
   let text = "";
   for await (const ev of model.stream({
     tier: TIER_FOR.build,
+    // D190: a short side answer; thinking would spend its small output limit on reasoning.
+    noThinking: true,
     maxTokens: 40,
     messages: [
       { role: "system", content: NAMER },

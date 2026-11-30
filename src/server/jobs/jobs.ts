@@ -67,6 +67,8 @@ type QueueArgs = {
   deliveryIndex?: number;
   /** Files sent with this message (shown in its bubble). Checked against the project by the caller. */
   assetIds?: string[];
+  /** D190: thinking on for this message (the brain pill). Off by default. */
+  think?: boolean;
   /**
    * D177: the automatic re-run of a build that failed because GoodBuild's AI account was empty. It waits while builds
    * are paused and keeps the failed build's funding as it was: its unspent free allowance moves to it, or a credit
@@ -98,12 +100,12 @@ async function queueTurn(tx: Db, args: QueueArgs, funding: FundingSource, holdMi
   } else {
     const [m] = await tx
       .insert(messages)
-      .values({ projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
+      .values({ projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.think ? { think: true } : {}), ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
       .returning({ id: messages.id });
     messageId = m.id;
   }
   const [job] = await tx.insert(turnJobs).values({ projectId: args.projectId, userId: args.userId, mode: args.mode, prompt, userMessageId: messageId, funding, holdMicro, retryOfJobId: args.retryOfJobId, baseVersion: args.baseVersion ?? 0, deliveryIndex: args.deliveryIndex }).returning();
-  await tx.update(messages).set({ meta: sql`coalesce(${messages.meta}, '{}'::jsonb) || ${JSON.stringify({ mode: args.mode, jobId: job.id, ...(args.buildFromIntake ? { buildFromIntake:true } : {}), ...(args.jev ? { jev: args.jev } : {}), ...(args.intake ? { intake: true } : {}), ...(args.action ? { turnAction: args.action } : {}) })}::jsonb` }).where(eq(messages.id, messageId));
+  await tx.update(messages).set({ meta: sql`coalesce(${messages.meta}, '{}'::jsonb) || ${JSON.stringify({ mode: args.mode, jobId: job.id, ...(args.think ? { think: true } : {}), ...(args.buildFromIntake ? { buildFromIntake:true } : {}), ...(args.jev ? { jev: args.jev } : {}), ...(args.intake ? { intake: true } : {}), ...(args.action ? { turnAction: args.action } : {}) })}::jsonb` }).where(eq(messages.id, messageId));
   return job;
 }
 
@@ -157,7 +159,7 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
       if ((await activeJobs(tx, project.id)).length) throw new Error("retry_busy");
       const [original] = await tx.select().from(messages).where(eq(messages.id, source.userMessageId));
       const originalAction = original?.meta?.turnAction as TurnAction | undefined;
-      args = { ...args, action: originalAction, jev:original?.meta?.jev as QueueArgs["jev"], buildFromIntake:original?.meta?.buildFromIntake === true, mode: source.mode as TurnMode, prompt: (original?.meta?.buildFromIntake === true || originalAction === "start_building" || originalAction === "skip_questions" || (!original?.meta?.jev && /^(Skip the questions, just build it|Start building)[.!]?$/i.test(source.prompt))) ? (await tx.select().from(buildDeliveries).where(eq(buildDeliveries.projectId, project.id)))[0]?.plan.goal ?? source.prompt : source.prompt, userMessageId: undefined, intake: Boolean(original?.meta?.intake), assetIds: original?.meta?.assetIds as string[] | undefined, deliveryIndex: source.deliveryIndex ?? undefined };
+      args = { ...args, think: original?.meta?.think === true, action: originalAction, jev:original?.meta?.jev as QueueArgs["jev"], buildFromIntake:original?.meta?.buildFromIntake === true, mode: source.mode as TurnMode, prompt: (original?.meta?.buildFromIntake === true || originalAction === "start_building" || originalAction === "skip_questions" || (!original?.meta?.jev && /^(Skip the questions, just build it|Start building)[.!]?$/i.test(source.prompt))) ? (await tx.select().from(buildDeliveries).where(eq(buildDeliveries.projectId, project.id)))[0]?.plan.goal ?? source.prompt : source.prompt, userMessageId: undefined, intake: Boolean(original?.meta?.intake), assetIds: original?.meta?.assetIds as string[] | undefined, deliveryIndex: source.deliveryIndex ?? undefined };
     }
     if (!source && jevMode(env) === "on" && (args.mode === "build" || args.intake)) {
       args.jev = { advance: args.continueDelivery === true, ...(args.action ? { reuse: args.action } : {}) };

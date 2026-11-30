@@ -19,6 +19,9 @@ export interface UseWorkspace {
   /** Queue a prompt on the server; it runs after any turn ahead of it (AI_AGENT.md §4). */
   /** `skipPlan` builds even on a project's first message, for a plan the person already approved. */
   send: (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => void;
+  /** D190: thinking on for this person's builds (the brain pill). Off by default, so builds are fast. */
+  think: boolean;
+  setThink: (on: boolean) => void;
   /** Stop the running turn and cancel queued follow-ups. */
   stop: () => Promise<void>;
   /**
@@ -118,7 +121,9 @@ export async function visualCheckFailure(res: Response): Promise<string> {
   return CHECK_FAILED;
 }
 
-type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction };
+type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean };
+
+const THINK_KEY = "gb:think";
 
 /** Workspace state, streamed turns, a follow-up queue, and recovery after reloads. */
 export function useWorkspace(initial: WorkspaceState): UseWorkspace {
@@ -236,13 +241,37 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   React.useLayoutEffect(() => {
     pendingAssets.current = state.assets.filter((a) => a.pending).map((a) => a.id);
   }, [state.assets]);
+  // D190: the brain pill. Remembered in this browser only; off when storage is blocked.
+  const [think, setThinkState] = React.useState(false);
+  const thinkRef = React.useRef(false);
+  React.useEffect(() => {
+    let on = false;
+    try {
+      on = localStorage.getItem(THINK_KEY) === "1";
+    } catch {
+      // Storage blocked: off.
+    }
+    thinkRef.current = on;
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- reads browser storage, which only exists after mount
+    setThinkState(on);
+  }, []);
+  const setThink = React.useCallback((on: boolean) => {
+    thinkRef.current = on;
+    setThinkState(on);
+    try {
+      localStorage.setItem(THINK_KEY, on ? "1" : "0");
+    } catch {
+      // Storage blocked: it stays for this visit.
+    }
+  }, []);
+
   const send = React.useCallback(
     (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
       const assetIds = pendingAssets.current;
       pendingAssets.current = [];
-      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}) }));
+      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(thinkRef.current ? { think: true } : {}), ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}) }));
     },
     [enqueue],
   );
@@ -486,6 +515,8 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     refresh,
     error,
     needsCredits,
+    think,
+    setThink,
     clearNeedsCredits: () => setNeedsCredits(false),
     pendingSend: pendingSend !== null,
     sendPending: () => {
