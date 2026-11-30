@@ -114,7 +114,7 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
         <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <CreditsPill balanceGd={null} usdPerGd={null} balanceMicro={state.availableMicro} className="hidden xl:flex" />
           {/* D184: below xl the pill hides, so the chip keeps credits and Add credits in reach (phones included). */}
-          <CreditsChip balanceMicro={state.availableMicro} className="xl:hidden" onPaid={() => void ws.refresh()} />
+          <CreditsChip balanceMicro={state.availableMicro} className="xl:hidden" onPaid={() => void ws.refresh()} perBuildMicro={state.estimate.buildMicro} />
           <NetworkBadge chainId={state.project.chainId} />
           <GithubButton github={github} onOpen={() => setGithubOpen(true)} className="max-sm:size-9" />
           <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} compact className="hidden px-3.5 py-2.5 md:inline-flex 2xl:px-5" />

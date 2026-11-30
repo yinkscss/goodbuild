@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { creditsForWei, formatCelo, formatCredits, formatCreditsShort, microToCredits, weiForDollars } from "./credits-math";
+import { creditsForWei, formatCelo, formatCredits, formatCreditsShort, microToCredits, weiForDollars, buildsFor } from "./credits-math";
 
 const RATE = BigInt(14_000_000); // $1 credits = 1_000_000 units, so 14 credits per CELO
 
@@ -28,5 +28,15 @@ describe("credits math", () => {
   });
   it("formats CELO to four places", () => {
     expect(formatCelo(BigInt("1500000000000000000"))).toBe("1.5000");
+  });
+});
+
+describe("buildsFor (D185)", () => {
+  it("counts the builds a balance can start, with 10 credits needed free to start one", () => {
+    // 100 credits at 7 a build: 13 builds, not 14.
+    expect(buildsFor(1_000_000, 70_000)).toBe(13);
+    expect(buildsFor(100_000, 70_000)).toBe(1);
+    expect(buildsFor(99_999, 70_000)).toBe(0);
+    expect(buildsFor(1_000_000, 0)).toBe(0);
   });
 });
