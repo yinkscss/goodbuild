@@ -94,6 +94,8 @@ jobs:
           PUBLISHED_APPS_DOMAIN: localhost
           RUN_CHECK: "1"
           UNVERIFIED_CAP_MICRO: "3000000"
+          # D187: throwaway wallets can't verify with GoodDollar; without this every build is refused (needs_verification).
+          FREE_POLICY: "legacy"
           FREE_AI_BUDGET_MICRO: "15000000"
           TURN_CONCURRENCY: "3"
         run: |

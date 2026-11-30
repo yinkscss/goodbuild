@@ -2368,4 +2368,6 @@ The owner approved implementing all five parts of the first-build fix and openin
   - Ten game scenarios (nine builds and one edit): platformer, 3D runner, match puzzle, word grid, quiz with a leaderboard, cards against the computer, a two-player room, an original idea, a MiniPay racer, and a shooter that gets a boss. The prompts are written for the suite and are not users' messages.
   - `"plan": true` runs the plan, then presses Start building with the recommended answers; four games use it, so D186's three versions are measured.
   - `"tag": "game"` adds a "Games passed" line to the report.
+- **Fixed:** the Evals workflow now sets `FREE_POLICY: legacy`. Since free credits need GoodDollar verification by default, the suite's throwaway wallets were refused on every build (`needs_verification`), so a run would have failed every scenario.
+- **Checked:** `plan: true` end to end on a local server with the demo model: the plan ran, Start building was queued and built.
 - **Not changed:** the checks themselves. **Not run:** a real suite run costs money (see SUITE.md), so the owner starts it from the Evals workflow.
