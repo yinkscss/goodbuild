@@ -607,6 +607,24 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       await expectBooksBalance(low.userId);
     });
 
+    it("a paid build that doesn't pass gets what it cost back; one that passes keeps its charge (D188)", async () => {
+      const broken = (() => ({ ok: false, errors: [{ file: "src/App.tsx", message: "Broken import", source: "lint" }], warnings: [], contracts: [] }) as unknown as CheckReport) as TurnDeps["checkApp"];
+      const a = await payer(5_000_000);
+      const failed = await runJob(queued(await start(a.userId, a.projectId)).id, scriptedModel([...OK_BUILD, { text: "Tried." }, { text: "Tried again." }, { text: "Still broken." }]).client, Infinity, { checkApp: broken });
+      expect(failed.status).toBe("needs_fix");
+      expect(failed.chargedMicro).toBeGreaterThan(0);
+      expect([failed.refundedMicro, failed.refundReason]).toEqual([failed.chargedMicro, "failed"]);
+      const refunds = await db.select().from(ledgerEntries).where(and(eq(ledgerEntries.userId, a.userId), eq(ledgerEntries.refType, "failed_part_refund")));
+      expect(refunds.map((r) => r.amountMicro)).toEqual([failed.chargedMicro]);
+      expect((await money(a.userId)).balance).toBe(5_000_000);
+
+      const b = await payer(5_000_000);
+      const passed = await runJob(queued(await start(b.userId, b.projectId)).id, scriptedModel(OK_BUILD).client);
+      expect(passed.status).toBe("ready");
+      expect(passed.refundedMicro).toBeUndefined();
+      expect((await money(b.userId)).balance).toBe(5_000_000 - passed.chargedMicro);
+    });
+
     it("fitCall: as asked when it fits, then the fast model, then a lower limit, then nothing (D138)", () => {
       const ids = (t: "strong" | "cheap") => MODEL_IDS[t];
       const request = { tier: "strong" as const, messages: [{ role: "user", content: "x".repeat(20_000) }], maxTokens: 16_000 };

@@ -235,15 +235,26 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
    * however it ended (answered, after the checks, or with an error). Sets the record before `finish` saves
    * it; `settleRefund` drops the claim if the transaction holding the credit rolled back.
    */
-  const scopeRefund = async (tx: Db) => {
-    const amount = input.mode === "build" && funding === "paid" && scopeRefused > 0 && !refundCommitted && turnWs && !turnWs.changed() ? record.chargedMicro : 0;
-    if (amount <= 0) return;
-    record.refundedMicro = amount;
-    await postLedgerEntry(tx, { userId: input.userId, kind: "adjust", amountMicro: amount, idempotencyKey: `scope-refund:${job.jobId ?? record.jobId ?? "turn"}`, refType: "scope_refund", refId: job.jobId ?? undefined });
+  const scopeRefund = async (tx: Db, ended?: "error") => {
+    if (input.mode !== "build" || funding !== "paid" || refundCommitted || record.chargedMicro <= 0) return;
+    const scope = scopeRefused > 0 && turnWs && !turnWs.changed();
+    // D188 (owner: "refund in full"): people pay only for parts that work. A build that ends with errors or fails is
+    // given back what it cost. Not a build paused for credits: its work carries on from the draft.
+    const failed = !record.paused && (ended === "error" || record.status === "needs_fix");
+    if (!scope && !failed) return;
+    record.refundedMicro = record.chargedMicro;
+    if (failed && !scope) record.refundReason = "failed";
+    const id = job.jobId ?? record.jobId ?? "turn";
+    await postLedgerEntry(tx, scope
+      ? { userId: input.userId, kind: "adjust", amountMicro: record.chargedMicro, idempotencyKey: `scope-refund:${id}`, refType: "scope_refund", refId: job.jobId ?? undefined }
+      : { userId: input.userId, kind: "adjust", amountMicro: record.chargedMicro, idempotencyKey: `failed-part-refund:${id}`, refType: "failed_part_refund", refId: job.jobId ?? undefined });
   };
   const settleRefund = (committed: boolean) => {
     if (committed && record.refundedMicro) refundCommitted = true;
-    else if (!refundCommitted) delete record.refundedMicro;
+    else if (!refundCommitted) {
+      delete record.refundedMicro;
+      delete record.refundReason;
+    }
   };
   let assistantId = "";
   let finalStatus = "draft";
@@ -1410,7 +1421,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
 
   async function endWith(status: "stopped" | "error", message?: string) {
     await job.commit(async (tx) => {
-      if (status === "error") await scopeRefund(tx);
+      if (status === "error") await scopeRefund(tx, "error");
       await finish(tx, assistantId, text, record);
       if (job.lockHeld) await releaseTurn(tx, input.projectId, finalStatus);
       await job.complete(tx, status, message);

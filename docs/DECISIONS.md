@@ -2360,3 +2360,10 @@ The owner approved implementing all five parts of the first-build fix and openin
   - The workspace header is tighter on phones so the chip fits (checked at 360px and 390px, no sideways scroll); below 380px the chip shows just the +.
 - **Not changed:** what a build needs to start (35 credits), the pricing, the markup.
 - **Checked:** the card, the chip and the sheet at 360px and 390px in a local browser. **Not checked:** a real G$ payment end to end, and MiniPay (its network fee may not be CELO, so the sheet's "keep 0.1 CELO" line may be wrong there). A sponsored first build that runs out of its free allowance with no credits still shows the old Fix it card; it's rare and left for later.
+
+### D188. People pay only for parts that work: a paid build that fails is refunded in full (30 Nov 2026; amends D49, D153)
+- **Decided by:** the owner ("Refund in full" over half or none). Built by Claude.
+- **Change:** a paid build that ends with errors (needs_fix) or fails gets back everything it was charged, as one ledger entry (`adjust`, `failed_part_refund`, key `failed-part-refund:<job>`). The reply says "This didn't work yet, so its N credits went back to you." D153's scope refund is unchanged and takes precedence; one refund per build.
+- **Not refunded:** a build paused for credits (its work carries on from the draft), a build the person stopped, answers and plans, and free or sponsored builds (they cost the person nothing).
+- **Cost to the owner:** every failed paid build. Over the last 30 days about 1 in 7 build turns ended in an error (all funding, not only paid); builds that ended with errors still showing were not counted separately, so the real share is higher. The weekly margin report (D185) counts these refunds; watch it for people retrying requests that can't work.
+- **Dropped from the review:** a price cap that pauses a build to ask for more, since the owner wants builds that don't pause (D184).

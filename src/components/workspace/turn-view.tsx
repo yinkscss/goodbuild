@@ -725,7 +725,7 @@ export function TurnView({
       ) : null}
       {!live && record.draftSaved && !showError && <p className="mt-3 text-xs text-grey-600">Your files are saved.</p>}
       {/* D164 (owner): no talk of free builds or fixes; the cost line below shows what was charged. */}
-      {!live && (record.refundedMicro ?? 0) > 0 && <p className="mt-3 text-xs text-grey-600">Nothing was built, so the {formatCredits(record.refundedMicro!)} of AI for this reply was refunded.</p>}
+      {!live && (record.refundedMicro ?? 0) > 0 && <p className="mt-3 text-xs text-grey-600">{record.refundReason === "failed" ? `This didn't work yet, so its ${formatCredits(record.refundedMicro!)} went back to you.` : `Nothing was built, so the ${formatCredits(record.refundedMicro!)} of AI for this reply was refunded.`}</p>}
       {!live && record.delivery && !record.outcome && record.delivery.remaining.length > 0 && (
         <p className="mt-3 text-xs text-grey-600">Still to come: {[...new Set(record.delivery.remaining.map(plainMilestoneTitle))].join(", ")}</p>
       )}
