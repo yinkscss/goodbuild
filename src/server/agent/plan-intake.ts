@@ -3,7 +3,8 @@ import { GAME_TEMPLATES, gameTemplateById, gameTemplateCatalog } from "./game-te
 import { game2d } from "./kits/game-2d";
 import { answerText } from "@/lib/plan";
 import { PALETTES, paletteById } from "@/lib/palettes";
-import type { GameBrief, PlanIntake, PlanOption, PlanQuestion, TurnRecord } from "@/lib/turn-types";
+import type { GameBrief, GameConcept, PlanIntake, PlanOption, PlanQuestion, TurnRecord } from "@/lib/turn-types";
+import { chosenGame, conceptQuestion } from "@/lib/game-concept";
 
 import type { ToolSpec } from "./model";
 
@@ -18,7 +19,8 @@ import type { ToolSpec } from "./model";
  * brief about 250 more. This also bounds the worst-case charge, which the cap's planning headroom has
  * to cover (PLAN_HEADROOM_MICRO).
  */
-export const INTAKE_MAX_TOKENS = 2_000;
+/** D186: room for a game brief with its two alternatives as well as the questions. */
+export const INTAKE_MAX_TOKENS = 2_600;
 
 const MAX_MODEL_QUESTIONS = 4;
 /**
@@ -180,13 +182,33 @@ const GAME_BRIEF_FIELD = {
       enum: ["action", "puzzle", "turns"],
       description: "action: things come at the player and it speeds up (runners, racers, shooters, catchers). puzzle: moves on a board with no rush (match, slide, sort, word grids). turns: questions, cards or turns (quizzes, card and board games).",
     },
+    twist: { type: "string", description: "The one thing that makes it different from other games like it, in a sentence." },
+    look: { type: "string", description: "How it looks and moves, in one line: shapes, mood, motion. 'Chunky neon shapes on black, screen shakes on every hit.'" },
+    feel: { type: "array", items: { type: "string" }, description: "Three moments that should feel great, each with what the player sees or hears: 'a near miss slows time for a beat', 'coins burst into the counter'." },
+    alternatives: {
+      type: "array",
+      description: "Two more takes on their idea that are really different from this one and each other: a different twist, mood or way to win, never just a new skin. Same request, same controls they asked for.",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          pitch: { type: "string" },
+          loop: { type: "string" },
+          twist: { type: "string" },
+          look: { type: "string" },
+          style: { type: "string", enum: ["action", "puzzle", "turns"] },
+          template: { type: "string", enum: [...GAME_TEMPLATES.map((t) => t.id), "none"] },
+        },
+        required: ["name", "pitch", "twist"],
+      },
+    },
     template: {
       type: "string",
       enum: [...GAME_TEMPLATES.map((t) => t.id), "none"],
       description: `The working GoodBuild game to start from, else "none". Pick one only when a round of this game plays the same way: the same controls, the same goal, and the same way to win or lose. The builder then reshapes its look, name and contents to the plan. Never pick one just because it shares a camera (3D, top-down), a setting (a maze, a ship, space) or a way of moving: a game with other real people, rooms, voting or hidden roles is a different game from any one-player template. When in doubt, "none": starting from scratch is better than rebuilding the wrong game.\n${gameTemplateCatalog()}`,
     },
   },
-  required: ["name", "pitch", "loop", "lose", "harder"],
+  required: ["name", "pitch", "loop", "lose", "harder", "twist", "look", "feel", "alternatives"],
 };
 
 export const INTAKE_TOOLS_GAME: ToolSpec[] = INTAKE_TOOLS.map((tool) => {
@@ -229,7 +251,7 @@ If the message is only a question and not something to build, answer it in a sen
  */
 export const GAME_RULES = `Game rules: up to 5 questions. Unless they already said, ask how it's played (the controls). Then ALWAYS ask these three, each as its own question with multiple set to true and 3 or 4 options that fit THIS game. For an action game: what gets in the player's way (obstacles and challenges), which power-ups there are, and who else is in the game, controlled by the computer (rivals, enemies, traffic, a boss). For a puzzle, quiz or turn-based game nothing comes at the player, so ask instead: what makes it hard (a clock, fewer moves, harder rounds), what helps the player (hints, undo, extra time), and who they play against (their own best, a computer player, everyone's scores). For a car racer that could be: oncoming traffic, slower cars to overtake, oil slicks, road works closing a lane / nitro boost, shield, coin magnet, slow motion / rival racers who block you, police who chase you, just traffic. Use a fifth question only for something they asked for that needs a choice (what the store sells, how a season pass rewards players). Don't ask about scores or a leaderboard: GoodBuild adds that question. Also fill game_brief: name it, pitch the best version of their idea, say its style, and pick extras that make it more fun than what they asked for. If they name an existing game or a famous character (a well-known puzzle, bird, plumber or racer), never copy it: keep the kind of play and give it a new name, its own look and its own characters, and say so in the pitch ("a falling-blocks puzzle of our own").
 
-Example for "a jumping game with a monkey" (multiple on the last three): "How do you play?": Tap to jump (recommended) / Tap and hold for a bigger jump. "What gets in the monkey's way?": Gaps between trees (recommended) / Falling coconuts / Snakes on branches. "Which power-ups?": Banana magnet (recommended) / Double jump / Shield. "Who else is in the jungle?": Birds that swoop at you (recommended) / A rival monkey racing you / Nobody, just you.`;
+Example for "a jumping game with a monkey" (multiple on the last three): "How do you play?": Tap to jump (recommended) / Tap and hold for a bigger jump. "What gets in the monkey's way?": Gaps between trees (recommended) / Falling coconuts / Snakes on branches. "Which power-ups?": Banana magnet (recommended) / Double jump / Shield. "Who else is in the jungle?": Birds that swoop at you (recommended) / A rival monkey racing you / Nobody, just you. Design the game_brief like a game designer, not a template: one clear twist that sets it apart, a look in one line (shapes, mood, motion), and three moments that should feel great, with what the player sees or hears. Then two alternatives that are really different from it and from each other (another twist, mood or way to win, never a reskin), keeping the controls they asked for. At most one of the three may start from a GoodBuild template, and only when a round plays exactly like it; the others are designed from scratch.`;
 
 /** The whole context of the planning call: the request, a note that files came with it, and for a game its rules. */
 export function intakeContext(request: string, assets: { kind: string; name: string }[], decision?: JevDecision): string {
@@ -401,6 +423,12 @@ function parseGameBrief(raw: unknown, request = "", decision?: JevDecision): Gam
     harder: clean(b.harder, 120),
     extras: (Array.isArray(b.extras) ? b.extras : []).map((e) => clean(e, 100)).filter(Boolean).slice(0, 3),
   };
+  const twist = clean(b.twist, 160);
+  const look = clean(b.look, 160);
+  const feel = (Array.isArray(b.feel) ? b.feel : []).map((e) => clean(e, 120)).filter(Boolean).slice(0, 3);
+  if (twist) brief.twist = twist;
+  if (look) brief.look = look;
+  if (feel.length) brief.feel = feel;
   // Only a template GoodBuild has: an id the model made up is dropped, and the build starts from scratch.
   // A multiplayer or social game never starts from a one-player template (D139): they share too little.
   const picked = gameTemplateById(typeof b.template === "string" ? b.template : undefined);
@@ -415,6 +443,30 @@ function parseGameBrief(raw: unknown, request = "", decision?: JevDecision): Gam
   // The kind of game (D115): the template's, else the model's, else by the request's words.
   const said = b.style === "action" || b.style === "puzzle" || b.style === "turns" ? b.style : undefined;
   brief.style = template?.style ?? said ?? (gameStyle(request, decision));
+  // D186: the other two takes. Same template rules; and at most one of the three starts from a template.
+  let templated = Boolean(template);
+  const alternatives = (Array.isArray(b.alternatives) ? b.alternatives : []).flatMap((raw): GameConcept[] => {
+    if (!raw || typeof raw !== "object") return [];
+    const a = raw as Record<string, unknown>;
+    const concept: GameConcept = { name: clean(a.name, 40), pitch: clean(a.pitch, 200) };
+    if (!concept.name || !concept.pitch || concept.name === brief.name) return [];
+    for (const key of ["loop", "twist", "look"] as const) {
+      const v = clean(a[key], key === "loop" ? 80 : 160);
+      if (v) concept[key] = v;
+    }
+    const style = a.style === "action" || a.style === "puzzle" || a.style === "turns" ? a.style : undefined;
+    const t = gameTemplateById(typeof a.template === "string" ? a.template : undefined);
+    const fits = t && !templated && (!social || t.multiplayer);
+    if (fits) {
+      templated = true;
+      concept.template = t.id;
+      concept.templateName = t.name;
+    }
+    const kind = (fits ? t.style : undefined) ?? style;
+    if (kind) concept.style = kind;
+    return [concept];
+  });
+  if (alternatives.length) brief.alternatives = alternatives.slice(0, 2);
   return brief.name && brief.pitch ? brief : undefined;
 }
 
@@ -473,6 +525,10 @@ export function parseIntake(rawArguments: string, request: string, decision?: Je
   if (!questions.length) return null;
   const brief = game ? parseGameBrief(args.game_brief, request, decision) : undefined;
   if (game) questions = withGameParts(questions, brief?.style ?? (gameStyle(request, decision)));
+  // D186: "Which version should we build?" comes first, before how it's played, in place of the last game card,
+  // so there are never more cards than before.
+  const concepts = brief ? conceptQuestion(brief) : undefined;
+  if (concepts) questions = [concepts, ...questions.slice(0, MAX_GAME_MODEL_QUESTIONS - 1)];
   const saidBoard = game && wants(decision, "leaderboard", () => asksLeaderboard(request));
   const palette = clean(args.recommended_palette, 20).toLowerCase();
   const all = [...questions, ...(game && !saidBoard && decision?.signals.leaderboard !== "excluded" ? [leaderboardQuestion()] : []), ...(miniPay ? [miniPayQuestion()] : [])];
@@ -582,8 +638,10 @@ export function planBrief(intake: PlanIntake | null, firstBuild: boolean): PlanB
   } else if (boardAnswer?.picks.includes("no")) {
     lines.push(`- Leaderboard: no. Keep each player's best on their device (saveBest).`);
   }
-  const game = intake.game;
+  const game = chosenGame(intake);
   if (game) {
+    const design = [game.twist ? ` Twist: ${game.twist}.` : "", game.look ? ` Look: ${game.look}.` : "", game.feel?.length ? ` Make these moments feel great: ${game.feel.join("; ")}.` : ""].join("");
+    if (design) lines.push(`- The design (D186): build it as designed, not as a generic version of this kind of game.${design}`);
     lines.push(
       `- The game idea they saw before building, to build as the spec: "${game.name}". ${game.pitch} Loop: ${game.loop}. A round ends when ${game.lose.replace(/^when\s+/i, "")}. It gets harder: ${game.harder}.${game.extras.length ? ` Extras: ${game.extras.join("; ")}.` : ""}${game.style ? ` Kind of game: ${game.style} (declareGame({ style: "${game.style}" })).` : ""}`,
     );
@@ -597,6 +655,6 @@ export function planBrief(intake: PlanIntake | null, firstBuild: boolean): PlanB
     ...(customColours ? { customColours } : {}),
     ...(miniPay ? { miniPay } : {}),
     ...(leaderboard ? { leaderboard } : {}),
-    ...(intake.game?.template ? { gameTemplate: intake.game.template } : {}),
+    ...(game?.template ? { gameTemplate: game.template } : {}),
   };
 }

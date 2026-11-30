@@ -2342,3 +2342,14 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Change:** when a project deploys to Celo mainnet and its compiled code holds other people's money, the build's contract check asks for the same exploit tests the deploy gate requires (`ContractCheckOptions.mainnet`, set from the project's chain). The builder writes and runs them in its own fix loop, so the deploy finds them passing.
 - **Not changed:** the deploy gate still runs every test again at deploy (GB-04). Testnet builds still don't require these tests (D107). Exploit tests stay required: they protect other people's G$.
 - **Not checked:** a live mainnet build.
+
+### D186. A game is designed before it is built, and the person picks one of three versions (30 Nov 2026; amends D93, D114)
+- **Decided by:** the owner ("i don't need it following templates all the time, how can we increase the creativity"; approved the design step and the three concepts). Built by Claude.
+- **Change:**
+  - The planner's game brief now carries a design: one twist that sets it apart, a look in one line (shapes, mood, motion), and three moments that should feel great.
+  - It also carries two alternatives that are really different (another twist, mood or way to win, never a reskin), keeping the controls they asked for. At most one of the three may start from a GoodBuild template; the others are designed from scratch.
+  - The three show as the first card, "Which version should we build?", with the planner's pick recommended. It takes the place of the last game card, so there are never more cards than before.
+  - The chosen version (`chosenGame`, shared by the server and the plan card) is the build's spec, its template included, and the builder is told to build it as designed, not as a generic game of its kind.
+  - The planner's output limit rose from 2,000 to 2,600 tokens to fit the alternatives.
+- **Not changed:** the templates themselves (the parts library is a later change), the game kit, the checks.
+- **Not checked:** a live planner run. DeepSeek may fill the new fields thinly; the eval set planned next measures it.
