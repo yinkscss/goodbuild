@@ -6,6 +6,7 @@ import type { Db } from "@/server/db/client";
 import { buildDeliveries, projectAssets, turnJobs, type DeliveryPlan } from "@/server/db/schema";
 import { pendingAssetIds } from "@/lib/attachments";
 import { estimateTurnMicro } from "@/lib/pricing";
+import { pickEstimates, realEstimates, type WorkspaceEstimate } from "@/server/credits/estimates";
 import { dbAssetStore } from "@/server/agent/asset-store";
 import { publicAssetOrigin, publicAssetUrl } from "@/server/agent/asset-url";
 import type { AssetInfo } from "@/server/agent/assets";
@@ -37,7 +38,7 @@ export interface WorkspaceState {
   messages: WorkspaceMessage[];
   versions: Array<{ number: number; summary: string; createdAt: string; revertedFrom: number | null }>;
   /** Preflight estimates in micro-USD (D13). */
-  estimate: { buildMicro: number; planMicro: number };
+  estimate: Pick<WorkspaceEstimate, "buildMicro" | "planMicro"> & Partial<WorkspaceEstimate>;
   delivery?: DeliveryPlan;
   /**
    * Uploaded logos, images and design references (metadata; bytes via the assets API). `url`
@@ -111,10 +112,15 @@ export async function workspaceState(db: Db, projectId: string, ownerId: string)
     freePolicy: freePolicy(process.env),
     remembered: ((project.memory as { decisions?: string[] } | null)?.decisions ?? []).slice(0, 15),
     availableMicro: await availableMicro(db, ownerId, (await getCredits(ownerId, db)).balanceMicro),
-    estimate: {
-      buildMicro: estimateTurnMicro({ mode: "build", contextChars, firstBuild }, MODEL_IDS[TIER_FOR.build]),
-      planMicro: estimateTurnMicro({ mode: "plan", contextChars, firstBuild }),
-    },
+    // D185: from what builds really cost lately; the formula only where there's too little data.
+    estimate: pickEstimates(
+      await realEstimates(db),
+      { firstBuild, nextIsPayments: delivery?.milestones[delivery.completed]?.id === "payments" },
+      {
+        buildMicro: estimateTurnMicro({ mode: "build", contextChars, firstBuild }, MODEL_IDS[TIER_FOR.build]),
+        planMicro: estimateTurnMicro({ mode: "plan", contextChars, firstBuild }),
+      },
+    ),
     assets: (await dbAssetStore(db).list(projectId)).map((a) => {
       const origin = publicAssetOrigin();
       return { ...a, ...(origin ? { url: publicAssetUrl(origin, projectId, a.id) } : {}), pending: pending.has(a.id) };

@@ -2342,3 +2342,12 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Change:** when a project deploys to Celo mainnet and its compiled code holds other people's money, the build's contract check asks for the same exploit tests the deploy gate requires (`ContractCheckOptions.mainnet`, set from the project's chain). The builder writes and runs them in its own fix loop, so the deploy finds them passing.
 - **Not changed:** the deploy gate still runs every test again at deploy (GB-04). Testnet builds still don't require these tests (D107). Exploit tests stay required: they protect other people's G$.
 - **Not checked:** a live mainnet build.
+
+### D185. Estimates come from what builds really cost, and a weekly margin report (30 Nov 2026; amends D13's preflight, D180)
+- **Decided by:** the owner approved "estimates from real data" and the "monthly margin report" from the build and credits review; no base fee for now ("decide from real numbers"). Built by Claude.
+- **Why:** the "≈ N credits" before a build came from D13's formula (4 strong-model calls, nothing cached). Production over 30 days (finished turns): a typical other build cost 7 credits (90th percentile 21), a first build 6 (25), the payments part 9 (25), a plan 0.1 (1.4). The formula said about 12 for a follow-up and far more for a first build.
+- **Change:**
+  - `src/server/credits/estimates.ts` reads the last 30 days of charges for finished turns, by kind: plan, first build, payments part, other build. It gives the median (typical) and the 90th percentile (a big one). Kinds with fewer than 15 finished turns fall back to the formula. It's cached for 10 minutes and reads as "no data" on error.
+  - The workspace shows the typical charge before a build. The "Next:" line prices the next part by its own kind. `buildHighMicro` (the 90th percentile) is there for top-up amounts.
+  - `pnpm margin` (read-only, like `pnpm funnel`): per week, the credit charged for paid AI less refunds, against AI cost split by who paid (the person, GoodBuild's sponsored builds, free AI, exempt accounts), and the margin.
+- **Not changed:** what is set aside to start a build (35 credits), the markup, prices. The margin report covers AI cost only: servers, the browser checker and chain fees need their own numbers before a base fee is decided.

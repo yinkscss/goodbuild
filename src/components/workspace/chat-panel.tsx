@@ -240,7 +240,7 @@ export function ChatPanel({
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
         {!running && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
-          <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.buildMicro)}.</p>
+          <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.nextPartMicro ?? state.estimate.buildMicro)}.</p>
         )}
         <OutOfCredits open={ws.needsCredits} freeCredits={state.freePolicy === "verified"} onContinue={continueAfterCredits} onRefresh={ws.refresh} />
         {state.outdatedContracts.length > 0 && !running && (
@@ -323,7 +323,7 @@ export function Composer({
   onChangeKind: (id: string, kind: AssetKind) => Promise<void>;
   uploading: boolean;
   running: boolean;
-  estimate: { buildMicro: number; planMicro: number };
+  estimate: { buildMicro: number; planMicro: number; buildHighMicro?: number; nextPartMicro?: number };
   /** What the person can spend now (paid plus free); null when unknown. Below a build's estimate, the composer says so (D138). */
   availableMicro?: number | null;
   onSend: (prompt: string, mode: TurnMode) => void;
