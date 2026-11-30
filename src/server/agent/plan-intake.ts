@@ -640,7 +640,7 @@ export function planBrief(intake: PlanIntake | null, firstBuild: boolean): PlanB
   }
   const game = chosenGame(intake);
   if (game) {
-    const design = [game.twist ? ` Twist: ${game.twist}.` : "", game.look ? ` Look: ${game.look}.` : "", game.feel?.length ? ` Make these moments feel great: ${game.feel.join("; ")}.` : ""].join("");
+    const design = [game.twist ? ` Twist: ${game.twist}.` : "", game.look ? ` Look: ${game.look}.` : "", game.feel?.length ? ` Make these moments feel great, with the game kit's juice (src/game/juice.ts: bursts, shake, pop-up numbers) and sound: ${game.feel.join("; ")}.` : ""].join("");
     if (design) lines.push(`- The design (D186): build it as designed, not as a generic version of this kind of game.${design}`);
     lines.push(
       `- The game idea they saw before building, to build as the spec: "${game.name}". ${game.pitch} Loop: ${game.loop}. A round ends when ${game.lose.replace(/^when\s+/i, "")}. It gets harder: ${game.harder}.${game.extras.length ? ` Extras: ${game.extras.join("; ")}.` : ""}${game.style ? ` Kind of game: ${game.style} (declareGame({ style: "${game.style}" })).` : ""}`,
