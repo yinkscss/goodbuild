@@ -44,3 +44,12 @@ export function formatCelo(wei: bigint): string {
 
 /** What a person needs on hand to start a build (RESERVED_PER_BUILD_MICRO in server/credits/cap.ts). */
 export const START_BUILD_MICRO = 350_000;
+
+/**
+ * D185: how many builds a balance pays for. A build needs START_BUILD_MICRO on hand to start and then costs about
+ * `perBuildMicro`, so the last builds can't start even though credits still show: 100 credits at 7 a build is 10, not 14.
+ */
+export function buildsFor(balanceMicro: number, perBuildMicro: number): number {
+  if (perBuildMicro <= 0 || balanceMicro < START_BUILD_MICRO) return 0;
+  return Math.floor((balanceMicro - START_BUILD_MICRO) / perBuildMicro) + 1;
+}

@@ -7,7 +7,7 @@ import { useGoodIdVerify } from "@/components/auth/use-goodid-verify";
 import { BuyDialog } from "@/components/buy/buy-dialog";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { MICRO_PER_CREDIT, formatCredits, formatCreditsShort } from "@/lib/credits-math";
+import { MICRO_PER_CREDIT, buildsFor, formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { LINK_WALLET_GUIDE } from "@/lib/goodid";
 import { isTxHash, redeemTx, shortHash, type RedeemOutcome } from "./pending-payments";
 import { UNITS, estimateGdWei, formatGd, useBuyCredits, useCreditsInfo, type ChainInfo } from "./use-buy-credits";
@@ -101,7 +101,9 @@ export function AddCreditsSheet({ open, onOpenChange, suggestedMicro, onPaid, pe
                 {gd ? (
                   <>
                     You pay about <b>{formatGd(gd)} G$</b> and get <b>{formatCredits(amountMicro)}</b>{bonusMicro > 0 && <>, plus <b>{formatCredits(bonusMicro)}</b> bonus for being verified</>}.
-                    {perBuildMicro && perBuildMicro > 0 ? <> That&apos;s about <b>{Math.max(1, Math.floor((amountMicro + bonusMicro) / perBuildMicro))} builds</b>.</> : null}
+                    {perBuildMicro && buildsFor(Math.max(pricing.balanceMicro ?? 0, 0) + amountMicro + bonusMicro, perBuildMicro) > 0 ? (
+                      <> That&apos;s about <b>{buildsFor(Math.max(pricing.balanceMicro ?? 0, 0) + amountMicro + bonusMicro, perBuildMicro)} builds</b> with what you have.</>
+                    ) : null}
                   </>
                 ) : (
                   <span className="text-warning">Pick an amount from {formatCreditsShort(min)} to {formatCreditsShort(max)} credits.</span>
