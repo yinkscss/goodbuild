@@ -32,11 +32,11 @@ describe("credits math", () => {
 });
 
 describe("buildsFor (D185)", () => {
-  it("counts the builds a balance can start, with 35 credits needed on hand to start one", () => {
-    // 100 credits at 7 a build: 10 builds, not 14.
-    expect(buildsFor(1_000_000, 70_000)).toBe(10);
-    expect(buildsFor(350_000, 70_000)).toBe(1);
-    expect(buildsFor(349_999, 70_000)).toBe(0);
+  it("counts the builds a balance can start, with 10 credits needed free to start one", () => {
+    // 100 credits at 7 a build: 13 builds, not 14.
+    expect(buildsFor(1_000_000, 70_000)).toBe(13);
+    expect(buildsFor(100_000, 70_000)).toBe(1);
+    expect(buildsFor(99_999, 70_000)).toBe(0);
     expect(buildsFor(1_000_000, 0)).toBe(0);
   });
 });

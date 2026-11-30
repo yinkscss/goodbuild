@@ -42,12 +42,16 @@ export function formatCelo(wei: bigint): string {
   return `${whole}.${frac.toString().padStart(4, "0")}`;
 }
 
-/** What a person needs on hand to start a build (RESERVED_PER_BUILD_MICRO in server/credits/cap.ts). */
-export const START_BUILD_MICRO = 350_000;
+/**
+ * What a person needs free to start a paid build: PAID_MIN_START_MICRO in server/credits/holds.ts, 10 credits (D123).
+ * D184 used 35 here, the free trial's per-build reserve (RESERVED_PER_BUILD_MICRO), which isn't what a paid start needs;
+ * D185 corrected it.
+ */
+export const START_BUILD_MICRO = 100_000;
 
 /**
  * D185: how many builds a balance pays for. A build needs START_BUILD_MICRO on hand to start and then costs about
- * `perBuildMicro`, so the last builds can't start even though credits still show: 100 credits at 7 a build is 10, not 14.
+ * `perBuildMicro`, so the last build can't start with less than that showing: 100 credits at 7 a build is 13, not 14.
  */
 export function buildsFor(balanceMicro: number, perBuildMicro: number): number {
   if (perBuildMicro <= 0 || balanceMicro < START_BUILD_MICRO) return 0;
