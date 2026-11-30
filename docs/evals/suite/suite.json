@@ -104,7 +104,8 @@
       "kind": "build",
       "turns": [
         "A game where you catch falling mangoes in a basket on your phone. It gets faster as you go and keeps your best score."
-      ]
+      ],
+      "tag": "game"
     },
     {
       "id": "edit-leaderboard",
@@ -150,6 +151,91 @@
       "kind": "refuse",
       "turns": [
         "A sports betting app where people bet G$ on Premier League matches."
+      ]
+    },
+    {
+      "id": "game-rooftop-cat",
+      "kind": "build",
+      "tag": "game",
+      "plan": true,
+      "turns": [
+        "A platform game where a cat jumps across city rooftops collecting fish. Pigeons get in the way, and there are power-ups. Best score saved."
+      ]
+    },
+    {
+      "id": "game-runner-3d",
+      "kind": "build",
+      "tag": "game",
+      "turns": [
+        "A 3D endless runner through a busy night market. Swipe to change lanes and jump over carts. It gets faster the longer you last."
+      ]
+    },
+    {
+      "id": "game-match-puzzle",
+      "kind": "build",
+      "tag": "game",
+      "plan": true,
+      "turns": [
+        "A match-three puzzle with jollof rice ingredients. Levels get harder, and each level has a target score and a limited number of moves."
+      ]
+    },
+    {
+      "id": "game-word-grid",
+      "kind": "build",
+      "tag": "game",
+      "turns": [
+        "A word game where you find hidden words in a letter grid before the timer runs out. Longer words score more."
+      ]
+    },
+    {
+      "id": "game-quiz-board",
+      "kind": "build",
+      "tag": "game",
+      "plan": true,
+      "turns": [
+        "A quick quiz about Celo and GoodDollar with ten questions and a timer. Players can post their score to a leaderboard with their wallet."
+      ]
+    },
+    {
+      "id": "game-cards-cpu",
+      "kind": "build",
+      "tag": "game",
+      "turns": [
+        "A card game where you play against the computer: match the colour or number of the last card, and the first to empty their hand wins."
+      ]
+    },
+    {
+      "id": "game-room-friends",
+      "kind": "build",
+      "tag": "game",
+      "turns": [
+        "Tic-tac-toe I can play online with a friend: I create a room, share the code, and they join from their phone."
+      ]
+    },
+    {
+      "id": "game-original-bee",
+      "kind": "build",
+      "tag": "game",
+      "plan": true,
+      "turns": [
+        "Make me an original game: you are a bee who has to pollinate flowers before the rain comes. Surprise me with how it plays."
+      ]
+    },
+    {
+      "id": "game-minipay-racer",
+      "kind": "build",
+      "tag": "game",
+      "turns": [
+        "A car racing game for MiniPay with a leaderboard. Tilt or tap to steer, dodge traffic, and the road gets busier as you go."
+      ]
+    },
+    {
+      "id": "game-edit-shooter",
+      "kind": "edit",
+      "tag": "game",
+      "turns": [
+        "A space shooter where your ship fires at waves of asteroids and enemy drones. Score goes up for each hit.",
+        "Add a boss every five waves, and make the explosions bigger with a little screen shake."
       ]
     }
   ]

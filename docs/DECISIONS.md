@@ -2396,3 +2396,14 @@ The owner approved implementing all five parts of the first-build fix and openin
   3. **A daily ceiling per person:** at most `REFUND_DAILY_MAX_MICRO` (1,000,000 micro-USD, 100 credits, $1) of `failed_part_refund` in any 24 hours, across all their apps. The refund that reaches it is paid in part.
 - **What the person sees:** "This didn't work yet, so its N credits went back to you." A partial refund names both amounts. When nothing is given back it says why and what to try: "the last two tries on this app didn't work either, and those were refunded. Try asking for it in a different way, or undo back to the version that worked", or "today's refunds for builds that didn't work are used up".
 - **Why these numbers:** a typical build is 7 credits (D185), so two free retries cover an honest bad run, and 100 credits a day is about 14 failed builds, far more than an honest day and small enough to bound abuse at $1 per person per day.
+
+### D187. Ten games in the eval suite, some of them through the plan (30 Nov 2026; amends D70)
+- **Decided by:** the owner approved "a game eval set from real prompts" from the build review. Built by Claude.
+- **Correction:** the review said only tic-tac-toe gets played. That was wrong: since D94 the run check plays every kit game with a bot (rounds, score, difficulty, controls), and since D93 and D178 it checks that the start screen draws and that the menu works. The missing piece was measurement: one game in a 21-scenario suite.
+- **Change:**
+  - Ten game scenarios (nine builds and one edit): platformer, 3D runner, match puzzle, word grid, quiz with a leaderboard, cards against the computer, a two-player room, an original idea, a MiniPay racer, and a shooter that gets a boss. The prompts are written for the suite and are not users' messages.
+  - `"plan": true` runs the plan, then presses Start building with the recommended answers; four games use it, so D186's three versions are measured.
+  - `"tag": "game"` adds a "Games passed" line to the report.
+- **Fixed:** the Evals workflow now sets `FREE_POLICY: legacy`. Since free credits need GoodDollar verification by default, the suite's throwaway wallets were refused on every build (`needs_verification`), so a run would have failed every scenario.
+- **Checked:** `plan: true` end to end on a local server with the demo model: the plan ran, Start building was queued and built.
+- **Not changed:** the checks themselves. **Not run:** a real suite run costs money (see SUITE.md), so the owner starts it from the Evals workflow.

@@ -14,6 +14,7 @@ interface Turn {
   runCheck: string;
   files: number;
   savedVersion: number | null;
+  plan?: boolean;
 }
 interface Summary {
   scenarios: number;
@@ -25,6 +26,8 @@ interface Summary {
   usd: number;
   strongShare: number;
   seconds: number;
+  games?: number;
+  gamesPassed?: number;
 }
 interface Result {
   id: string;
@@ -32,6 +35,7 @@ interface Result {
   pass: boolean;
   failure: string | null;
   turns: Turn[];
+  tag?: string;
 }
 // The suite's scoring lives in the script that runs it (scripts/eval-suite.mjs), which has no types.
 const suite = (await import("../../../scripts/eval-suite.mjs" as string)) as {
@@ -94,6 +98,19 @@ describe("scoring", () => {
     expect(s.firstTryRate).toBeCloseTo(2 / 3);
     expect(s.usd).toBeCloseTo(0.41);
     expect(s.strongShare).toBeCloseTo(0.24 / 0.41);
+  });
+
+  it("a scenario that plans first only needs its plan to have run, and games get their own line (D186)", () => {
+    const plan = turn({ status: "answered", files: 0, savedVersion: null, plan: true });
+    expect(suite.verdict("build", [plan, turn()])).toBeNull();
+    expect(suite.verdict("build", [{ ...plan, status: "error", error: "no questions" }, turn()])).toMatch(/plan failed: no questions/);
+    expect(suite.verdict("build", [plan, turn({ status: "needs_fix" })])).toMatch(/turn 2 ended/);
+    const withGames: Result[] = [...results, { id: "g", kind: "build", tag: "game", pass: true, failure: null, turns: [plan, turn()] }, { id: "h", kind: "build", tag: "game", pass: false, failure: "x", turns: [turn()] }];
+    const s = suite.summarise(withGames);
+    expect(s).toMatchObject({ games: 2, gamesPassed: 1 });
+    expect(suite.markdown(withGames, s, null, [])).toContain("| Games passed | 1 of 2 |");
+    // A plan turn isn't a build turn for the first-try rate.
+    expect(suite.summarise([withGames[3]]).firstTryRate).toBe(1);
   });
 
   it("calls a regression when quality falls or cost jumps, and not for noise", () => {
