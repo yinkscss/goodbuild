@@ -3,57 +3,75 @@
 import * as React from "react";
 
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import { AddCreditsSheet } from "@/components/credits/add-credits";
 import { FreeCreditsCard } from "@/components/credits/free-credits-card";
-import { TopUpPill } from "@/components/credits/top-up-pill";
-import { useCreditsInfo } from "@/components/credits/use-buy-credits";
-
-/** What one build reserves (RESERVED_PER_BUILD_MICRO in server/credits/cap.ts). */
-const BUILD_RESERVE_MICRO = 350_000;
 
 /**
- * Opens by itself when a build stops for lack of credits (D129). Two ways on: pay in G$ (the exact amount the build
- * needs, one click, which retries the build when it lands), or the free credits, where the card shows only the step this
- * person still has left (verify, vote, or nothing). "Continue building" appears once the balance covers a build, so it
- * never resends a prompt that would stop again. Closing it leaves the inline Pay with G$ pill in the chat.
+ * D184: the one thing a person sees when credits run out, wherever it happens (a send refused, a build stopped, the
+ * next part waiting). One line and one button. "Add credits" opens the sheet with an amount that covers what's
+ * waiting; once the credit lands the server carries the build on by itself, and `onPaid` lets the screen catch up
+ * (refresh, or send the message that was refused). When they already have enough, the button just carries on.
+ * Replaces D129's pop-up, the "Paused: your credits ran low" card and the separate pay strip.
  */
-export function OutOfCredits({ open, freeCredits, onContinue, onRefresh }: { open: boolean; freeCredits: boolean; onContinue: () => void; onRefresh: () => unknown }) {
-  const [dismissed, setDismissed] = React.useState(false);
-  const [wasOpen, setWasOpen] = React.useState(open);
-  if (open !== wasOpen) {
-    // A new out-of-credits stop opens it again even if the last one was closed.
-    setWasOpen(open);
-    if (open) setDismissed(false);
-  }
-  const { pricing, reload } = useCreditsInfo(open && !dismissed);
-  const enough = (pricing?.balanceMicro ?? 0) >= BUILD_RESERVE_MICRO;
-
-  if (!open) return null;
-  // One pill at a time, so a payment can't retry the build twice.
-  if (dismissed) return <TopUpPill onPaid={onContinue} />;
+export function OutOfCreditsCard({
+  line = "Add credits and it carries on by itself.",
+  suggestedMicro,
+  enough = false,
+  freeCredits = false,
+  onPaid,
+  onContinue,
+  onRefresh,
+  disabled = false,
+  perBuildMicro,
+}: {
+  line?: string;
+  /** What would cover what's waiting; the sheet rounds it up to a tidy amount. */
+  suggestedMicro?: number;
+  /** They have enough already (credit landed some other way): the button carries on instead. */
+  enough?: boolean;
+  freeCredits?: boolean;
+  onPaid?: () => void;
+  onContinue?: () => void;
+  onRefresh?: () => unknown;
+  disabled?: boolean;
+  perBuildMicro?: number;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const [free, setFree] = React.useState(false);
   return (
-    <Dialog open onOpenChange={(v) => !v && setDismissed(true)}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogTitle className="pr-10 text-xl font-semibold">You&apos;re out of credits</DialogTitle>
-        <DialogDescription className="mt-1 text-sm text-grey-600">Add some to keep building. Your project is saved.</DialogDescription>
-        <div className="mt-5 grid gap-3">
-          <TopUpPill onPaid={onContinue} />
-          {freeCredits && (
+    <div className="rounded-block bg-tint p-4" role="status">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold">{enough ? "Ready to carry on" : "Out of credits"}</p>
+          <p className="text-sm text-grey-600">{enough ? "Your credits are in." : line}</p>
+        </div>
+        {enough && onContinue ? (
+          <Button variant="primary" size="sm" onClick={onContinue} disabled={disabled} className="max-sm:w-full">
+            Carry on
+          </Button>
+        ) : (
+          <Button variant="primary" size="sm" onClick={() => setOpen(true)} disabled={disabled} className="max-sm:w-full">
+            Add credits
+          </Button>
+        )}
+      </div>
+      {freeCredits && !enough && (
+        <div className="mt-2 text-xs text-grey-600">
+          {free ? (
             <FreeCreditsCard
               compact
               onChange={async () => {
-                await onRefresh();
-                reload();
+                await onRefresh?.();
               }}
             />
+          ) : (
+            <button type="button" className="font-semibold text-ink underline underline-offset-2" onClick={() => setFree(true)}>
+              Or get free credits
+            </button>
           )}
         </div>
-        {enough && (
-          <Button variant="primary" className="mt-5 w-full" onClick={onContinue}>
-            Continue building
-          </Button>
-        )}
-      </DialogContent>
-    </Dialog>
+      )}
+      <AddCreditsSheet open={open} onOpenChange={setOpen} suggestedMicro={suggestedMicro} onPaid={onPaid} perBuildMicro={perBuildMicro} />
+    </div>
   );
 }

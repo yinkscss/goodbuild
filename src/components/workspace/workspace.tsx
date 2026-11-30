@@ -10,6 +10,7 @@ import { DeployButton, DeployProvider } from "@/components/deploy/deploy-trigger
 import { contractAddressKey, contractsToWire, deployedContracts, wirePrompt } from "@/lib/deploy/wiring";
 import { isDeployableSource } from "@/lib/deploy/test-file";
 import { CreditsPill } from "@/components/home/credits-pill";
+import { CreditsChip } from "@/components/credits/credits-chip";
 import { NetworkBadge } from "@/components/home/top-bar";
 import {
   DropdownMenu,
@@ -100,8 +101,8 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
       }}
     >
     <div className="flex h-dvh min-w-0 flex-col gap-3 p-3 sm:gap-4 sm:p-4">
-      <header className="flex h-12 shrink-0 items-center justify-between gap-2 px-1 sm:gap-3 sm:px-2">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="flex h-12 shrink-0 items-center justify-between gap-1 px-1 sm:gap-3 sm:px-2">
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
           <Logo href="/home" wordmarkClassName="hidden sm:inline" />
           <span className="hidden text-grey-400 sm:inline" aria-hidden>
             /
@@ -109,10 +110,13 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
           <h1 className="hidden truncate font-semibold sm:block">{state.project.name}</h1>
           <VersionMenu ws={ws} />
         </div>
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+        {/* D184: tighter on phones so the credits chip fits beside the version menu (checked at 360px). */}
+        <div className="flex shrink-0 items-center gap-1 sm:gap-3">
           <CreditsPill balanceGd={null} usdPerGd={null} balanceMicro={state.availableMicro} className="hidden xl:flex" />
+          {/* D184: below xl the pill hides, so the chip keeps credits and Add credits in reach (phones included). */}
+          <CreditsChip balanceMicro={state.availableMicro} className="xl:hidden" onPaid={() => void ws.refresh()} perBuildMicro={state.estimate.buildMicro} />
           <NetworkBadge chainId={state.project.chainId} />
-          <GithubButton github={github} onOpen={() => setGithubOpen(true)} />
+          <GithubButton github={github} onOpen={() => setGithubOpen(true)} className="max-sm:size-9" />
           <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} compact className="hidden px-3.5 py-2.5 md:inline-flex 2xl:px-5" />
           <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="hidden px-5 py-2.5 md:inline-flex" />
           <DeployButton className="hidden px-5 py-2.5 md:inline-flex" />

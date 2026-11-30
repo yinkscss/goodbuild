@@ -53,7 +53,17 @@ export const CREDIT_HELD_MESSAGE = "Your credit is set aside for builds in progr
 export const OUT_OF_CREDITS_BUILD_MESSAGE = "This build stopped because your credits ran out. Your project is unchanged. Top up, then retry.";
 
 /** A paid build that ran low after writing files: what it made is saved as a draft (D138). */
-export const CREDITS_PAUSED_MESSAGE = "This build paused because your credits ran low. What it made so far is saved as a draft that doesn't pass every check yet. Top up, then press Continue to pick up from here.";
+export const CREDITS_PAUSED_MESSAGE = "This build paused because your credits ran out. Add credits and it carries on by itself from where it stopped.";
+
+/**
+ * D184: how far below zero a build that is already running may go, so a part finishes instead of stopping halfway
+ * (owner, 30 Nov 2026: "finish the part"). A new build still needs credit to start (decideStart), so the person tops
+ * up between parts. GoodBuild carries this if they never pay. CREDIT_OVERDRAFT_MICRO=0 turns it off.
+ */
+export function overdraftMicro(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.CREDIT_OVERDRAFT_MICRO ?? 200_000);
+  return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+}
 
 /** Thrown at the safe point before a model call that the user's credit can't cover. */
 export class OutOfCreditsError extends Error {
@@ -195,7 +205,9 @@ export async function ensureHoldKeepGoing(tx: Db, jobId: string, worstMicro: num
   const balance = await lockBalance(tx, job.userId);
   const extend = Math.min(worstMicro - job.holdMicro, Math.max(0, balance.availableMicro));
   if (extend > 0) await tx.update(turnJobs).set({ holdMicro: job.holdMicro + extend }).where(eq(turnJobs.id, jobId));
-  return job.holdMicro + extend > 0;
+  // D184: past zero, a running build finishes its part on the overdraft. Nothing more is reserved (the database
+  // never lets a hold exceed the balance); the charge is posted below zero, as above.
+  return job.holdMicro + extend > 0 || balance.availableMicro + overdraftMicro() > 0;
 }
 
 /**
@@ -208,7 +220,8 @@ export async function headroomMicro(tx: Db, jobId: string): Promise<number | nul
   if (!job || job.funding !== "paid") return null;
   if (job.status !== "queued" && job.status !== "running") return 0;
   const balance = await lockBalance(tx, job.userId);
-  return job.holdMicro + Math.max(0, balance.availableMicro);
+  // D184: a running build may finish its part on the overdraft.
+  return job.holdMicro + Math.max(0, balance.availableMicro + overdraftMicro());
 }
 
 /**

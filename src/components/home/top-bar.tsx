@@ -3,6 +3,7 @@
 import { DEFAULT_EXPECTED_CHAIN_ID, WalletButton } from "@/components/auth/wallet-button";
 import { Logo } from "@/components/brand/logo";
 import { AddCredits } from "@/components/credits/add-credits";
+import { CreditsChip } from "@/components/credits/credits-chip";
 import { CreditsPill } from "@/components/home/credits-pill";
 import { useAuth, useWallet } from "@/lib/auth/context";
 import { chainName } from "@/lib/format";
@@ -28,9 +29,11 @@ export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null }: { balan
       <div className="lg:hidden">
         <Logo href="/home" />
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2 sm:gap-3">
         <CreditsPill balanceGd={balanceGd} usdPerGd={usdPerGd} balanceMicro={balanceMicro} className="hidden sm:flex" />
         {signedIn && <AddCredits className="hidden sm:inline-flex !px-4 !py-2" />}
+        {/* D184: on a phone the credits and adding more stay one tap away. */}
+        {signedIn && <CreditsChip balanceMicro={balanceMicro} className="sm:hidden" />}
         <NetworkBadge />
         <WalletButton showNetwork={false} />
       </div>

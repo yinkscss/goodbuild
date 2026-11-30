@@ -7,7 +7,8 @@ import { formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { isDeployableSource } from "@/lib/deploy/test-file";
 import type { AssetInfo, AssetKind } from "@/server/agent/assets";
 import { DRAFT_PLAN_TEXT, nextQuestion, PLAN_OTHER_MAX, planBuildPrompt, START_BUILDING_TEXT } from "@/lib/plan";
-import { OutOfCredits } from "./out-of-credits";
+import { OutOfCreditsCard } from "./out-of-credits";
+import { START_BUILD_MICRO } from "@/lib/credits-math";
 import { CONTINUE_PROMPT, FIX_PROMPT, previewFixPrompt } from "@/lib/preview-errors";
 import { milestoneName } from "@/lib/plain-words";
 import { isSubmitShortcut } from "@/lib/prompt";
@@ -107,6 +108,9 @@ export function ChatPanel({
   const previousVersion = state.versions.map((v) => v.number).filter((n) => n < state.project.currentVersion).sort((a, b) => b - a)[0];
   const crashWords = ws.previewError ? [ws.previewError.title, ws.previewError.message].filter(Boolean).join(": ") : null;
   const continueAfterCredits = () => {
+    // D184: a message refused for credits sends now; otherwise the stopped build carries on (the server already
+    // resumed it when the credit landed, and this retry reuses that one).
+    if (ws.pendingSend) return ws.sendPending();
     ws.clearNeedsCredits();
     const last = [...state.messages].reverse().find((m) => m.role === "assistant");
     const record = last?.meta as TurnRecord | null;
@@ -117,7 +121,14 @@ export function ChatPanel({
   const holding = Boolean(state.aiPaused) && state.jobs.some((j) => j.status === "queued");
   // The head request hasn't started: show that it's waiting, not a "Thinking" clock running for hours.
   const heldHead = Boolean(live && holding && state.jobs[0]?.status === "queued" && live.record.jobId === state.jobs[0].id && !live.text && !live.record.steps.length);
-  const continueCost = { needMicro: state.estimate.buildMicro, haveMicro: state.availableMicro };
+  const continueCost = { needMicro: state.estimate.buildHighMicro ?? state.estimate.buildMicro, haveMicro: state.availableMicro };
+  // D184: what would cover the next build, and the finished part whose next part waits on credits.
+  // Counts an overdraft as debt: paying it must leave enough to start, or the card would come straight back.
+  // D185: a big build of this kind (90th percentile), so one top-up covers what's next.
+  const shortfall = Math.max(Math.max(state.estimate.buildHighMicro ?? state.estimate.buildMicro, START_BUILD_MICRO) - (state.availableMicro ?? 0), 0);
+  const waitingNext = !running && lastRecord?.waiting === "credits";
+  const outOfCredits = ws.needsCredits || waitingNext || (!running && lastRecord?.paused === "credits");
+
   const miniPay = hasMiniPayKit(state.files);
   // D176: next steps once the newest build works and nothing waits on the person.
   const next = nextSteps({
@@ -239,10 +250,32 @@ export function ChatPanel({
         )}
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
-        {!running && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
+        {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
           <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.nextPartMicro ?? state.estimate.buildMicro)}.</p>
         )}
-        <OutOfCredits open={ws.needsCredits} freeCredits={state.freePolicy === "verified"} onContinue={continueAfterCredits} onRefresh={ws.refresh} />
+        {/* D184: one card, one button, wherever credits ran out. Paying carries on by itself. */}
+        {ws.needsCredits && !running && (
+          <OutOfCreditsCard
+            line={ws.pendingSend ? "Add credits and your message sends by itself." : undefined}
+            suggestedMicro={shortfall}
+            perBuildMicro={state.estimate.buildMicro}
+            freeCredits={state.freePolicy === "verified"}
+            onPaid={continueAfterCredits}
+            onRefresh={ws.refresh}
+          />
+        )}
+        {waitingNext && !ws.needsCredits && (
+          <OutOfCreditsCard
+            line={`${lastRecord?.waitingFor ?? "The next part"} starts by itself once you add credits.`}
+            suggestedMicro={shortfall}
+            perBuildMicro={state.estimate.buildMicro}
+            enough={(state.availableMicro ?? 0) >= START_BUILD_MICRO}
+            freeCredits={state.freePolicy === "verified"}
+            onPaid={() => void ws.refresh()}
+            onContinue={() => send(lastRecord?.waitingFor ?? "continue", "build")}
+            onRefresh={ws.refresh}
+          />
+        )}
         {state.outdatedContracts.length > 0 && !running && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-block bg-warning/10 p-4 text-sm" role="status">
             <p className="min-w-0 flex-1">
@@ -254,7 +287,8 @@ export function ChatPanel({
         )}
         {!running && state.remembered && state.remembered.length > 0 && <Remembered items={state.remembered} projectId={state.project.id} onChange={ws.refresh} />}
         <OldFundsCard projectId={state.project.id} chainId={state.project.chainId} refreshKey={state.project.currentVersion} busy={running} onAsk={suggest} />
-        {state.freePolicy === "verified" ? !running && <FreeCreditsCard compact onChange={ws.refresh} /> : state.offerVerification && !running && <VerifyCard onVerified={ws.refresh} />}
+        {/* D184: while an out-of-credits card shows, free credits sit behind its one line instead of a second card. */}
+        {state.freePolicy === "verified" ? !running && !outOfCredits && <FreeCreditsCard compact onChange={ws.refresh} /> : state.offerVerification && !running && <VerifyCard onVerified={ws.refresh} />}
         {/* A MiniPay app (D88): deploy, publish, then the steps to open it in MiniPay. */}
         {miniPay && state.project.currentVersion > 0 && !running && onPublish && (
           <MiniPayGuide
@@ -459,8 +493,8 @@ export function Composer({
         </div>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {short ? (
-            <span className="text-xs text-warning" role="status" title="This build may cost more than you have. If your credits run low it pauses, saves what it made, and Continue picks up from there after a top-up.">
-              ≈ {formatCredits(est)} · you have {formatCreditsShort(availableMicro ?? 0)}, it may pause {running ? "· runs after this build" : ""}
+            <span className="text-xs text-warning" role="status">
+              ≈ {formatCredits(est)} · you have {formatCreditsShort(Math.max(availableMicro ?? 0, 0))} {running ? "· runs after this build" : ""}
             </span>
           ) : (
             <span className="text-xs text-grey-400" title="Estimated charge for this request: AI cost + 25%. Planning is free. Verify with GoodDollar for 40 free credits.">

@@ -1,36 +1,38 @@
 import * as React from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("@/components/credits/top-up-pill", () => ({ TopUpPill: () => <p>Pay with G$ pill</p> }));
 vi.mock("@/components/credits/free-credits-card", () => ({ FreeCreditsCard: () => <p>Free credits card</p> }));
-let balanceMicro = 0;
-vi.mock("@/components/credits/use-buy-credits", () => ({ useCreditsInfo: () => ({ info: null, pricing: { balanceMicro }, reload: vi.fn() }) }));
+const sheet = vi.fn();
+vi.mock("@/components/credits/add-credits", () => ({
+  AddCreditsSheet: (props: { open: boolean; suggestedMicro?: number; onPaid?: () => void }) => {
+    sheet(props);
+    return props.open ? <button onClick={props.onPaid}>Pay in sheet</button> : null;
+  },
+}));
 
-import { OutOfCredits } from "./out-of-credits";
+import { OutOfCreditsCard } from "./out-of-credits";
 
-afterEach(() => {
-  balanceMicro = 0;
+/** D184: one card, one button; paying carries on with nothing else to press. */
+it("has one Add credits button that opens the sheet with the amount, and paying carries on", async () => {
+  const onPaid = vi.fn();
+  render(<OutOfCreditsCard suggestedMicro={400_000} onPaid={onPaid} />);
+  expect(screen.getByText("Out of credits")).toBeInTheDocument();
+  expect(screen.getAllByRole("button")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "Add credits" }));
+  expect(sheet).toHaveBeenLastCalledWith(expect.objectContaining({ open: true, suggestedMicro: 400_000 }));
+  await userEvent.click(screen.getByRole("button", { name: "Pay in sheet" }));
+  expect(onPaid).toHaveBeenCalledOnce();
 });
 
-it("opens by itself with both ways to get credits, and offers Continue only once a build is covered", async () => {
+it("tucks free credits behind one line, and says Carry on when the credit is already in", async () => {
   const onContinue = vi.fn();
-  const { rerender } = render(<OutOfCredits open freeCredits onContinue={onContinue} onRefresh={vi.fn()} />);
-  expect(screen.getByRole("dialog", { name: "You're out of credits" })).toBeInTheDocument();
-  expect(screen.getByText("Pay with G$ pill")).toBeInTheDocument();
-  expect(screen.getByText("Free credits card")).toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Continue building" })).not.toBeInTheDocument();
-  balanceMicro = 400_000;
-  rerender(<OutOfCredits open freeCredits onContinue={onContinue} onRefresh={vi.fn()} />);
-  await userEvent.click(screen.getByRole("button", { name: "Continue building" }));
-  expect(onContinue).toHaveBeenCalledOnce();
-});
-
-it("leaves the free option out when free credits are off, and closing it leaves one inline pill", async () => {
-  render(<OutOfCredits open freeCredits={false} onContinue={vi.fn()} onRefresh={vi.fn()} />);
+  const { rerender } = render(<OutOfCreditsCard freeCredits />);
   expect(screen.queryByText("Free credits card")).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "Close" }));
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getAllByText("Pay with G$ pill")).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: "Or get free credits" }));
+  expect(screen.getByText("Free credits card")).toBeInTheDocument();
+  rerender(<OutOfCreditsCard freeCredits enough onContinue={onContinue} />);
+  await userEvent.click(screen.getByRole("button", { name: "Carry on" }));
+  expect(onContinue).toHaveBeenCalledOnce();
 });
