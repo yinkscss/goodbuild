@@ -141,6 +141,10 @@ export interface TurnRecord {
   plan?: { summary: string; steps: string[] };
   /** Clickable next steps shown under the reply. */
   suggestions?: string[];
+  /** D184: this part finished, and the next one waits for credits (it starts by itself once they land). */
+  waiting?: "credits";
+  /** The waiting part's plain name ("Payments on Celo"). */
+  waitingFor?: string;
   /** Plan-first questions and their answers (D32). */
   intake?: PlanIntake;
   steps: Step[];

@@ -318,7 +318,7 @@ export async function claimWelcome(db: Db, user: { id: string; wallet: string },
     if (!voted) throw new FreeGrantError("not_voted", NOT_VOTED_MESSAGE);
   }
 
-  return db.transaction(async (raw) => {
+  const result = await db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     await lockFree(tx);
     await recordRoot(tx, user.id, root);
@@ -331,6 +331,16 @@ export async function claimWelcome(db: Db, user: { id: string; wallet: string },
     await postLedgerEntry(tx, { userId: user.id, kind: "adjust", amountMicro: amount, idempotencyKey: `welcome:${root}`, refType: WELCOME_REF, refId: root });
     return { grantedMicro: amount, done: true };
   });
+  // D184: free credits landing carry on a build that was waiting for them, like a payment does.
+  if (result.grantedMicro > 0) {
+    // A credit that landed is never reported as an error, whatever happens here.
+    try {
+      await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+    } catch (e) {
+      console.warn(`[credits] resume after a credit failed: ${(e as Error).message}`);
+    }
+  }
+  return result;
 }
 
 /**
@@ -414,7 +424,7 @@ export async function claimRefill(db: Db, user: { id: string; wallet: string }, 
     if (!claimedAt || claimedAt < gdDayStart(now)) throw new FreeGrantError("ubi_not_claimed", UBI_NOT_CLAIMED_MESSAGE);
   }
 
-  return db.transaction(async (raw) => {
+  const result = await db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     await lockFree(tx);
     await recordRoot(tx, user.id, root);
@@ -429,6 +439,16 @@ export async function claimRefill(db: Db, user: { id: string; wallet: string }, 
     await postLedgerEntry(tx, { userId: user.id, kind: "adjust", amountMicro: settings.refillMicro, idempotencyKey: `refill:${root}:${gdDayKey(now)}`, refType: REFILL_REF, refId: root });
     return { grantedMicro: settings.refillMicro, status: refillStatusGd(await refillTimes(tx, root, now), now, settings) };
   });
+  // D184: free credits landing carry on a build that was waiting for them, like a payment does.
+  if (result.grantedMicro > 0) {
+    // A credit that landed is never reported as an error, whatever happens here.
+    try {
+      await (await import("@/server/jobs/credit-resume")).resumeAfterCredit(db, user.id);
+    } catch (e) {
+      console.warn(`[credits] resume after a credit failed: ${(e as Error).message}`);
+    }
+  }
+  return result;
 }
 
 // ---------------------------------------------------------------- status for the cards

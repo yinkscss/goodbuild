@@ -8,8 +8,8 @@ import { hostname } from "node:os";
 import { eq } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
-import { buildDeliveries, turnJobs, type TurnJob } from "@/server/db/schema";
-import { milestoneName } from "@/lib/plain-words";
+import { turnJobs, type TurnJob } from "@/server/db/schema";
+import { startNextMilestone } from "./credit-resume";
 import type { ModelClient } from "@/server/agent/model";
 import { runTurn } from "@/server/agent/runner";
 import { LeaseLostError } from "@/server/agent/turn-progress";
@@ -278,26 +278,17 @@ export async function continueOnCredits(db: Db, job: Pick<TurnJob, "id" | "proje
 /**
  * D182: a build that delivers one part of the plan starts the next part by itself, so a request reads as one build
  * from the person's side (owner, 29 Nov 2026). Each part is still its own build, charged on its own, and stops at
- * the first one that doesn't pass. It doesn't start behind a message the person queued, and with no credits
- * startTurn refuses and the "Next" line stays as it was. AUTO_CONTINUE_MILESTONES=0 turns it off.
+ * the first one that doesn't pass. It doesn't start behind a message the person queued. With no credits it waits:
+ * the reply is marked and the part starts when credits land (D184). AUTO_CONTINUE_MILESTONES=0 turns it off.
  */
 export async function continueMilestones(
   db: Db,
-  job: Pick<TurnJob, "id" | "projectId" | "userId" | "mode">,
+  job: Pick<TurnJob, "id" | "projectId" | "userId" | "mode" | "assistantMessageId">,
   record: { status: string; delivery?: { advanced?: boolean } },
   env: Record<string, string | undefined> = process.env,
 ): Promise<boolean> {
   if (env.AUTO_CONTINUE_MILESTONES === "0" || job.mode !== "build" || record.status !== "ready" || !record.delivery?.advanced) return false;
-  const [saved] = await db.select({ plan: buildDeliveries.plan }).from(buildDeliveries).where(eq(buildDeliveries.projectId, job.projectId));
-  const next = saved?.plan.milestones[saved.plan.completed];
-  if (!next) return false;
-  try {
-    const started = await startTurn(db, { projectId: job.projectId, userId: job.userId, mode: "build", prompt: milestoneName(next.id, next.title), continueDelivery: true, action: "next_milestone" }, env);
-    return "job" in started;
-  } catch (e) {
-    console.warn(`[worker] job ${job.id} couldn't start the next milestone: ${(e as Error).message}`);
-    return false;
-  }
+  return startNextMilestone(db, job, env, { markWaiting: true });
 }
 
 /**

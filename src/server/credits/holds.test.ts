@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
-import { buildDrafts, balances, ledgerEntries, messages, projects, turnJobCalls, turnJobs, usageEvents, users, type TurnJob } from "@/server/db/schema";
+import { buildDeliveries, buildDrafts, balances, ledgerEntries, messages, projects, turnJobCalls, turnJobs, usageEvents, users, type TurnJob } from "@/server/db/schema";
 import { scriptedModel, type ScriptedReply } from "@/server/agent/fake-model";
 import { MODEL_IDS, type ModelClient } from "@/server/agent/model";
 import { nameProject } from "@/server/agent/project-name";
@@ -28,6 +28,7 @@ import {
   PAID_MIN_START_MICRO,
   ensureHold,
   ensureHoldKeepGoing,
+  headroomMicro,
   findReservationMismatches,
   fitCall,
   repairReservations,
@@ -35,6 +36,8 @@ import {
   worstCaseCallMicro,
 } from "./holds";
 import { balanceFromEntriesMicro, findBalanceMismatches, postLedgerEntry } from "./ledger";
+import { resumeAfterCredit, startNextMilestone } from "@/server/jobs/credit-resume";
+import { deliveryFor } from "@/server/agent/delivery";
 import { MIGRATIONS, testBackends, type TestDatabase } from "./test-backends";
 
 /** These tests pin the D28/D30 free allowances, kept as the FREE_POLICY=legacy off switch (D123). */
@@ -511,6 +514,9 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
   });
 
   describe("a build stopped at its hold doesn't overspend", () => {
+    // These check the zero floor itself (D138, D180), so the D184 overdraft is off here; it has its own tests below.
+    beforeEach(() => void vi.stubEnv("CREDIT_OVERDRAFT_MICRO", "0"));
+    afterEach(() => void vi.unstubAllEnvs());
     /** D180: the most a build can end below zero in these tests: one fitted fast-model call as scripted. On a real large project one call can cost several credits. */
     const OVERSHOOT_MICRO = 50_000;
     /** Calls that each really use their whole output limit, reported as the tier's own model. */
@@ -548,6 +554,18 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       const [p] = await db.select().from(projects).where(eq(projects.id, a.projectId));
       expect([p.turnStartedAt, p.status]).toEqual([null, "needs_fix"]);
       await expectBooksBalance(a.userId);
+      // D184: once credits land the build carries on by itself, once, with nothing to press.
+      await deposit(a.userId, 2_000_000);
+      // A build that stopped days ago isn't carried on by a top-up made for something new.
+      const stoppedAt = row.finishedAt;
+      await db.update(turnJobs).set({ finishedAt: new Date(Date.now() - 2 * 24 * 60 * 60_000) }).where(eq(turnJobs.id, job.id));
+      expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(false);
+      await db.update(turnJobs).set({ finishedAt: stoppedAt }).where(eq(turnJobs.id, job.id));
+      expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(true);
+      const [retry] = await db.select().from(turnJobs).where(eq(turnJobs.retryOfJobId, job.id));
+      expect(retry.status).toBe("queued");
+      expect(retry.funding).toBe("paid");
+      expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(false);
     });
 
     it("a call shrunk to fit the credit left is never charged more than was left (D138)", async () => {
@@ -732,6 +750,47 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       expect(await db.transaction((tx) => ensureHold(tx as unknown as Db, job.id, 1_200_000))).toBe(false);
       expect(await money(a.userId)).toMatchObject({ reserved: 0 });
       await expectBooksBalance(a.userId);
+    });
+  });
+
+  describe("a running part finishes on a small overdraft (D184)", () => {
+    beforeEach(() => void vi.stubEnv("CREDIT_OVERDRAFT_MICRO", "200000"));
+    afterEach(() => void vi.unstubAllEnvs());
+
+    it("keeps going past zero, down to the overdraft, and says no below it", async () => {
+      const a = await payer(5_000_000);
+      const job = queued(await start(a.userId, a.projectId));
+      await db.transaction((tx) => postLedgerEntry(tx as unknown as Db, { userId: a.userId, kind: "usage", amountMicro: -5_000_000, idempotencyKey: "overdraft-test-1", allowNegative: true }));
+      await db.update(turnJobs).set({ holdMicro: 0 }).where(eq(turnJobs.id, job.id));
+      // At zero, with nothing held: the part carries on, and nothing more is reserved.
+      expect(await db.transaction((tx) => ensureHoldKeepGoing(tx as unknown as Db, job.id, 100_000))).toBe(true);
+      expect((await jobRow(job.id)).holdMicro).toBe(0);
+      expect(await db.transaction((tx) => headroomMicro(tx as unknown as Db, job.id))).toBe(200_000);
+      // Past the overdraft: it stops.
+      await db.transaction((tx) => postLedgerEntry(tx as unknown as Db, { userId: a.userId, kind: "usage", amountMicro: -200_000, idempotencyKey: "overdraft-test-2", allowNegative: true }));
+      expect(await db.transaction((tx) => ensureHoldKeepGoing(tx as unknown as Db, job.id, 100_000))).toBe(false);
+      expect(await db.transaction((tx) => headroomMicro(tx as unknown as Db, job.id))).toBe(0);
+    });
+  });
+
+  describe("credits landing carry on what waited (D184)", () => {
+    it("a next part refused for credits is marked as waiting, and starts by itself once they land", async () => {
+      const a = await payer(PAID_MIN_START_MICRO);
+      const first = queued(await start(a.userId, a.projectId));
+      const [reply] = await db.insert(messages).values({ projectId: a.projectId, role: "assistant", content: "Your app's screens are built.", status: "done" }).returning();
+      await db.update(turnJobs).set({ status: "done", assistantMessageId: reply.id, finishedAt: new Date() }).where(eq(turnJobs.id, first.id));
+      const plan = { ...deliveryFor("A G$ tip jar where people connect a wallet"), completed: 1 };
+      await db.insert(buildDeliveries).values({ projectId: a.projectId, plan }).onConflictDoUpdate({ target: buildDeliveries.projectId, set: { plan } });
+      await postLedgerEntry(db, { userId: a.userId, kind: "adjust", amountMicro: -PAID_MIN_START_MICRO, allowNegative: true, idempotencyKey: `spent:${randomUUID()}` });
+
+      expect(await startNextMilestone(db, { ...first, assistantMessageId: reply.id }, LEGACY, { markWaiting: true })).toBe(false);
+      const [marked] = await db.select().from(messages).where(eq(messages.id, reply.id));
+      expect(marked.meta).toMatchObject({ waiting: "credits", waitingFor: "Connect a wallet" });
+
+      await deposit(a.userId, 2_000_000);
+      expect(await resumeAfterCredit(db, a.userId, LEGACY)).toBe(true);
+      const [next] = await db.select().from(turnJobs).where(eq(turnJobs.prompt, "Connect a wallet"));
+      expect([next.status, next.deliveryIndex]).toEqual(["queued", 1]);
     });
   });
 

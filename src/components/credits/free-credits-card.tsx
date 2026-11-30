@@ -199,8 +199,15 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
           <BadgeCheck className="size-4 shrink-0 text-violet" aria-hidden />
           Get {status.welcomeCredits} free credits
         </p>
+        {/* D184: the pop-up and the workspace show one line; the credits page keeps the whole story. */}
         <p className="mt-1 text-sm text-grey-600">
+          {compact ? (
+            status.welcomeNeedsVote ? "A one-minute face check with GoodDollar, then one vote. Both free." : "A one-minute face check with GoodDollar. It's free."
+          ) : (
+            <>
           Verify once with GoodDollar, a free face check that takes about a minute{status.welcomeNeedsVote ? ", then support our project by voting (we cover the network fee)" : ""}. Then, when you&apos;re running low, claim {status.refillCredits} more credits on any day you claim your G$ UBI, up to {MONTH_SLOTS} times a month. Unused free credits expire after 30 days. You get 2 free plans a day now, and 5 once verified.
+            </>
+          )}
         </p>
         {status.budgetFull ? (
           <p className="mt-3 text-sm text-grey-600">This month&apos;s free credits are all gone. Verify now and you can claim refills from the 1st.</p>
@@ -277,7 +284,7 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
       {blocked === "inactive" && <p className="mt-1 text-sm text-grey-600">Refills are for people who are building. Finish a build or deploy an app, then come back.</p>}
       {refill.state === "available" && !blocked && needsUbi && (
         <p className="mt-1 text-sm text-grey-600">
-          Claim today&apos;s G$ UBI from GoodDollar to unlock it. One tap does both: your wallet claims the G$, then we add the credits. The network fee is a fraction of a cent in CELO.
+          {compact ? "One tap claims today's G$ too." : "Claim today's G$ UBI from GoodDollar to unlock it. One tap does both: your wallet claims the G$, then we add the credits. The network fee is a fraction of a cent in CELO."}
         </p>
       )}
       {status.budgetFull && refill.state === "available" && <p className="mt-1 text-sm text-grey-600">This month&apos;s free credits are all gone. Refills come back on the 1st.</p>}

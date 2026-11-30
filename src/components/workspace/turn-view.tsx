@@ -1,12 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { ArrowRight, ArrowUpRight, Check, Eye, Hexagon, RotateCw, Undo2, Wrench } from "lucide-react";
+import { ArrowRight, ArrowUpRight, Check, Eye, Hexagon, Undo2, Wrench } from "lucide-react";
 
 import { DeployButton, useDeployAction } from "@/components/deploy/deploy-trigger";
 import { Button } from "@/components/ui/button";
 import { chainLabel } from "@/lib/deploy/explorer";
-import { formatCredits, formatCreditsShort } from "@/lib/credits-math";
+import { START_BUILD_MICRO, formatCredits } from "@/lib/credits-math";
+import { OutOfCreditsCard } from "./out-of-credits";
 import type { Step, TurnRecord } from "@/lib/turn-types";
 import { formatClock, useElapsed, WaitNote, WaveDots } from "@/components/ui/wait";
 import { cn } from "@/lib/utils";
@@ -240,9 +241,25 @@ export function TurnError({
   held?: boolean;
 }) {
   if (held && isAiAccountEmpty(record.error)) return <HeldNotice />;
-  // Paused for credits (D138): its files are a saved draft, and Continue picks up from them.
-  const paused = record.paused === "credits";
-  const needsFix = record.status === "needs_fix" && !paused;
+  // Out of credits (D138, D184): one card, one button. Paying carries the build on by itself (the server resumes it);
+  // onFix retries too, which reuses that retry rather than starting a second one.
+  if (record.paused === "credits") {
+    const need = continueCost?.needMicro ?? 0;
+    const have = continueCost?.haveMicro ?? null;
+    return (
+      <div className="mt-4">
+        <OutOfCreditsCard
+          line="What it made is saved. Add credits and it carries on from there by itself."
+          suggestedMicro={Math.max(Math.max(need, START_BUILD_MICRO) - (have ?? 0), 0)}
+          enough={have !== null && need > 0 && have >= need}
+          onPaid={onFix}
+          onContinue={onFix}
+          disabled={disabled}
+        />
+      </div>
+    );
+  }
+  const needsFix = record.status === "needs_fix";
   const left = record.steps.find((s) => s.id === "autofix" && s.status === "error");
   const leftWords = left ? plainStep(left)?.text : undefined;
   const crash = previewError ? " The preview crashed too, and this fixes that as well." : "";
@@ -251,29 +268,21 @@ export function TurnError({
     <div className="mt-4 rounded-block bg-canvas p-4" role="alert">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-start gap-3">
-          <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", paused || needsFix ? "bg-warning" : "bg-danger")} aria-hidden />
+          <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", needsFix ? "bg-warning" : "bg-danger")} aria-hidden />
           <div className="min-w-0">
-            <p className="text-sm font-medium">{paused ? "Paused: your credits ran low" : "Your app isn't finished yet"}</p>
+            <p className="text-sm font-medium">Your app isn&apos;t finished yet</p>
             <p className="text-sm text-grey-600">
-              {paused
-                ? record.error ?? "What it made so far is saved."
-                : needsFix
+              {needsFix
                   ? `${leftWords ? `${leftWords}. ` : ""}Your files are saved. Tap the button and GoodBuild picks up from here and fixes what's left.${crash}`
                   : isAiAccountEmpty(record.error)
                     ? plainError(record.error)
                     : `${plainError(record.error)} Tap the button and GoodBuild picks up from your saved files.${crash}`}
             </p>
-            {paused && continueCost && continueCost.needMicro > 0 && (
-              <p className={cn("mt-1 text-xs", continueCost.haveMicro !== null && continueCost.haveMicro < continueCost.needMicro ? "text-warning" : "text-grey-600")}>
-                Continuing costs about {formatCredits(continueCost.needMicro)}
-                {continueCost.haveMicro !== null ? `; you have ${formatCredits(continueCost.haveMicro)}` : ""}. If it runs low again, it pauses and saves again.
-              </p>
-            )}
           </div>
         </div>
         <Button variant="chipSelected" size="sm" onClick={onFix} disabled={disabled}>
-          {paused ? <RotateCw /> : <Wrench />}
-          {paused ? (continueCost && continueCost.needMicro > 0 ? `Continue · ≈ ${formatCreditsShort(continueCost.needMicro)}` : "Continue") : "Fix it for me"}
+          <Wrench />
+          Fix it for me
         </Button>
       </div>
       {technical && (
