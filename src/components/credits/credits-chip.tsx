@@ -3,7 +3,7 @@
 import * as React from "react";
 import { Plus } from "lucide-react";
 
-import { formatCreditsShort } from "@/lib/credits-math";
+import { START_BUILD_MICRO, formatCreditsShort } from "@/lib/credits-math";
 import { cn } from "@/lib/utils";
 import { AddCreditsSheet } from "./add-credits";
 
@@ -11,7 +11,7 @@ import { AddCreditsSheet } from "./add-credits";
  * D184: the credits a person has, always on screen on a phone, and one tap from adding more. Secondary pill
  * (DESIGN_SYSTEM §3): white, shadow-card. Below about one build's worth it turns warning-tinted.
  */
-export function CreditsChip({ balanceMicro, lowMicro = 350_000, className, onPaid }: { balanceMicro: number | null; lowMicro?: number; className?: string; onPaid?: () => void }) {
+export function CreditsChip({ balanceMicro, lowMicro = START_BUILD_MICRO, className, onPaid, perBuildMicro }: { balanceMicro: number | null; lowMicro?: number; className?: string; onPaid?: () => void; perBuildMicro?: number }) {
   const [open, setOpen] = React.useState(false);
   const low = balanceMicro !== null && balanceMicro < lowMicro;
   return (
@@ -32,7 +32,7 @@ export function CreditsChip({ balanceMicro, lowMicro = 350_000, className, onPai
           <Plus className="size-3.5" strokeWidth={2.5} />
         </span>
       </button>
-      <AddCreditsSheet open={open} onOpenChange={setOpen} onPaid={onPaid} />
+      <AddCreditsSheet open={open} onOpenChange={setOpen} onPaid={onPaid} perBuildMicro={perBuildMicro} />
     </>
   );
 }
