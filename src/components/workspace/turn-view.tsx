@@ -725,7 +725,10 @@ export function TurnView({
       ) : null}
       {!live && record.draftSaved && !showError && <p className="mt-3 text-xs text-grey-600">Your files are saved.</p>}
       {/* D164 (owner): no talk of free builds or fixes; the cost line below shows what was charged. */}
-      {!live && (record.refundedMicro ?? 0) > 0 && <p className="mt-3 text-xs text-grey-600">{record.refundReason === "failed" ? `This didn't work yet, so its ${formatCredits(record.refundedMicro!)} went back to you.` : `Nothing was built, so the ${formatCredits(record.refundedMicro!)} of AI for this reply was refunded.`}</p>}
+      {!live && (record.refundedMicro ?? 0) > 0 && <p className="mt-3 text-xs text-grey-600">{record.refundReason === "failed" ? (record.refundedMicro! < record.chargedMicro ? `This didn't work yet, so ${formatCredits(record.refundedMicro!)} of its ${formatCredits(record.chargedMicro)} went back to you (today's refunds are used up).` : `This didn't work yet, so its ${formatCredits(record.refundedMicro!)} went back to you.`) : `Nothing was built, so the ${formatCredits(record.refundedMicro!)} of AI for this reply was refunded.`}</p>}
+      {/* D189: a failed build that wasn't refunded says why, and what to try instead. */}
+      {!live && !record.refundedMicro && record.refundReason === "streak" && <p className="mt-3 text-xs text-grey-600">This one was charged: the last two tries on this app didn&apos;t work either, and those were refunded. Try asking for it in a different way, or undo back to the version that worked.</p>}
+      {!live && !record.refundedMicro && record.refundReason === "daily" && <p className="mt-3 text-xs text-grey-600">This one was charged: today&apos;s refunds for builds that didn&apos;t work are used up.</p>}
       {!live && record.delivery && !record.outcome && record.delivery.remaining.length > 0 && (
         <p className="mt-3 text-xs text-grey-600">Still to come: {[...new Set(record.delivery.remaining.map(plainMilestoneTitle))].join(", ")}</p>
       )}

@@ -38,6 +38,7 @@ import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./st
 import { decideFunding } from "@/server/credits/cap";
 import { alertProviderFunds } from "./provider-alert";
 import { pauseProvider, providerOf } from "./provider-status";
+import { FAILED_PART_REFUND, SERVICE_REFUND, refundDecision } from "@/server/credits/refund-cap";
 import { CREDITS_PAUSED_MESSAGE, OutOfCreditsError, ensureHoldKeepGoing, fitCall, headroomMicro, worstCaseCallMicro, MIN_FITTED_OUTPUT_TOKENS } from "@/server/credits/holds";
 import { fillMiniApp, type MiniAppInfo } from "./kits/mini-app";
 import { formatCredits } from "@/lib/credits-math";
@@ -235,19 +236,23 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
    * however it ended (answered, after the checks, or with an error). Sets the record before `finish` saves
    * it; `settleRefund` drops the claim if the transaction holding the credit rolled back.
    */
-  const scopeRefund = async (tx: Db, ended?: "error") => {
+  const scopeRefund = async (tx: Db, ended?: "error", errorMessage?: string) => {
     if (input.mode !== "build" || funding !== "paid" || refundCommitted || record.chargedMicro <= 0) return;
-    const scope = scopeRefused > 0 && turnWs && !turnWs.changed();
-    // D188 (owner: "refund in full"): people pay only for parts that work. A build that ends with errors or fails is
-    // given back what it cost. Not a build paused for credits: its work carries on from the draft.
-    const failed = !record.paused && (ended === "error" || record.status === "needs_fix");
-    if (!scope && !failed) return;
-    record.refundedMicro = record.chargedMicro;
-    if (failed && !scope) record.refundReason = "failed";
     const id = job.jobId ?? record.jobId ?? "turn";
-    await postLedgerEntry(tx, scope
-      ? { userId: input.userId, kind: "adjust", amountMicro: record.chargedMicro, idempotencyKey: `scope-refund:${id}`, refType: "scope_refund", refId: job.jobId ?? undefined }
-      : { userId: input.userId, kind: "adjust", amountMicro: record.chargedMicro, idempotencyKey: `failed-part-refund:${id}`, refType: "failed_part_refund", refId: job.jobId ?? undefined });
+    if (scopeRefused > 0 && turnWs && !turnWs.changed()) {
+      record.refundedMicro = record.chargedMicro;
+      await postLedgerEntry(tx, { userId: input.userId, kind: "adjust", amountMicro: record.chargedMicro, idempotencyKey: `scope-refund:${id}`, refType: "scope_refund", refId: job.jobId ?? undefined });
+      return;
+    }
+    // D188: people pay only for parts that work. A build that ends with errors or fails is given back what it cost,
+    // within D189's cap. Not a build paused for credits: its work carries on from the draft.
+    if (record.paused || (ended !== "error" && record.status !== "needs_fix")) return;
+    const decision = await refundDecision(tx, { userId: input.userId, projectId: input.projectId, chargedMicro: record.chargedMicro, errorMessage: ended === "error" ? errorMessage : undefined });
+    record.refundReason = decision.kind === "streak" || decision.kind === "daily" ? decision.kind : "failed";
+    if (decision.amountMicro <= 0) return;
+    record.refundedMicro = decision.amountMicro;
+    const ours = decision.kind === "ours";
+    await postLedgerEntry(tx, { userId: input.userId, kind: "adjust", amountMicro: decision.amountMicro, idempotencyKey: `${ours ? "service-refund" : "failed-part-refund"}:${id}`, refType: ours ? SERVICE_REFUND : FAILED_PART_REFUND, refId: job.jobId ?? undefined });
   };
   const settleRefund = (committed: boolean) => {
     if (committed && record.refundedMicro) refundCommitted = true;
@@ -1421,7 +1426,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
 
   async function endWith(status: "stopped" | "error", message?: string) {
     await job.commit(async (tx) => {
-      if (status === "error") await scopeRefund(tx, "error");
+      if (status === "error") await scopeRefund(tx, "error", message);
       await finish(tx, assistantId, text, record);
       if (job.lockHeld) await releaseTurn(tx, input.projectId, finalStatus);
       await job.complete(tx, status, message);

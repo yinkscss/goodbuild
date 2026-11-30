@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
-import { buildDeliveries, buildDrafts, balances, ledgerEntries, messages, projects, turnJobCalls, turnJobs, usageEvents, users, type TurnJob } from "@/server/db/schema";
+import { buildDeliveries, buildDrafts, balances, ledgerEntries, messages, projects, turnJobCalls, turnJobs, usageEvents, users, versions, type TurnJob } from "@/server/db/schema";
 import { scriptedModel, type ScriptedReply } from "@/server/agent/fake-model";
 import { MODEL_IDS, type ModelClient } from "@/server/agent/model";
 import { nameProject } from "@/server/agent/project-name";
@@ -36,6 +36,8 @@ import {
   worstCaseCallMicro,
 } from "./holds";
 import { balanceFromEntriesMicro, findBalanceMismatches, postLedgerEntry } from "./ledger";
+import { FAILED_PART_REFUND, refundDecision } from "./refund-cap";
+import { createProjectFromPrompt } from "@/server/projects";
 import { resumeAfterCredit, startNextMilestone } from "@/server/jobs/credit-resume";
 import { deliveryFor } from "@/server/agent/delivery";
 import { MIGRATIONS, testBackends, type TestDatabase } from "./test-backends";
@@ -623,6 +625,33 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       expect(passed.status).toBe("ready");
       expect(passed.refundedMicro).toBeUndefined();
       expect((await money(b.userId)).balance).toBe(5_000_000 - passed.chargedMicro);
+    });
+
+    it("caps refunds: GoodBuild's faults always, two failures in a row per project, 100 credits a day (D189)", async () => {
+      const a = await payer(5_000_000);
+      const decide = (chargedMicro: number, errorMessage?: string, projectId = a.projectId) => refundDecision(db, { userId: a.userId, projectId, chargedMicro, errorMessage });
+      const failedOn = async (projectId: string, amount: number) => {
+        const job = queued(await start(a.userId, projectId));
+        await db.update(turnJobs).set({ status: "done" }).where(eq(turnJobs.id, job.id));
+        await postLedgerEntry(db, { userId: a.userId, kind: "adjust", amountMicro: amount, idempotencyKey: `t:${randomUUID()}`, refType: FAILED_PART_REFUND, refId: job.id });
+      };
+      expect(await decide(150_000)).toEqual({ amountMicro: 150_000, kind: "full" });
+      await failedOn(a.projectId, 150_000);
+      await failedOn(a.projectId, 150_000);
+      // A third failure in a row on the same app is charged...
+      expect(await decide(150_000)).toEqual({ amountMicro: 0, kind: "streak" });
+      // ...unless it was our fault: then it's always given back, uncapped.
+      expect(await decide(150_000, "The AI provider is overloaded (529)")).toEqual({ amountMicro: 150_000, kind: "ours" });
+      // A build that works on that app starts the count again.
+      await db.insert(versions).values({ projectId: a.projectId, number: 1, summary: "works", files: {}, createdAt: new Date(Date.now() + 1000) });
+      expect((await decide(150_000)).kind).toBe("full");
+      // Across apps, 100 credits a day: 300k used, so 700k left; then a partial refund; then nothing.
+      const other = (await createProjectFromPrompt(db, a.userId, { prompt: "Another app", network: "celo-sepolia" })).id;
+      await failedOn(other, 600_000);
+      expect(await decide(150_000, undefined, other)).toEqual({ amountMicro: 100_000, kind: "partial" });
+      await failedOn(other, 100_000);
+      const third = (await createProjectFromPrompt(db, a.userId, { prompt: "A third app", network: "celo-sepolia" })).id;
+      expect(await decide(150_000, undefined, third)).toEqual({ amountMicro: 0, kind: "daily" });
     });
 
     it("fitCall: as asked when it fits, then the fast model, then a lower limit, then nothing (D138)", () => {

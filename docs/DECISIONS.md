@@ -2367,3 +2367,12 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Not refunded:** a build paused for credits (its work carries on from the draft), a build the person stopped, answers and plans, and free or sponsored builds (they cost the person nothing).
 - **Cost to the owner:** every failed paid build. Over the last 30 days about 1 in 7 build turns ended in an error (all funding, not only paid); builds that ended with errors still showing were not counted separately, so the real share is higher. The weekly margin report (D185) counts these refunds; watch it for people retrying requests that can't work.
 - **Dropped from the review:** a price cap that pauses a build to ask for more, since the owner wants builds that don't pause (D184).
+
+### D189. The refund for a failed build is capped, so it can't be farmed (30 Nov 2026; amends D188)
+- **Decided by:** the owner asked for "an algorithm for the refund cap logic". Built by Claude.
+- **The algorithm** (`refundDecision` in `src/server/credits/refund-cap.ts`, read from the ledger in the build's own transaction), in order:
+  1. **GoodBuild's fault is always refunded in full and uncapped:** the AI provider down or out of funds, a lost connection, a timeout, a stall, an interruption (the funnel report's causes). It's posted as `service_refund` and doesn't count toward the limits below.
+  2. **Two in a row per app:** at most `REFUND_STREAK_MAX` (2) failed builds are refunded on one project since its newest working version. The third in a row is charged. A build that works (a new version) resets the count.
+  3. **A daily ceiling per person:** at most `REFUND_DAILY_MAX_MICRO` (1,000,000 micro-USD, 100 credits, $1) of `failed_part_refund` in any 24 hours, across all their apps. The refund that reaches it is paid in part.
+- **What the person sees:** "This didn't work yet, so its N credits went back to you." A partial refund names both amounts. When nothing is given back it says why and what to try: "the last two tries on this app didn't work either, and those were refunded. Try asking for it in a different way, or undo back to the version that worked", or "today's refunds for builds that didn't work are used up".
+- **Why these numbers:** a typical build is 7 credits (D185), so two free retries cover an honest bad run, and 100 credits a day is about 14 failed builds, far more than an honest day and small enough to bound abuse at $1 per person per day.
