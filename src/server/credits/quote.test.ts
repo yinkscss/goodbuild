@@ -120,7 +120,9 @@ describe.each(testBackends())("quotes on $name", (backend) => {
   it("gives the unused bonus back once an unpaid quote expires", async () => {
     const root = newWallet();
     const u = await account();
-    const t0 = new Date();
+    // Mid-month: the bonus allowance is monthly, so a clock 11 minutes before a month ends would reset it (failed in CI
+    // at 23:49 UTC on 30 Nov 2026).
+    const t0 = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 15, 12));
     const q = await issueQuote(db, { userId: u.id, wallet: u.wallet, chainId: 42220, amountMicro: 100_000_000, root }, { ...opts, now: t0 });
     expect(q.quote.bonus).toBe("10000000");
     const later = new Date(t0.getTime() + 11 * 60_000);
@@ -131,7 +133,9 @@ describe.each(testBackends())("quotes on $name", (backend) => {
   it("a paid quote keeps its bonus counted after it expires", async () => {
     const root = newWallet();
     const u = await account();
-    const t0 = new Date();
+    // Mid-month: the bonus allowance is monthly, so a clock 11 minutes before a month ends would reset it (failed in CI
+    // at 23:49 UTC on 30 Nov 2026).
+    const t0 = new Date(Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 15, 12));
     const q = await issueQuote(db, { userId: u.id, wallet: u.wallet, chainId: 42220, amountMicro: 100_000_000, root }, { ...opts, now: t0 });
     await markQuotePaid(db, q.quote.ref, "0xabc");
     const later = new Date(t0.getTime() + 11 * 60_000);
