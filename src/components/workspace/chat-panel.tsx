@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowUp, ChevronDown, FileIcon, Loader2, Square } from "lucide-react";
+import { ArrowUp, Brain, ChevronDown, FileIcon, Loader2, Square } from "lucide-react";
 
 import { formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { isDeployableSource } from "@/lib/deploy/test-file";
@@ -316,6 +316,8 @@ export function ChatPanel({
         estimate={state.estimate}
         availableMicro={state.availableMicro}
         onSend={onComposerSend}
+        think={ws.think}
+        onThink={ws.setThink}
         onStop={ws.stop}
         focusCue={composerCue}
         placeholder={
@@ -345,6 +347,8 @@ export function Composer({
   estimate,
   availableMicro = null,
   onSend,
+  think = false,
+  onThink,
   onStop,
   placeholder,
   focusCue = 0,
@@ -362,6 +366,9 @@ export function Composer({
   availableMicro?: number | null;
   onSend: (prompt: string, mode: TurnMode) => void;
   onStop?: () => Promise<void>;
+  /** D190: the brain pill. Without onThink there is no pill. */
+  think?: boolean;
+  onThink?: (on: boolean) => void;
   placeholder: string;
   /** Each increase puts the cursor in the box and switches to Plan mode (a drafted plan's "Change something"). */
   focusCue?: number;
@@ -470,7 +477,7 @@ export function Composer({
             <ChevronDown className={cn("size-3 transition-transform", showEarlier && "rotate-180")} aria-hidden />
           </button>
         )}
-        <div className="flex rounded-full bg-surface p-1 text-xs font-medium" role="radiogroup" aria-label="Mode">
+        <div className="flex shrink-0 whitespace-nowrap rounded-full bg-surface p-1 text-xs font-medium" role="radiogroup" aria-label="Mode">
           {(["build", "plan"] as const).map((m) => (
             <button
               key={m}
@@ -488,8 +495,25 @@ export function Composer({
             </button>
           ))}
         </div>
+        {/* D190: thinking is off by default so builds are fast; the brain turns it on (the earlier setup). */}
+        {onThink && (
+          <button
+            type="button"
+            aria-pressed={think}
+            aria-label={think ? "Thinking on: better for hard changes, takes longer" : "Thinking off: fastest. Turn on to think it through (takes longer)"}
+            title={think ? "Thinking on: better for hard changes, takes longer" : "Think it through: better for hard changes, takes longer"}
+            onClick={() => onThink(!think)}
+            className={cn(
+              "inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 text-xs font-medium outline-none focus-visible:shadow-focus",
+              think ? "bg-violet text-white" : "bg-surface text-grey-600 hover:text-violet",
+            )}
+          >
+            <Brain className="size-3.5" aria-hidden />
+            {think && <span className="hidden sm:inline">Think</span>}
+          </button>
+        )}
         {/* D164: what the toggle means, in words a phone shows too (hover titles don't show on phones). */}
-        <span className="text-[11px] text-grey-600" aria-live="polite">{mode === "plan" ? "Talk it through. Nothing changes." : "Changes your app."}</span>
+        <span className="min-w-0 text-[11px] text-grey-600" aria-live="polite">{mode === "plan" ? "Talk it through. Nothing changes." : think ? "Thinks it through. Takes longer." : "Changes your app."}</span>
         </div>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
           {short ? (

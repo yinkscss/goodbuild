@@ -462,7 +462,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         // for, so a resumed build replays it however it was fitted.
         const asked = side
           ? { tier, messages: side.messages, maxTokens: side.maxTokens }
-          : { tier, messages: v2 ? requestView(convo, trimBefore, { dropImages: !picturesWanted() }) : convo, tools, maxTokens: intake ? INTAKE_MAX_TOKENS : MAX_TOKENS, ...(intake ? { noThinking: true } : {}), ...(v2 && tier === "strong" ? { cacheTail: true } : {}), ...(effort && tier === "cheap" && !intake ? { effort } : {}) };
+          : { tier, messages: v2 ? requestView(convo, trimBefore, { dropImages: !picturesWanted() }) : convo, tools, maxTokens: intake ? INTAKE_MAX_TOKENS : MAX_TOKENS, ...(intake || (tier === "cheap" && !setup.think) ? { noThinking: true } : {}), ...(v2 && tier === "strong" ? { cacheTail: true } : {}), ...(effort && tier === "cheap" && !intake && setup.think ? { effort } : {}) };
         const ask = side ? asked : await fitToCredit(asked);
         for (let attempt = 0; ; attempt++) {
           try {
@@ -1444,6 +1444,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     let request = input.prompt?.trim() ?? "";
     let userMessageId = input.userMessageId;
     let isIntake = input.intake === true;
+    let think = false;
     if (userMessageId) {
       const [m] = await db
         .select()
@@ -1452,6 +1453,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         .limit(1);
       request = m?.content ?? request;
       isIntake = isIntake || (m?.meta as { intake?: boolean } | null)?.intake === true;
+      think = (m?.meta as { think?: boolean } | null)?.think === true;
       // The chat is ordered by time: a prompt queued behind other turns moves to the moment
       // its own turn starts, so its reply sits right under it (seen live with 3 queued prompts).
       await db.update(messages).set({ status: "done", createdAt: new Date() }).where(eq(messages.id, userMessageId));
@@ -1693,6 +1695,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       text,
       ...(appInfo ? { appInfo } : {}),
       ...(v2 ? { harness: "v2" as const, focused: true as const } : {}),
+      ...(think ? { think: true } : {}),
     };
     await job.commit((tx) => job.saveSetup(tx, result));
     return result;

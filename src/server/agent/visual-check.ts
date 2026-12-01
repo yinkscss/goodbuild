@@ -85,6 +85,8 @@ export async function runVisualCheck(args: {
     let finishReason: string | null = null;
     for await (const ev of args.model.stream({
       tier: TIER_FOR.build,
+      // D190: a short side answer; thinking would spend its small output limit on reasoning.
+      noThinking: true,
       maxTokens: 500,
       messages: [{ role: "user", content: [{ type: "text", text: visualCheckPrompt({ width: args.width, request, game }) }, { type: "image", ...image }] }],
     })) {

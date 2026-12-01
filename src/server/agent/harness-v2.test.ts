@@ -199,9 +199,7 @@ describe("runTurn with harness v2", { timeout: 120_000 }, () => {
 
   const opened: RunCheckResult = { ran: true, issues: [], note: "opened the app with no errors", ms: 5, outline: "route: /\nh1: Tips" };
 
-  it("writes the spec and the contracts on DeepSeek (D165), then the front end", async () => {
-    setV1HarnessForTests(false);
-    const { client, requests } = scriptedModel([
+  const d165Script = () => scriptedModel([
       { tools: [{ name: "run_checks", args: {} }, { name: "write_spec", args: SPEC }] },
       { tools: [{ name: "create_file", args: { path: "contracts/TipJar.sol", content: TIP_JAR } }, { name: "create_file", args: { path: "src/App.tsx", content: "nope" } }, { name: "add_kit", args: { name: "motion" } }] },
       { tools: [{ name: "run_tests", args: {} }] },
@@ -210,12 +208,28 @@ describe("runTurn with harness v2", { timeout: 120_000 }, () => {
       { tools: [{ name: "open_app", args: { route: "/" } }] },
       { text: "Built a tip jar for the club." },
     ]);
+
+  it("D190: thinking is off on every call by default, for speed", async () => {
+    setV1HarnessForTests(false);
+    const { client, requests } = d165Script();
+    const record = await runTurn({ db, model: client, runCheck: async () => opened }, { projectId, userId, mode: "build", userMessageId: queuedId }, () => {});
+    expect(record.status).toBe("ready");
+    expect(requests.every((r) => r.noThinking === true)).toBe(true);
+    expect(requests.map((r) => r.effort)).toEqual(requests.map(() => undefined));
+  });
+
+  it("writes the spec and the contracts on DeepSeek (D165), then the front end", async () => {
+    setV1HarnessForTests(false);
+    // D190: with the brain pill on, thinking runs as D165 set it.
+    await db.update(messages).set({ meta: { think: true } }).where(eq(messages.id, queuedId));
+    const { client, requests } = d165Script();
     const record = await runTurn({ db, model: client, runCheck: async () => opened }, { projectId, userId, mode: "build", userMessageId: queuedId }, () => {});
 
     expect(record.status).toBe("ready");
     expect(requests.map((r) => r.tier)).toEqual(["cheap", "cheap", "cheap", "cheap", "cheap", "cheap", "cheap"]);
     // The app's first plan thinks hard, its contracts lightly (measured live); the front end uses DeepSeek's default.
     expect(requests.map((r) => r.effort)).toEqual(["high", "low", "low", "low", undefined, undefined, undefined]);
+    expect(requests.some((r) => r.noThinking)).toBe(false);
     // The spec call reads and writes the spec only; the builders get the v2 tools and prompt.
     expect(requests[0].tools?.map((t) => t.function.name)).toContain("write_spec");
     expect(requests[0].tools?.map((t) => t.function.name)).not.toContain("create_file");

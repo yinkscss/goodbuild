@@ -21,6 +21,8 @@ export type SavedPart = { type: "text"; text: string } | { type: "asset-image"; 
 export type SavedMessage = Exclude<ChatMessage, { role: "user" }> | { role: "user"; content: string | SavedPart[]; cache?: boolean };
 
 export interface TurnSetup {
+  /** D190: the person turned thinking on for this message (the brain pill). Off by default, for speed. */
+  think?: boolean;
   decision?: JevDecision;
   v: number;
   assistantId: string;

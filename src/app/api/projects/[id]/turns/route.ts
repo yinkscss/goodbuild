@@ -22,6 +22,8 @@ const body = z
     buildFromIntake: z.boolean().optional(),
     skipPlan: z.boolean().optional(),
     continueDelivery: z.boolean().optional(),
+    /** D190: thinking on for this message (the brain pill in the composer). Off by default, for speed. */
+    think: z.boolean().optional(),
     /** The canned button this send came from (D175). Old clients send none: their button texts are recognised. */
     action: z.enum(TURN_ACTIONS).optional(),
     /** Files attached in the composer since the last message: they show in this message's bubble. */
@@ -64,7 +66,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/projects/[i
     // First send plans first (D32), whichever screen it came from: the server decides, not the client.
     const intake = await shouldPlanFirst(db, { projectId: id, userId: session.user.id, prompt, skipPlan, action });
     // The check, the hold and the queueing are one step, under a lock on this user's balance (D49).
-    const started = await startTurn(db, { projectId: id, userId: session.user.id, mode: intake ? "plan" : mode, prompt, userMessageId, intake, assetIds, buildFromIntake:parsed.data.buildFromIntake, continueDelivery: parsed.data.continueDelivery, action }, process.env, { readIdentity: readGoodIdentityOnCelo });
+    const started = await startTurn(db, { projectId: id, userId: session.user.id, mode: intake ? "plan" : mode, prompt, userMessageId, intake, assetIds, buildFromIntake:parsed.data.buildFromIntake, continueDelivery: parsed.data.continueDelivery, action, ...(parsed.data.think ? { think: true } : {}) }, process.env, { readIdentity: readGoodIdentityOnCelo });
     if ("refused" in started) return NextResponse.json({ error: started.refused.reason, message: started.refused.message }, { status: 402 });
     const { job } = started;
     kickWorker();

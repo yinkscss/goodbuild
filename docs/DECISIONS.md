@@ -2407,3 +2407,12 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Fixed:** the Evals workflow now sets `FREE_POLICY: legacy`. Since free credits need GoodDollar verification by default, the suite's throwaway wallets were refused on every build (`needs_verification`), so a run would have failed every scenario.
 - **Checked:** `plan: true` end to end on a local server with the demo model: the plan ran, Start building was queued and built.
 - **Not changed:** the checks themselves. **Not run:** a real suite run costs money (see SUITE.md), so the owner starts it from the Evals workflow.
+
+### D190. Builds don't think by default; a brain pill turns thinking on (1 Dec 2026; amends D165)
+- **Decided by:** the owner ("the builds take too long... turn off thinking in all, then add a small pill in the text area, a brain symbol, on hover it should say takes longer... off by default so it can be really fast, that's priority"). Built by Claude.
+- **Change:**
+  - Every DeepSeek call runs with thinking off unless the message turned it on: the spec, the contracts, the front end, fixes and the screenshot review. The small side calls (project name, memory summary, picture descriptions, the visual check) always run without it, since their output limits are 40 to 900 tokens and thinking spent them on reasoning.
+  - The composer has a brain pill next to Build/Plan, off by default. Hover: "Think it through: better for hard changes, takes longer". On, it reads "Think", the hint says "Thinks it through. Takes longer.", and the message runs as D165 set it (the first spec high, later specs and contracts low, the rest at DeepSeek's default).
+  - The choice is saved on the message (`meta.think`), so a retry, a resume after credits and the next part of the plan (D182) think if the message did. It's remembered in the browser (`gb:think`). Sonnet's stubborn-fix step is unchanged.
+- **Risk the owner accepted:** D165 measured contracts written from the templates with thinking off: compile errors in all three tries. The fix loop catches those, but a contract build may take extra fix rounds. If the eval suite shows it, the contracts step can keep low thinking by default.
+- **Not checked:** live build times before and after. The eval suite reports time per scenario.

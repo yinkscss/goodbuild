@@ -283,7 +283,7 @@ export async function continueOnCredits(db: Db, job: Pick<TurnJob, "id" | "proje
  */
 export async function continueMilestones(
   db: Db,
-  job: Pick<TurnJob, "id" | "projectId" | "userId" | "mode" | "assistantMessageId">,
+  job: Pick<TurnJob, "id" | "projectId" | "userId" | "mode" | "assistantMessageId" | "userMessageId">,
   record: { status: string; delivery?: { advanced?: boolean } },
   env: Record<string, string | undefined> = process.env,
 ): Promise<boolean> {

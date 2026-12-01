@@ -12,7 +12,7 @@ import { startTurn } from "./jobs";
  */
 export async function startNextMilestone(
   db: Db,
-  job: Pick<TurnJob, "id" | "projectId" | "userId" | "assistantMessageId">,
+  job: Pick<TurnJob, "id" | "projectId" | "userId" | "assistantMessageId"> & { userMessageId?: string },
   env: Record<string, string | undefined> = process.env,
   opts: { markWaiting?: boolean } = {},
 ): Promise<boolean> {
@@ -20,7 +20,10 @@ export async function startNextMilestone(
   const next = saved?.plan.milestones[saved.plan.completed];
   if (!next) return false;
   try {
-    const started = await startTurn(db, { projectId: job.projectId, userId: job.userId, mode: "build", prompt: milestoneName(next.id, next.title), continueDelivery: true, action: "next_milestone" }, env);
+    // D190: the next part thinks if the part before it was asked to.
+    const [asked] = job.userMessageId ? await db.select({ meta: messages.meta }).from(messages).where(eq(messages.id, job.userMessageId)) : [];
+    const think = (asked?.meta as { think?: boolean } | null)?.think === true;
+    const started = await startTurn(db, { projectId: job.projectId, userId: job.userId, mode: "build", prompt: milestoneName(next.id, next.title), continueDelivery: true, action: "next_milestone", ...(think ? { think: true } : {}) }, env);
     if ("job" in started) return true;
     if (opts.markWaiting && job.assistantMessageId) {
       await db

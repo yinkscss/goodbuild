@@ -55,6 +55,8 @@ export async function updateMemory(
   try {
     for await (const ev of model.stream({
       tier: TIER_FOR.build,
+      // D190: a short side answer; thinking would spend its small output limit on reasoning.
+      noThinking: true,
       maxTokens: 900,
       messages: [
         { role: "system", content: SUMMARISER },
