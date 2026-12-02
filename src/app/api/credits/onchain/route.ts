@@ -5,6 +5,11 @@ import { CREDITS_ABI, creditsContract } from "@/server/credits/onchain";
 
 const NO_STORE = { "Cache-Control": "no-store" };
 const CHAIN_IDS = [42220, 11142220];
+/** The free-credit check-in contract (D192) for a chain, from CLAIMS_CONTRACT_<chainId>; null when not set. */
+const claimsContract = (chainId: number) => {
+  const raw = process.env[`CLAIMS_CONTRACT_${chainId}`]?.trim();
+  return raw && /^0x[0-9a-fA-F]{40}$/.test(raw) ? raw : null;
+};
 
 /**
  * Where GoodBuild Credits live, which token pays for them and how many are left, for the "Add credits" screen. Public: it is the
@@ -32,5 +37,6 @@ export async function GET() {
       }
     }),
   );
-  return NextResponse.json({ chains, onramp: { provider: process.env.ONRAMP_PROVIDER?.trim() || null } }, { headers: NO_STORE });
+  const withClaims = chains.map((c) => ({ ...c, claims: claimsContract(c.chainId) }));
+  return NextResponse.json({ chains: withClaims, onramp: { provider: process.env.ONRAMP_PROVIDER?.trim() || null } }, { headers: NO_STORE });
 }

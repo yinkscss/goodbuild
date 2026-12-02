@@ -2416,3 +2416,17 @@ The owner approved implementing all five parts of the first-build fix and openin
   - The choice is saved on the message (`meta.think`), so a retry, a resume after credits and the next part of the plan (D182) think if the message did. It's remembered in the browser (`gb:think`). Sonnet's stubborn-fix step is unchanged.
 - **Risk the owner accepted:** D165 measured contracts written from the templates with thinking off: compile errors in all three tries. The fix loop catches those, but a contract build may take extra fix rounds. If the eval suite shows it, the contracts step can keep low thinking by default.
 - **Not checked:** live build times before and after. The eval suite reports time per scenario.
+
+### D191. Credit purchases call `buy` on the credits contract (2 Dec 2026; amends D56)
+- **Decided by:** the owner asked for it (2 Dec 2026); the one-time 1,000,000 G$ allowance was the default I proposed.
+- **Why:** the S5 dashboard (29 Nov report) showed GoodBuildIt at 0 transactions, active wallets, verified users and onboarded wallets. Only `0x800a…e2F` is registered, and `transferAndCall` sends the transaction to the G$ token, so the contract had 0 direct transactions. Plan: `docs/DIRECT_BUY_PLAN.md`.
+- **What changed:** `use-buy-credits.ts` pays with `buy(quote, signature)`. If G$ isn't allowed yet it first asks for a one-time allowance of 1,000,000 G$ (one extra signature, once per wallet). A refusal stops with nothing charged; any other allowance failure falls back to `transferAndCall`. No contract, server or migration change; `Redeemed` and `Purchased` logs are the same.
+- **Not verified:** a real purchase on Sepolia or Celo with a Magic wallet and an external wallet. Only counts from the deploy date on. Still to do: register the gas wallet `0x26B0C612e2073c368557929861D1EB665c5924CB` on FlowState (ask the S5 organizers whether edits are allowed).
+
+### D192. Free-credit claims check in on-chain from the person's own wallet (2 Dec 2026)
+- **Decided by:** the owner asked for it (2 Dec 2026). The design is mine.
+- **Why:** free credits are ledger entries, so verified users never sent a transaction to a GoodBuildIt address and the S5 dashboard's active, verified and onboarded counts stayed at 0 (see D191).
+- **What:** new `contracts/GoodBuildClaims.sol`: `claim(bytes32 kind)` emits `Claimed(account, kind, day)`. No owner, no funds, no storage. The server still decides who gets credits. `use-claim-checkin.ts` sends it before the daily refill; `/api/credits/onchain` returns `claims` from `CLAIMS_CONTRACT_<chainId>`.
+- **Never blocks credits:** no contract set, under 0.005 CELO, a refusal or any error skips the check-in and the refill goes on. Cost: one extra wallet confirmation per refill for people with CELO.
+- **Also:** the welcome claim checks in after the FlowState vote (that is when onboarding is counted). The refill button shows "Confirm in your wallet to add your credits…" during the check-in. The contract has no gate and no purpose beyond making the claim the person's own transaction: say so plainly when asking the organizers to register it.
+- **Not done:** deploy and registration. Owner steps: `node scripts/compile-credits.mjs`, `scripts/deploy-claims.mjs --send` (Sepolia first), set `CLAIMS_CONTRACT_42220`, redeploy web, ask the S5 organizers to register the address. Not tested on a real chain.

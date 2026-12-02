@@ -1,9 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ refresh: vi.fn(), redeem: vi.fn(), save: vi.fn(), forget: vi.fn(), write: vi.fn() }));
+const mocks = vi.hoisted(() => ({ refresh: vi.fn(), redeem: vi.fn(), save: vi.fn(), forget: vi.fn(), write: vi.fn(), allowance: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 const router = { refresh: mocks.refresh };
-vi.mock("viem", () => ({ createPublicClient: () => ({ readContract: async () => BigInt(1000) }), custom: vi.fn(), encodeAbiParameters: () => "0xdata" }));
+vi.mock("viem", () => ({ createPublicClient: () => ({ readContract: async (a: { functionName: string }) => (a.functionName === "allowance" ? mocks.allowance() : BigInt(1000)), waitForTransactionReceipt: async () => ({}) }), custom: vi.fn(), encodeAbiParameters: () => "0xdata" }));
 vi.mock("./pending-payments", () => ({ redeemTx: mocks.redeem, savePending: mocks.save, forgetPending: mocks.forget, retryPending: async () => 0 }));
 const wallet = "0x0000000000000000000000000000000000000001";
 const auth = { user: { wallet }, wallet: { address: wallet, chainId: 42220 }, getWalletClient: async () => ({ transport: {}, writeContract: mocks.write }) };
@@ -13,6 +13,7 @@ const info = { chainId: 42220, live: true, contract: wallet as `0x${string}`, go
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.write.mockResolvedValue("0xhash");
+  mocks.allowance.mockReturnValue(BigInt(1000));
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({ quote: { buyer: wallet, gdAmount: "100", credits: "1000000", bonus: "100000", ref: "0xref", deadline: "123" }, signature: "0xsig" })));
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -39,4 +40,41 @@ it("does not claim nothing was charged if an unexpected error follows submission
   const { result } = renderHook(() => useBuyCredits(info));
   await act(async () => { await result.current.buy(1_000_000); });
   expect(result.current.phase).toEqual({ name: "paid", hash: "0xhash" });
+});
+it("pays with a direct buy call on the contract when G$ is already allowed", async () => {
+  mocks.redeem.mockResolvedValue({ kind: "credited", addedMicro: 1, balanceMicro: 1 });
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write).toHaveBeenCalledTimes(1);
+  expect(mocks.write.mock.calls[0][0]).toMatchObject({ functionName: "buy", address: info.contract });
+});
+it("allows G$ once, then buys, when the allowance is short", async () => {
+  mocks.allowance.mockReturnValue(BigInt(0));
+  mocks.redeem.mockResolvedValue({ kind: "credited", addedMicro: 1, balanceMicro: 1 });
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write.mock.calls.map((c) => c[0].functionName)).toEqual(["approve", "buy"]);
+});
+it("stops with nothing charged when the allowance is refused", async () => {
+  mocks.allowance.mockReturnValue(BigInt(0));
+  mocks.write.mockRejectedValueOnce(new Error("User rejected the request"));
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write).toHaveBeenCalledTimes(1);
+  expect(result.current.phase).toMatchObject({ name: "error", message: expect.stringContaining("Nothing was charged") });
+});
+it("falls back to transferAndCall when the allowance step fails for another reason", async () => {
+  mocks.allowance.mockReturnValue(BigInt(0));
+  mocks.write.mockRejectedValueOnce(new Error("method not supported"));
+  mocks.redeem.mockResolvedValue({ kind: "credited", addedMicro: 1, balanceMicro: 1 });
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write.mock.calls.map((c) => c[0].functionName)).toEqual(["approve", "transferAndCall"]);
+});
+it("falls back to transferAndCall when buy fails for a reason other than a refusal", async () => {
+  mocks.write.mockRejectedValueOnce(new Error("execution reverted"));
+  mocks.redeem.mockResolvedValue({ kind: "credited", addedMicro: 1, balanceMicro: 1 });
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write.mock.calls.map((c) => c[0].functionName)).toEqual(["buy", "transferAndCall"]);
 });
