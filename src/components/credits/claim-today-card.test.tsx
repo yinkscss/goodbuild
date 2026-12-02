@@ -14,7 +14,8 @@ const serve = (s: object, post?: () => Response) =>
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.ubi.mockResolvedValue(undefined);
-  mocks.send.mockResolvedValue("0xabc");
+  mocks.send.mockResolvedValue({ hash: "0xabc" });
+  sessionStorage.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -35,7 +36,7 @@ it("claims in order: G$, wallet check-in, then the server", async () => {
 });
 
 it("does not ask the server when the check-in did not go out", async () => {
-  mocks.send.mockResolvedValue(null);
+  mocks.send.mockResolvedValue({ hash: null, reason: "error" });
   serve(status);
   render(<ClaimTodayCard />);
   await userEvent.click(await screen.findByRole("button", { name: /Claim today/ }));
@@ -47,4 +48,28 @@ it("shows a claimed day as done", async () => {
   serve({ ...status, claimedToday: true });
   render(<ClaimTodayCard />);
   expect(await screen.findByRole("button", { name: "Claimed today" })).toBeDisabled();
+});
+
+it("says it plainly when the wallet has too little CELO", async () => {
+  mocks.send.mockResolvedValue({ hash: null, reason: "low_celo" });
+  serve(status);
+  render(<ClaimTodayCard />);
+  await userEvent.click(await screen.findByRole("button", { name: /Claim today/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("needs a little CELO");
+});
+
+it("retries the same check-in when the server was still confirming, never a second one", async () => {
+  let calls = 0;
+  vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method !== "POST") return Response.json(status);
+    calls += 1;
+    return calls === 1 ? Response.json({ error: "chain_unavailable", message: "later" }, { status: 503 }) : Response.json({ creditsMicro: 20_000, streak: 1, level: "Spark", chestCredits: 0, usedFreeze: false, earnedFreeze: false, poolEmpty: false });
+  }));
+  render(<ClaimTodayCard />);
+  await userEvent.click(await screen.findByRole("button", { name: /Claim today/ }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("later");
+  await userEvent.click(screen.getByRole("button", { name: /Claim today/ }));
+  expect(await screen.findByText(/Day 1\./)).toBeInTheDocument();
+  expect(mocks.send).toHaveBeenCalledTimes(1);
+  expect(mocks.ubi).toHaveBeenCalledTimes(1);
 });

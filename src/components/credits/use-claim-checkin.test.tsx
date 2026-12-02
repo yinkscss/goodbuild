@@ -45,5 +45,14 @@ it("never throws when the person refuses", async () => {
 it("returns the confirmed transaction hash for Claim today", async () => {
   serve(claims);
   const { result } = renderHook(() => useSendCheckIn());
-  expect(await result.current("daily")).toBe("0xhash");
+  expect(await result.current("daily")).toEqual({ hash: "0xhash" });
+});
+it("says why when the wallet has too little CELO or the person refuses", async () => {
+  serve(claims);
+  mocks.balance.mockReturnValue(BigInt(0));
+  const low = renderHook(() => useSendCheckIn());
+  expect(await low.result.current("daily")).toEqual({ hash: null, reason: "low_celo" });
+  mocks.balance.mockReturnValue(BigInt(10) ** BigInt(17));
+  mocks.write.mockRejectedValue(new Error("User rejected the request"));
+  expect(await low.result.current("daily")).toEqual({ hash: null, reason: "refused" });
 });

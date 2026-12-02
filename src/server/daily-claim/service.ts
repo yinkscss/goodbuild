@@ -56,7 +56,14 @@ export async function readCheckInFrom(
   claims: Address,
   txHash: Hex,
 ): Promise<CheckIn | null> {
-  const receipt = await client.getTransactionReceipt({ hash: txHash });
+  let receipt;
+  try {
+    receipt = await client.getTransactionReceipt({ hash: txHash });
+  } catch (error) {
+    // A node that hasn't seen the transaction yet is "still confirming", not a failure: the person must not be asked to check in again.
+    if (/not be found|not found|unknown transaction/i.test((error as Error).message ?? "")) return { account: "", at: new Date(0), pending: true };
+    throw error;
+  }
   if (receipt.status !== "success") return null;
   const logs = parseEventLogs({ abi: CLAIMED_ABI, eventName: "Claimed", logs: receipt.logs.filter((l) => l.address.toLowerCase() === claims.toLowerCase()) as never });
   const log = logs.find((l) => l.args.kind === DAILY_KIND);
@@ -99,14 +106,16 @@ export async function claimToday(db: Db, user: { id: string; wallet: string }, t
 
   // The chain decides: a made-up hash, another wallet's check-in or an old one gets nothing.
   const checkIn = await deps.readCheckIn(txHash);
+  if (checkIn?.pending) throw new DailyClaimError("pending", "Your check-in is still confirming. One moment.");
   if (!checkIn || checkIn.account.toLowerCase() !== user.wallet.toLowerCase()) throw new DailyClaimError("no_checkin", "We couldn't find your check-in. Try again.");
-  if (checkIn.pending) throw new DailyClaimError("pending", "Your check-in is still confirming. One moment.");
   if (gdDayKey(checkIn.at) !== day || checkIn.at < gdDayStart(now)) throw new DailyClaimError("wrong_day", "That check-in was for another day. Check in again today.");
 
   return db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
     // The same lock every free grant takes: the monthly pool is shared.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('free-grants'))`);
+    // Keep the stored verification in step with what the chain just said, so the card shows from now on.
+    await tx.update(users).set({ goodidRoot: root, verifiedAt: sql`coalesce(${users.verifiedAt}, now())` }).where(eq(users.id, user.id));
     const used = await tx.select({ id: dailyClaims.id }).from(dailyClaims).where(eq(dailyClaims.txHash, txHash.toLowerCase())).limit(1);
     if (used.length) throw new DailyClaimError("tx_used", "That check-in was already used.");
     const previous = await previousClaim(tx, root);
