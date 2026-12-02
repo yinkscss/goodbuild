@@ -8,6 +8,7 @@ import { useGoodIdVerify } from "@/components/auth/use-goodid-verify";
 import { Button } from "@/components/ui/button";
 import { LINK_WALLET_GUIDE } from "@/lib/goodid";
 import { FlowstateVote } from "@/components/hackathon/flowstate-vote";
+import { useClaimCheckIn } from "./use-claim-checkin";
 import { UbiClaimError, useClaimUbi } from "./use-claim-ubi";
 import { cn } from "@/lib/utils";
 
@@ -79,8 +80,9 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
   const [status, setStatus] = React.useState<FreeStatusJson | null>(null);
   const [claiming, setClaiming] = React.useState(false);
   const [note, setNote] = React.useState<{ text: string; tone: "ok" | "error" } | null>(null);
-  const [step, setStep] = React.useState<"ubi" | "refill" | null>(null);
+  const [step, setStep] = React.useState<"ubi" | "refill" | "checkin" | null>(null);
   const claimUbi = useClaimUbi();
+  const checkIn = useClaimCheckIn();
 
   const refresh = React.useCallback(async () => {
     const next = await loadStatus().catch(() => null);
@@ -102,6 +104,7 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
 
   /** The vote landed on-chain: claim the welcome credits it unlocks (D125). */
   const afterVote = React.useCallback(async () => {
+    await checkIn("welcome"); // D192: never blocks the credits
     const res = await fetch("/api/account/goodid", { method: "POST", credentials: "same-origin" }).catch(() => null);
     const body = res ? ((await res.json().catch(() => ({}))) as { welcomeError?: string; welcomeMicro?: number }) : {};
     setNote(
@@ -111,7 +114,7 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
     );
     await refresh();
     await onChange?.();
-  }, [onChange, refresh]);
+  }, [onChange, refresh, checkIn]);
 
   const { busy, note: verifyNote, showLinkGuide, verify } = useGoodIdVerify(afterVerify);
 
@@ -164,6 +167,9 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
           return;
         }
       }
+      // D192: the person's own wallet checks in on-chain first. Never blocks the credits.
+      setStep("checkin");
+      await checkIn("refill");
       setStep("refill");
       // The server reads the claim from the chain, which can trail the receipt by a few seconds.
       let res: Response | null = null;
@@ -293,7 +299,9 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
           {claiming && <Loader2 className="animate-spin motion-reduce:animate-none" />}
           {step === "ubi"
             ? "Claiming G$ in your wallet…"
-            : step === "refill"
+            : step === "checkin"
+              ? "Confirm in your wallet to add your credits…"
+              : step === "refill"
               ? "Adding credits…"
               : blocked
                 ? "Not yet"

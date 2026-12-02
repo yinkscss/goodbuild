@@ -10,6 +10,14 @@ import { forgetPending, redeemTx, retryPending, savePending } from "./pending-pa
 
 const GD_ABI = [{ type: "function", name: "transferAndCall", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }, { name: "data", type: "bytes" }], outputs: [{ type: "bool" }] }] as const;
 const BALANCE_ABI = [{ type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "account", type: "address" }], outputs: [{ type: "uint256" }] }] as const;
+const ALLOWANCE_ABI = [
+  { type: "function", name: "allowance", stateMutability: "view", inputs: [{ name: "owner", type: "address" }, { name: "spender", type: "address" }], outputs: [{ type: "uint256" }] },
+  { type: "function", name: "approve", stateMutability: "nonpayable", inputs: [{ name: "spender", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] },
+] as const;
+/** D191: `buy` is a direct call to the credits contract, which the S5 dashboard counts (a `transferAndCall` goes to the G$ token and doesn't). */
+const BUY_ABI = [{ type: "function", name: "buy", stateMutability: "nonpayable", inputs: [{ name: "q", type: "tuple", components: [{ name: "buyer", type: "address" }, { name: "gdAmount", type: "uint256" }, { name: "credits", type: "uint256" }, { name: "bonus", type: "uint256" }, { name: "ref", type: "bytes32" }, { name: "deadline", type: "uint256" }] }, { name: "signature", type: "bytes" }], outputs: [] }] as const;
+/** One-time allowance (1,000,000 G$) so later purchases are a single signature. `buy` only pulls the signed amount from the quote's own buyer. */
+const ALLOWANCE_WEI = BigInt(1_000_000) * BigInt(10) ** BigInt(18);
 /** G$ is a Superfluid token: a short balance reverts with SF_TOKEN_MOVE_INSUFFICIENT_BALANCE (0x2f4cb941), which wallets show as "unknown custom error". */
 export const NO_GD_PATTERN = /transfer amount exceeds balance|insufficient|exceeds the balance|0x2f4cb941|SF_TOKEN_MOVE_INSUFFICIENT_BALANCE/i;
 const QUOTE_TUPLE = [
@@ -82,8 +90,9 @@ export function useCreditsInfo(enabled: boolean) {
 }
 
 /**
- * Buy `amountMicro` of credit with G$ in one signature (D56): ask the server for a signed quote, send that exact G$ to the
- * credits contract with `transferAndCall`, then ask the server to read the transaction and credit the ledger.
+ * Buy `amountMicro` of credit with G$ (D56, amended by D191): ask the server for a signed quote, pay with a direct `buy` call on
+ * the credits contract (one signature once G$ is allowed; the first purchase also asks to allow G$), falling back to
+ * `transferAndCall`, then ask the server to read the transaction and credit the ledger.
  */
 export function useBuyCredits(info: ChainInfo | null | undefined) {
   const auth = useAuth();
@@ -109,8 +118,34 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
           setPhase({ name: "error", needsGd: true, message: `You have ${formatGd(have)} G$ in this wallet and need ${formatGd(BigInt(q.gdAmount))} G$. Nothing was charged.` });
           return false;
         }
-        const data = encodeAbiParameters(QUOTE_TUPLE, [{ buyer: q.buyer as `0x${string}`, gdAmount: BigInt(q.gdAmount), credits: BigInt(q.credits), bonus: BigInt(q.bonus), ref: q.ref as `0x${string}`, deadline: BigInt(q.deadline) }, signed.signature]);
-        const hash = await client.writeContract({ account: wallet as `0x${string}`, chain, address: info.goodDollar, abi: GD_ABI, functionName: "transferAndCall", args: [info.contract, BigInt(q.gdAmount), data] });
+        const quote = { buyer: q.buyer as `0x${string}`, gdAmount: BigInt(q.gdAmount), credits: BigInt(q.credits), bonus: BigInt(q.bonus), ref: q.ref as `0x${string}`, deadline: BigInt(q.deadline) };
+        const account = wallet as `0x${string}`;
+        const reader = createPublicClient({ chain, transport: custom(client.transport) });
+        const allowed = await reader.readContract({ address: info.goodDollar, abi: ALLOWANCE_ABI, functionName: "allowance", args: [account, info.contract] }).catch(() => null);
+        let direct = allowed !== null;
+        if (direct && allowed! < quote.gdAmount) {
+          try {
+            const approval = await client.writeContract({ account, chain, address: info.goodDollar, abi: ALLOWANCE_ABI, functionName: "approve", args: [info.contract, quote.gdAmount > ALLOWANCE_WEI ? quote.gdAmount : ALLOWANCE_WEI] });
+            await reader.waitForTransactionReceipt({ hash: approval });
+          } catch (e) {
+            // Only a refusal stops the purchase; any other approval trouble falls back to the one-signature path below.
+            if (/user rejected|denied|rejected the request/i.test((e as Error).message ?? "")) throw e;
+            direct = false;
+          }
+        }
+        const viaToken = () => client.writeContract({ account, chain, address: info.goodDollar!, abi: GD_ABI, functionName: "transferAndCall", args: [info.contract!, quote.gdAmount, encodeAbiParameters(QUOTE_TUPLE, [quote, signed.signature!])] });
+        let hash: `0x${string}`;
+        if (direct) {
+          try {
+            hash = await client.writeContract({ account, chain, address: info.contract, abi: BUY_ABI, functionName: "buy", args: [quote, signed.signature] });
+          } catch (e) {
+            // A refusal stops here. Any other failure of `buy` (the quote is still unused) goes through the one-signature path.
+            if (/user rejected|denied|rejected the request/i.test((e as Error).message ?? "")) throw e;
+            hash = await viaToken();
+          }
+        } else {
+          hash = await viaToken();
+        }
         // Saved before anything else, so a closed tab can't lose it (GB-01): the next page load sends it again.
         sentHash = hash;
         savePending(info.chainId, hash);

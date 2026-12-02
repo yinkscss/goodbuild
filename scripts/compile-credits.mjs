@@ -36,6 +36,8 @@ function compileFile(source, contract) {
 export const compileCredits = () => compileFile(SOURCE, "GoodBuildCredits");
 /** The activity registry (D156), compiled the same way. */
 export const compileRegistry = () => compileFile("contracts/GoodBuildRegistry.sol", "GoodBuildRegistry");
+/** The free-credit check-in (D192), compiled the same way. */
+export const compileClaims = () => compileFile("contracts/GoodBuildClaims.sol", "GoodBuildClaims");
 /** The Sepolia stand-in for G$ (ERC-677 transferAndCall, faucet), compiled for tests and the Sepolia rehearsal. */
 export const compileTestGd = () => compileFile("scripts/solidity/goodbuild/TestGoodDollar.sol", "TestGoodDollar");
 
@@ -47,4 +49,7 @@ if (process.argv[1] === import.meta.filename) {
   const registry = compileRegistry();
   fs.writeFileSync(path.join(root, "contracts/build/GoodBuildRegistry.json"), JSON.stringify(registry));
   console.log(`GoodBuildRegistry compiled: ${(registry.bytecode.length - 2) / 2} bytes`);
+  const claims = compileClaims();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildClaims.json"), JSON.stringify(claims));
+  console.log(`GoodBuildClaims compiled: ${(claims.bytecode.length - 2) / 2} bytes`);
 }
