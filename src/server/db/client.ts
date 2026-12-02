@@ -24,8 +24,9 @@ import * as referralSchema from "./referral-schema";
 
 import * as ambassadorSchema from "./ambassador-schema";
 import * as providerSchema from "./provider-schema";
+import * as dailyClaimSchema from "./daily-claim-schema";
 
-const schema = { ...coreSchema, ...deploySchema, ...publishSchema, ...appDataSchema, ...settingsSchema, ...onchainCreditsSchema, ...creditQuotesSchema, ...githubSchema, ...hackathonSchema, ...gasGrantSchema, ...referralSchema, ...registrySchema, ...ambassadorSchema, ...providerSchema };
+const schema = { ...coreSchema, ...deploySchema, ...publishSchema, ...appDataSchema, ...settingsSchema, ...onchainCreditsSchema, ...creditQuotesSchema, ...githubSchema, ...hackathonSchema, ...gasGrantSchema, ...referralSchema, ...registrySchema, ...ambassadorSchema, ...providerSchema, ...dailyClaimSchema };
 
 /** Driver-agnostic handle: postgres-js in production, PGlite in dev and tests. */
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;

@@ -64,6 +64,8 @@ export const GD_DAY_OFFSET_MS = 12 * 3_600_000;
 
 export const WELCOME_REF = "welcome";
 export const REFILL_REF = "refill";
+/** "Claim today" credits (D194). Counted in the same monthly free budget as the welcome and the refills. */
+export const DAILY_REF = "daily";
 
 export function freePolicy(env: Env): "verified" | "legacy" {
   return env.FREE_POLICY?.trim().toLowerCase() === "legacy" ? "legacy" : "verified";
@@ -185,7 +187,7 @@ async function freeUsedSinceMicro(db: Db, from: Date, env: Env, startingJobId?: 
   const [grants] = await db
     .select({ total: sql<string>`coalesce(sum(${ledgerEntries.amountMicro}), 0)` })
     .from(ledgerEntries)
-    .where(and(eq(ledgerEntries.kind, "adjust"), inArray(ledgerEntries.refType, [WELCOME_REF, REFILL_REF]), gte(ledgerEntries.createdAt, from)));
+    .where(and(eq(ledgerEntries.kind, "adjust"), inArray(ledgerEntries.refType, [WELCOME_REF, REFILL_REF, DAILY_REF]), gte(ledgerEntries.createdAt, from)));
   const [ai] = await db
     .select({ total: sql<string>`coalesce(sum(${usageEvents.chargedMicro}), 0)` })
     .from(usageEvents)

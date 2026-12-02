@@ -7,7 +7,7 @@ const wallet = "0x0000000000000000000000000000000000000001";
 const claims = "0x0000000000000000000000000000000000000002";
 const auth = { user: { wallet }, wallet: { address: wallet, chainId: 42220 }, switchChain: mocks.switchChain, getWalletClient: async () => ({ transport: {}, writeContract: mocks.write }) };
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => auth }));
-import { useClaimCheckIn } from "./use-claim-checkin";
+import { useClaimCheckIn, useSendCheckIn } from "./use-claim-checkin";
 
 const serve = (claimsAddress: string | null) => vi.stubGlobal("fetch", vi.fn(async () => Response.json({ chains: [{ chainId: 42220, live: true, claims: claimsAddress }] })));
 beforeEach(() => {
@@ -41,4 +41,9 @@ it("never throws when the person refuses", async () => {
   mocks.write.mockRejectedValue(new Error("User rejected the request"));
   const { result } = renderHook(() => useClaimCheckIn());
   expect(await result.current("refill")).toBe(false);
+});
+it("returns the confirmed transaction hash for Claim today", async () => {
+  serve(claims);
+  const { result } = renderHook(() => useSendCheckIn());
+  expect(await result.current("daily")).toBe("0xhash");
 });

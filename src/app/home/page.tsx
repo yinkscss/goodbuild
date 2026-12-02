@@ -4,6 +4,7 @@ import { AppShell } from "@/components/home/app-shell";
 import { Greeting, HomePrompt, HomePromptProvider, NewBuildButton } from "@/components/home/home-prompt";
 import { ProjectGrid, ProjectGridSkeleton, ProjectsEmpty, ProjectsError } from "@/components/home/projects";
 import { InviteFriendsCard } from "@/components/referral/invite-card";
+import { ClaimTodayCard } from "@/components/credits/claim-today-card";
 import { StartCredits } from "@/components/credits/start-credits";
 import { getCredits, needsStartCredits } from "@/server/credits";
 import { gameTemplateStarters } from "@/server/agent/game-templates";
@@ -26,6 +27,8 @@ export default function HomePage() {
         <Suspense fallback={<div className="skeleton mt-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
           <Prompt />
         </Suspense>
+
+        <ClaimTodayCard />
 
         <div className="mt-12 flex items-end justify-between">
           <h2 className="display text-[20px] font-bold">Your projects</h2>

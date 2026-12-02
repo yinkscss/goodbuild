@@ -2,6 +2,7 @@ import { Suspense } from "react";
 
 import { RefreshCredits } from "@/components/credits/refresh-credits";
 import { AddCredits } from "@/components/credits/add-credits";
+import { ClaimTodayCard } from "@/components/credits/claim-today-card";
 import { FreeCreditsCard } from "@/components/credits/free-credits-card";
 import { AppShell } from "@/components/home/app-shell";
 import { RowsSkeleton, Shimmer, SlowLoadNote } from "@/components/ui/wait";
@@ -68,6 +69,8 @@ async function CreditsBody() {
         </div>
         <AddCredits />
       </div>
+
+      <ClaimTodayCard />
 
       <div className="mt-4">
         <FreeCreditsCard />
