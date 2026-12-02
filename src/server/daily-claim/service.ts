@@ -61,7 +61,7 @@ export async function readCheckInFrom(
     receipt = await client.getTransactionReceipt({ hash: txHash });
   } catch (error) {
     // A node that hasn't seen the transaction yet is "still confirming", not a failure: the person must not be asked to check in again.
-    if (/not be found|not found|unknown transaction/i.test((error as Error).message ?? "")) return { account: "", at: new Date(0), pending: true };
+    if (["not be found", "not found", "unknown transaction"].some((m) => String((error as Error).message ?? "").toLowerCase().includes(m))) return { account: "", at: new Date(0), pending: true };
     throw error;
   }
   if (receipt.status !== "success") return null;

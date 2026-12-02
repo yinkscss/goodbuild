@@ -20,6 +20,12 @@ export function useClaimCheckIn() {
   return React.useCallback(async (kind: "refill" | "welcome") => Boolean((await send(kind)).hash), [send]);
 }
 
+/** A wallet's "the person said no" errors, matched on plain text (not a pattern: this is an error code, not routing). */
+const wasRefused = (error: unknown) => {
+  const text = String((error as Error)?.message ?? "").toLowerCase();
+  return ["user rejected", "denied", "rejected the request"].some((m) => text.includes(m));
+};
+
 /** Why a check-in did not go out. `low_celo`: the wallet can't pay the small network fee. `refused`: the person said no. */
 export type CheckInResult = { hash: `0x${string}`; reason?: undefined } | { hash: null; reason: "no_contract" | "low_celo" | "refused" | "error" };
 
@@ -50,7 +56,7 @@ export function useSendCheckIn() {
         if (kind !== "daily") await reader.waitForTransactionReceipt({ hash });
         return { hash };
       } catch (error) {
-        return { hash: null, reason: /user rejected|denied|rejected the request/i.test((error as Error).message ?? "") ? "refused" : "error" };
+        return { hash: null, reason: wasRefused(error) ? "refused" : "error" };
       }
     },
     [auth],
