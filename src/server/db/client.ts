@@ -19,13 +19,14 @@ import * as creditQuotesSchema from "./credit-quotes-schema";
 import * as githubSchema from "./github-schema";
 import * as hackathonSchema from "./hackathon-schema";
 import * as gasGrantSchema from "./gas-grant-schema";
+import * as dailyBuildSchema from "./daily-build-schema";
 import * as registrySchema from "./registry-schema";
 import * as referralSchema from "./referral-schema";
 
 import * as ambassadorSchema from "./ambassador-schema";
 import * as providerSchema from "./provider-schema";
 
-const schema = { ...coreSchema, ...deploySchema, ...publishSchema, ...appDataSchema, ...settingsSchema, ...onchainCreditsSchema, ...creditQuotesSchema, ...githubSchema, ...hackathonSchema, ...gasGrantSchema, ...referralSchema, ...registrySchema, ...ambassadorSchema, ...providerSchema };
+const schema = { ...coreSchema, ...deploySchema, ...publishSchema, ...appDataSchema, ...settingsSchema, ...onchainCreditsSchema, ...creditQuotesSchema, ...githubSchema, ...hackathonSchema, ...gasGrantSchema, ...referralSchema, ...registrySchema, ...ambassadorSchema, ...providerSchema, ...dailyBuildSchema };
 
 /** Driver-agnostic handle: postgres-js in production, PGlite in dev and tests. */
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;

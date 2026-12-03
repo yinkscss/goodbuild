@@ -38,6 +38,8 @@ export const compileCredits = () => compileFile(SOURCE, "GoodBuildCredits");
 export const compileRegistry = () => compileFile("contracts/GoodBuildRegistry.sol", "GoodBuildRegistry");
 /** The free-credit check-in (D192), compiled the same way. */
 export const compileClaims = () => compileFile("contracts/GoodBuildClaims.sol", "GoodBuildClaims");
+/** The daily build (D197): one completion per day, optionally deploying the day's product with CREATE2. */
+export const compileDaily = () => compileFile("contracts/GoodBuildDaily.sol", "GoodBuildDaily");
 /** The Sepolia stand-in for G$ (ERC-677 transferAndCall, faucet), compiled for tests and the Sepolia rehearsal. */
 export const compileTestGd = () => compileFile("scripts/solidity/goodbuild/TestGoodDollar.sol", "TestGoodDollar");
 
@@ -52,4 +54,7 @@ if (process.argv[1] === import.meta.filename) {
   const claims = compileClaims();
   fs.writeFileSync(path.join(root, "contracts/build/GoodBuildClaims.json"), JSON.stringify(claims));
   console.log(`GoodBuildClaims compiled: ${(claims.bytecode.length - 2) / 2} bytes`);
+  const daily = compileDaily();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildDaily.json"), JSON.stringify(daily));
+  console.log(`GoodBuildDaily compiled: ${(daily.bytecode.length - 2) / 2} bytes`);
 }
