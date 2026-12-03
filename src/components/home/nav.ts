@@ -1,4 +1,4 @@
-export type NavKey = "home" | "templates" | "hackathon" | "deployments" | "credits" | "settings";
+export type NavKey = "home" | "templates" | "hackathon" | "deployments" | "referrals" | "credits" | "settings";
 
 /** The app's places, shared by the desktop sidebar and the phone menu. */
 export const NAV: { key: NavKey; label: string; href: string }[] = [
@@ -6,6 +6,7 @@ export const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "templates", label: "Templates", href: "/templates" },
   { key: "hackathon", label: "Hackathon", href: "/home/hackathon" },
   { key: "deployments", label: "Deployments", href: "/deployments" },
+  { key: "referrals", label: "Referrals", href: "/home/referrals" },
   { key: "credits", label: "Credits", href: "/credits" },
   { key: "settings", label: "Settings", href: "/settings" },
 ];

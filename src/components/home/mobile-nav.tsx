@@ -33,7 +33,7 @@ import { NETWORKS } from "@/config/networks";
 import { cn } from "@/lib/utils";
 import type { NavKey } from "./nav";
 
-type Place = { key: NavKey | "referrals"; label: string; href: string; icon: React.ComponentType<{ className?: string }> };
+type Place = { key: NavKey; label: string; href: string; icon: React.ComponentType<{ className?: string }> };
 
 /** The phone menu (D195): the places people come back for first, then the rest of the sidebar. */
 const FIRST: Place[] = [
@@ -69,7 +69,7 @@ export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey;
   const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
 
   return (
-    <div className="grid grid-cols-[48px_1fr_48px] items-center lg:hidden">
+    <div className="grid grid-cols-[48px_1fr_auto] items-center lg:hidden">
       <button
         type="button"
         onClick={() => setMenu(true)}
@@ -103,10 +103,10 @@ export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey;
           <button
             type="button"
             onClick={openConnect}
-            aria-label="Connect wallet"
-            className="grid size-11 place-items-center rounded-full bg-ink text-xs font-semibold text-canvas outline-none focus-visible:shadow-focus"
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-canvas outline-none focus-visible:shadow-focus"
           >
-            <span className="size-2 rounded-full bg-pink" aria-hidden />
+            <span className="size-1.5 rounded-full bg-pink" aria-hidden />
+            Connect
           </button>
         )}
       </div>

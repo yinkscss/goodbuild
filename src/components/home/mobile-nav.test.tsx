@@ -52,7 +52,7 @@ describe("MobileTopBar", () => {
 
   it("offers Connect wallet instead of a picture when signed out", () => {
     renderBar(unconfiguredAuth);
-    expect(screen.getByRole("button", { name: "Connect wallet" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Connect" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Your profile/ })).not.toBeInTheDocument();
   });
 });
