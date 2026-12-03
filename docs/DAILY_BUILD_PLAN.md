@@ -35,12 +35,12 @@ Bring verified people back every day to ship one finished product on Celo with o
 - **Back up the key:** the server backups don't include `/opt/goodbuild-secrets`. The owner keeps an offline copy.
 
 ## Rewards
-- **Amount:** shown in G$ and worth a naira amount that grows daily. The default proposal, still to confirm: ₦100 on day 1, +₦50 a day, ₦500 a day from day 9.
+- **Amount:** shown in G$ and worth a naira amount that grows daily. Owner's choice (4 Dec 2026): ₦250 on day 1, +₦50 a day, ₦500 a day from day 6.
 - **UBI counts:** the person's UBI claim counts toward the amount, and the rewards wallet tops up the rest.
 - **Rate:** live price, never hard-coded. At ₦0.153 per G$ (CoinGecko, 4 Dec 2026), ₦500 is about 3,260 G$.
 - **Runway at that price:**
-  - one person, 28 days of the ramp: about ₦12,200, about 76,000 G$ from the rewards wallet
-  - 200,000 G$ covers about 2.6 people for the full 28 days, or about 60 person-days at ₦500
+  - one person, 28 days of the ramp: about ₦13,250, of which about ₦12,700 (about 83,000 G$) comes from the rewards wallet
+  - 200,000 G$ covers about 2.4 people for the full 28 days, or about 60 person-days at ₦500
 - **Rules live in settings:** the amounts, ramp and cap are settings, not code.
 
 ## Cash out (Paycrest)
@@ -53,6 +53,9 @@ Bring verified people back every day to ship one finished product on Celo with o
   - the owner's Paycrest account approved for KYB (orders return 403 without it)
   - a G$ to USDC route with room for small sells (Mento limits since September: UNVERIFIED)
   - a threshold of ₦1,000, set above the minimum once it's known
+
+## Airtime (Jara)
+- People can spend their G$ on airtime through Jara, a partner. Their API, minimums and which tokens they take are not known yet (UNVERIFIED): ask Jara.
 
 ## Partners (docs at the end, with code references)
 - **GoodDrops:** a second Magic sign-in with their publishable key (their `PARTNER_SHARED_LOGIN.md`).
