@@ -2430,3 +2430,9 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Never blocks credits:** no contract set, under 0.005 CELO, a refusal or any error skips the check-in and the refill goes on. Cost: one extra wallet confirmation per refill for people with CELO.
 - **Also:** the welcome claim checks in after the FlowState vote (that is when onboarding is counted). The refill button shows "Confirm in your wallet to add your credits…" during the check-in. The contract has no gate and no purpose beyond making the claim the person's own transaction: say so plainly when asking the organizers to register it.
 - **Not done:** deploy and registration. Owner steps: `node scripts/compile-credits.mjs`, `scripts/deploy-claims.mjs --send` (Sepolia first), set `CLAIMS_CONTRACT_42220`, redeploy web, ask the S5 organizers to register the address. Not tested on a real chain.
+
+### D198. Airtime for G$ through Jara's partner API (4 Dec 2026)
+- **Decided by:** the owner (4 Dec 2026), after speaking with Jara's founder. The API design is mine.
+- **What:** a partner API proposed to Jara ([Calebux/jara#6](https://github.com/Calebux/jara/pull/6)) and our typed client `src/server/partners/jara.ts`. The user's own wallet pays Jara's treasury the quoted G$; Jara verifies the transfer on Celo and buys the airtime with its own provider and refund rules. GoodBuild never holds the money and never sees Jara's provider keys.
+- **Why:** the daily build's cash-out sheet offers "Buy airtime, with Jara" next to the bank cash-out (D196).
+- **Not done:** the cash-out button (behind `JARA_PARTNER`), data bundles. Docs: [PARTNERS.md](PARTNERS.md).
