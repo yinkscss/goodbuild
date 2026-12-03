@@ -324,3 +324,11 @@ code {
   .gb-trail-in { animation: none; }
   .gb-trail-out { animation: none; opacity: 0; }
 }
+
+/* D195: the phone menu drawer and sheets. */
+@keyframes gb-fade { from { opacity: 0; } }
+@keyframes gb-slide-left { from { transform: translateX(-100%); } }
+@keyframes gb-slide-up { from { transform: translateY(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  [data-state="open"] { animation: none !important; }
+}
