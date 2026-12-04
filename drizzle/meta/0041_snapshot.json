@@ -1,6 +1,6 @@
 {
   "id": "d8007dff-ec3b-4c62-a4e1-9a47812faf1f",
-  "prevId": "a868894e-e1ac-44a9-9824-e0d126a4c31f",
+  "prevId": "9a22110e-1910-4980-b565-f490f317c000",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -6479,6 +6479,83 @@
         "daily_showcase_user_id_users_id_fk": {
           "name": "daily_showcase_user_id_users_id_fk",
           "tableFrom": "daily_showcase",
+          "tableTo": "users",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.daily_sources": {
+      "name": "daily_sources",
+      "schema": "",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "contract_hash": {
+          "name": "contract_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "changes_key": {
+          "name": "changes_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "daily_sources_project_id_projects_id_fk": {
+          "name": "daily_sources_project_id_projects_id_fk",
+          "tableFrom": "daily_sources",
+          "tableTo": "projects",
+          "columnsFrom": [
+            "project_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "daily_sources_user_id_users_id_fk": {
+          "name": "daily_sources_user_id_users_id_fk",
+          "tableFrom": "daily_sources",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"

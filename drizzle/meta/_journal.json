@@ -283,10 +283,10 @@
       "breakpoints": true
     },
     {
-      "idx": 40,
+      "idx": 41,
       "version": "7",
-      "when": 1796411675474,
-      "tag": "0040_profile_name_avatar",
+      "when": 1796416739000,
+      "tag": "0041_profile_name_avatar",
       "breakpoints": true
     }
   ]
