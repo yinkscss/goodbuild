@@ -20,7 +20,7 @@ jobs:
   checks:
     name: Lint, types, functional tests, build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -80,7 +80,8 @@ jobs:
       # Workers and timeouts come from vitest.config.mts.
       - name: Test
         run: pnpm test:suite
-        timeout-minutes: 20
+        # The 28 daily-build products (D196) run real browser checks; the suite takes about 21 minutes now.
+        timeout-minutes: 35
 
       - name: Build
         run: pnpm build
