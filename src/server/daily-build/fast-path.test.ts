@@ -53,6 +53,7 @@ beforeAll(async () => {
   db = await createTestDb();
   const u = await signInUser(db, { wallet: WALLET, walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
   user = { id: u.id, wallet: WALLET };
+  await db.update(users).set({ displayName: "Tobi" }).where(eq(users.id, u.id));
   await setMainnetMode(db, "everyone", null);
 }, 120_000);
 

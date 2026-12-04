@@ -45,7 +45,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -184,6 +184,9 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   const env = deps.env ?? process.env;
   const now = deps.now ?? new Date();
   if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
+  // The streak starts only once the person has told us what to call them (D204); the browser asks first, this enforces it.
+  const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, user.id)).limit(1);
+  if (!me?.name?.trim()) throw new DailyError("name_required", "Tell us what to call you first, then start your day.");
   const root = await verifiedRoot(db, user, deps.readIdentity, now);
   void root;
   const status = await dailyStatus(db, user.id, now, env);

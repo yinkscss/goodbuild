@@ -42,7 +42,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
 
   async function newUser() {
     const wallet = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
-    const [u] = await db.insert(users).values({ wallet }).returning({ id: users.id, wallet: users.wallet });
+    const [u] = await db.insert(users).values({ wallet, displayName: "Tobi" }).returning({ id: users.id, wallet: users.wallet });
     return { ...u, root: getAddress(`0x${randomUUID().replaceAll("-", "").padEnd(40, "1").slice(0, 40)}`) };
   }
   const identity = (root: Address | null) => async () => ({ root, expiresAt: null });
@@ -56,6 +56,14 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     const r = await completeDay(db, u, { projectId, txHash: tx }, { readIdentity: identity(u.root), readCompletion: completion(u.wallet, n, now), prepare: async () => gameTx(n), env: ENV, now });
     return { projectId, tx, ...r };
   }
+
+  it("won't start a day until the person has a name (D204)", async () => {
+    const u = await newUser();
+    await db.update(users).set({ displayName: null }).where(eq(users.id, u.id));
+    await expect(startDay(db, u, { day: 1, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "name_required" });
+    await db.update(users).set({ displayName: "Ada" }).where(eq(users.id, u.id));
+    await expect(startDay(db, u, { day: 1, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).resolves.toMatchObject({ projectId: expect.any(String) });
+  });
 
   it("is off until DAILY_BUILD=on", async () => {
     const u = await newUser();

@@ -532,6 +532,11 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
         }
       },
 
+      updateProfile(patch) {
+        setUser((u) => (u ? { ...u, ...patch } : u));
+        if (userRef.current) userRef.current = { ...userRef.current, ...patch };
+      },
+
       exportKey: conn?.kind === "embedded" ? async () => void (await (await getMagic()).user.revealEVMPrivateKey()) : undefined,
     };
   }, [conn, sessionChecked, user, phase, error, detected, getMagic, fail, signInWith, watch, ensureConnected]);

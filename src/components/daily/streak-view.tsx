@@ -6,6 +6,7 @@ import { Dialog as D } from "radix-ui";
 import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { useNameGuard } from "./name-gate";
 import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-daily";
 
 /**
@@ -110,11 +111,12 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
  * wrap this button so it asks before the day page opens.
  */
 export function StartDayButton({ day, onStart, disabled }: { day: number; onStart: () => void; disabled?: boolean }) {
+  const guard = useNameGuard();
   return (
     <button
       type="button"
       disabled={disabled}
-      onClick={onStart}
+      onClick={() => guard(onStart)}
       className="inline-flex min-h-14 w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-base font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45"
     >
       Start day {day}

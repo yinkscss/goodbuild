@@ -16,6 +16,7 @@ import {
   House,
   LayoutGrid,
   LogOut,
+  Pencil,
   Settings,
   Trophy,
   UserPlus,
@@ -27,7 +28,11 @@ import { useSendGate } from "@/components/auth/send-gate";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { useAuth, useWallet } from "@/lib/auth/context";
-import { avatarFor } from "@/lib/avatar";
+import type { SessionUser } from "@/lib/auth/types";
+import { AvatarPicker } from "@/components/profile/avatar-picker";
+import { NameField } from "@/components/profile/profile-editor";
+import { SavedToast, useProfileSave } from "@/components/profile/use-profile-save";
+import { avatarIdOf, avatarOf, nameProblem, tidyName } from "@/lib/profile";
 import { formatCreditsShort } from "@/lib/credits-math";
 import { chainName, explorerAddressUrl, shortAddress } from "@/lib/format";
 import { NETWORKS } from "@/config/networks";
@@ -49,10 +54,10 @@ const REST: Place[] = [
   { key: "settings", label: "Settings", href: "/settings", icon: Settings },
 ];
 
-function Avatar({ address, className }: { address: string | null | undefined; className?: string }) {
+function Avatar({ user, className }: { user: { avatar?: string | null; wallet?: string | null } | null | undefined; className?: string }) {
   return (
     // eslint-disable-next-line @next/next/no-img-element -- small static files; next/image adds nothing here
-    <img src={avatarFor(address)} alt="" width={80} height={80} className={cn("rounded-full bg-violet-mist object-cover", className)} />
+    <img src={avatarOf(user)} alt="" width={80} height={80} className={cn("rounded-full bg-violet-mist object-cover", className)} />
   );
 }
 
@@ -97,7 +102,7 @@ export function MobileTopBar({ active, balanceMicro = null, daily = null }: { ac
             className="relative grid size-11 place-items-center rounded-full outline-none focus-visible:shadow-focus"
           >
             {daily ? <StreakRing streak={daily.streak} /> : <span className="absolute inset-0 rounded-full ring-2 ring-violet-mist" aria-hidden />}
-            <Avatar address={address} className="size-9" />
+            <Avatar user={auth.user} className="size-9" />
             {wrong && <span className="absolute right-0 bottom-0 size-3 rounded-full bg-warning ring-2 ring-canvas" aria-label="Wrong network" />}
             {!wrong && daily && daily.streak > 0 && <span className="absolute -right-1 -bottom-0.5 grid h-[18px] min-w-5 place-items-center rounded-full bg-ink px-1 text-[10px] font-bold text-canvas ring-2 ring-canvas">{daily.streak}</span>}
           </button>
@@ -120,6 +125,7 @@ export function MobileTopBar({ active, balanceMicro = null, daily = null }: { ac
         balanceMicro={balanceMicro}
         daily={daily}
         address={address}
+        user={auth.user}
         onProfile={() => {
           setMenu(false);
           setProfile(true);
@@ -139,6 +145,7 @@ function MenuDrawer({
   balanceMicro,
   daily,
   address,
+  user,
   onProfile,
 }: {
   open: boolean;
@@ -147,6 +154,7 @@ function MenuDrawer({
   balanceMicro: number | null;
   daily: { streak: number } | null;
   address: string | null;
+  user: SessionUser | null;
   onProfile: () => void;
 }) {
   const row = (p: Place) => {
@@ -206,10 +214,10 @@ function MenuDrawer({
               onClick={onProfile}
               className="mt-auto flex items-center gap-3 rounded-[20px] bg-surface p-3 text-left shadow-card outline-none focus-visible:shadow-focus"
             >
-              <Avatar address={address} className="size-9" />
+              <Avatar user={user} className="size-9" />
               <span className="min-w-0">
-                <span className="block font-mono text-xs">{shortAddress(address)}</span>
-                <span className="block text-[11px] text-grey-600">Your wallet</span>
+                <span className="block truncate text-sm font-semibold">{user?.displayName ?? "Your wallet"}</span>
+                <span className="block font-mono text-[11px] text-grey-600">{shortAddress(address)}</span>
               </span>
               <ChevronRight className="ml-auto size-4 text-grey-400" />
             </button>
@@ -220,30 +228,110 @@ function MenuDrawer({
   );
 }
 
-function ProfileSheet({ open, onOpenChange, balanceMicro }: { open: boolean; onOpenChange: (v: boolean) => void; balanceMicro: number | null }) {
+/** `initial` only opens it already editing, for the dev preview. */
+export function ProfileSheet({ open, onOpenChange, balanceMicro, initial }: { open: boolean; onOpenChange: (v: boolean) => void; balanceMicro: number | null; initial?: "name" | "picture" }) {
   const auth = useAuth();
   const router = useRouter();
   const { wallet, isWrongNetwork, switchChain } = useWallet();
   const [copied, setCopied] = React.useState(false);
+  const { save, saving, saved, error, clearError } = useProfileSave();
+  const [editing, setEditing] = React.useState(initial === "name");
+  const [draft, setDraft] = React.useState(initial === "name" ? (auth.user?.displayName ?? "") : "");
+  const [shownProblem, setShownProblem] = React.useState<string | null>(null);
+  const [picking, setPicking] = React.useState(initial === "picture");
+  const [pick, setPick] = React.useState(initial === "picture" ? avatarIdOf(auth.user) : "");
+  const change = (v: boolean) => {
+    if (!v) {
+      setEditing(false);
+      setPicking(false);
+      setShownProblem(null);
+      clearError();
+    }
+    onOpenChange(v);
+  };
   if (!auth.user) return null;
   const address = auth.user.wallet;
+  const startEdit = () => {
+    clearError();
+    setShownProblem(null);
+    setDraft(auth.user?.displayName ?? "");
+    setEditing(true);
+  };
+  const saveName = async () => {
+    const problem = nameProblem(draft);
+    setShownProblem(problem);
+    if (problem) return;
+    if (await save({ displayName: tidyName(draft) })) setEditing(false);
+  };
+  const startPick = () => {
+    clearError();
+    setPick(avatarIdOf(auth.user));
+    setPicking(true);
+  };
   const chainId = wallet?.chainId ?? DEFAULT_EXPECTED_CHAIN_ID;
   const explorer = explorerAddressUrl(chainId, address);
   const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
   const kind = auth.user.walletKind === "embedded" ? "Email wallet" : "Wallet";
+  const title = auth.user.displayName ?? kind;
 
   return (
-    <D.Root open={open} onOpenChange={onOpenChange}>
+    <D.Root open={open} onOpenChange={change}>
       <D.Portal>
         <D.Overlay className={OVERLAY} />
         <D.Content
-          className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)]"
+          className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-x-hidden overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)]"
           aria-describedby={undefined}
         >
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
+          {picking ? (
+            <div>
+              <D.Title className="text-center text-[17px] font-semibold">Choose your picture</D.Title>
+              <Avatar user={{ avatar: pick, wallet: address }} className="mx-auto mt-4 size-[88px] shadow-[0_0_0_4px_#fff,0_0_0_6px_#FF85D9]" />
+              <AvatarPicker value={pick} onChange={setPick} className="mt-5" />
+              {error && (
+                <p role="alert" className="mt-3 text-center text-[13px] text-danger">
+                  {error}
+                </p>
+              )}
+              <div className="mt-5 grid grid-cols-2 gap-2">
+                <Button variant="secondary" onClick={() => setPicking(false)}>
+                  Cancel
+                </Button>
+                <Button variant="primary" disabled={saving} onClick={async () => (await save({ avatar: pick })) && setPicking(false)}>
+                  Save
+                </Button>
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="flex flex-col items-center gap-1.5 text-center">
-            <Avatar address={address} className="size-[88px] shadow-[0_0_0_4px_#fff,0_0_0_6px_#FF85D9]" />
-            <D.Title className="mt-2 text-[17px] font-semibold">{kind}</D.Title>
+            <button type="button" onClick={startPick} aria-label="Change your picture" className="relative rounded-full outline-none focus-visible:shadow-focus">
+              <Avatar user={auth.user} className="size-[88px] shadow-[0_0_0_4px_#fff,0_0_0_6px_#FF85D9]" />
+              <span className="absolute right-0 bottom-0 grid size-7 place-items-center rounded-full bg-violet text-white ring-2 ring-canvas" aria-hidden>
+                <Pencil className="size-3.5" />
+              </span>
+            </button>
+            {editing ? (
+              <div className="mt-2 w-full">
+                <D.Title className="sr-only">Your profile</D.Title>
+                <NameField value={draft} onChange={setDraft} onSubmit={() => void saveName()} problem={shownProblem ?? error} autoFocus label="Your name" />
+                <div className="mt-2.5 grid grid-cols-2 gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => setEditing(false)}>
+                    Cancel
+                  </Button>
+                  <Button variant="primary" size="sm" disabled={saving} onClick={() => void saveName()}>
+                    Save
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-2 flex max-w-full items-center justify-center gap-1.5">
+                <D.Title className="min-w-0 truncate text-[17px] font-semibold">{title}</D.Title>
+                <button type="button" onClick={startEdit} aria-label="Edit your name" className="grid size-7 shrink-0 place-items-center rounded-full bg-tint text-violet outline-none focus-visible:shadow-focus">
+                  <Pencil className="size-3.5" />
+                </button>
+              </div>
+            )}
             <span className="inline-flex items-center gap-1.5 text-xs text-grey-600">
               <span className={cn("size-2 rounded-full", wrong ? "bg-warning" : "bg-success")} aria-hidden />
               {chainName(chainId)}
@@ -280,9 +368,9 @@ function ProfileSheet({ open, onOpenChange, balanceMicro }: { open: boolean; onO
           )}
 
           <div className="mt-4 overflow-hidden rounded-[20px] bg-surface shadow-card">
-            <SheetLink href="/credits" onClick={() => onOpenChange(false)} label="Credits and top-up" meta={balanceMicro === null ? undefined : formatCreditsShort(Math.max(0, balanceMicro))} />
-            <SheetLink href="/home/referrals" onClick={() => onOpenChange(false)} label="Referrals" />
-            <SheetLink href="/home/hackathon" onClick={() => onOpenChange(false)} label="Hackathon" />
+            <SheetLink href="/credits" onClick={() => change(false)} label="Credits and top-up" meta={balanceMicro === null ? undefined : formatCreditsShort(Math.max(0, balanceMicro))} />
+            <SheetLink href="/home/referrals" onClick={() => change(false)} label="Referrals" />
+            <SheetLink href="/home/hackathon" onClick={() => change(false)} label="Hackathon" />
             {explorer && (
               <a href={explorer} target="_blank" rel="noreferrer" className="flex items-center justify-between border-t border-hairline px-4 py-3.5 text-sm font-medium">
                 View on explorer <ExternalLink className="size-4 text-grey-400" />
@@ -299,7 +387,7 @@ function ProfileSheet({ open, onOpenChange, balanceMicro }: { open: boolean; onO
               type="button"
               onClick={async () => {
                 await auth.signOut();
-                onOpenChange(false);
+                change(false);
                 router.push("/");
                 router.refresh();
               }}
@@ -308,8 +396,11 @@ function ProfileSheet({ open, onOpenChange, balanceMicro }: { open: boolean; onO
               <LogOut className="size-4" /> Sign out
             </button>
           </div>
+          </>
+          )}
         </D.Content>
       </D.Portal>
+      <SavedToast show={saved} />
     </D.Root>
   );
 }
