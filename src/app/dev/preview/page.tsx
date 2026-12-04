@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AuthPreview } from "./auth-preview";
 import { DeployPreview } from "./deploy-preview";
+import { CashOutPreview } from "./cashout-preview";
 import { DailyPreview } from "./daily-preview";
 import { HeaderPreview } from "./header-preview";
 import { MiniPayPreview } from "./minipay-preview";
@@ -15,6 +16,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * MiniPay guide (D88): ?minipay=deploy | publish | ready.
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
+ * One-tap cash out (D201): ?cashout=add-bank | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed.
  * 28-day build (D197): ?daily=path | day | reward | home | showcase.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
@@ -28,7 +30,8 @@ export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">)
 }
 
 async function Preview({ searchParams }: { searchParams: PageProps<"/dev/preview">["searchParams"] }) {
-  const { state, deploy, minipay, next, header, daily } = await searchParams;
+  const { state, deploy, minipay, next, header, daily, cashout } = await searchParams;
+  if (typeof cashout === "string") return <CashOutPreview state={cashout} />;
   if (typeof daily === "string") return <DailyPreview state={daily} />;
   if (typeof header === "string") return <HeaderPreview state={header} />;
   if (typeof next === "string") return <NextStepsPreview state={next} />;
