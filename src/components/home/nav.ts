@@ -11,3 +11,7 @@ export const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "credits", label: "Credits", href: "/credits" },
   { key: "settings", label: "Settings", href: "/settings" },
 ];
+
+/** The signed-in frame page column, shared by AppShell and the design previews so both measure the same box. */
+export const SHELL_MAIN = "flex min-w-0 flex-1 flex-col overflow-x-clip px-4 py-5 sm:px-6 lg:pr-6 lg:pl-0";
+export const SHELL_CONTENT = "mx-auto mt-10 w-full min-w-0 lg:mt-16";

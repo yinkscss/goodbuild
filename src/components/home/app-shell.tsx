@@ -15,7 +15,7 @@ import { loadProjects, loadSession } from "@/server/home-data";
 import { dailyBuildEnabled } from "@/server/daily-build/rules";
 import { dailyStatus } from "@/server/daily-build/service";
 
-import { NAV, type NavKey } from "@/components/home/nav";
+import { NAV, SHELL_CONTENT, SHELL_MAIN, type NavKey } from "@/components/home/nav";
 
 export type { NavKey };
 
@@ -89,11 +89,11 @@ export function AppShell({ active, newBuild, children, width = "max-w-[920px]" }
         <NetworkNotice />
       </aside>
 
-      <main className="flex min-w-0 flex-1 flex-col px-4 py-5 sm:px-6 lg:pr-6 lg:pl-0">
+      <main className={SHELL_MAIN}>
         <Suspense fallback={<div className="h-11" />}>
           <TopBar active={active} />
         </Suspense>
-        <div className={cn("mx-auto mt-10 w-full lg:mt-16", width)}>{children}</div>
+        <div className={cn(SHELL_CONTENT, width)}>{children}</div>
       </main>
     </div>
   );
