@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 
 import { AppShell } from "@/components/home/app-shell";
 import { Greeting, HomePrompt, HomePromptProvider, NewBuildButton } from "@/components/home/home-prompt";
@@ -10,6 +11,7 @@ import { getCredits, needsStartCredits } from "@/server/credits";
 import { gameTemplateStarters } from "@/server/agent/game-templates";
 import { freePolicy } from "@/server/credits/free-grants";
 import { loadProjects, loadSession } from "@/server/home-data";
+import { dailyBuildEnabled } from "@/server/daily-build/rules";
 
 export const metadata = { title: "Home · GoodBuild" };
 
@@ -18,6 +20,9 @@ export default function HomePage() {
   return (
     <HomePromptProvider>
       <AppShell active="home" newBuild={<NewBuildButton />}>
+        <Suspense fallback={<div className="skeleton mb-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
+          <StreakFirst />
+        </Suspense>
         <Greeting />
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">
           What are we
@@ -27,7 +32,6 @@ export default function HomePage() {
         <Suspense fallback={<div className="skeleton mt-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
           <Prompt />
         </Suspense>
-        <TodayBuildCard />
 
         <div className="mt-12 flex items-end justify-between">
           <h2 className="display text-[20px] font-bold">Your projects</h2>
@@ -42,6 +46,16 @@ export default function HomePage() {
       </AppShell>
     </HomePromptProvider>
   );
+}
+
+/**
+ * D205: the streak card, first on Home. DAILY_BUILD is a runtime variable (it is not passed to the Docker build), so it
+ * is read after `connection()` inside Suspense. Read in the page body it would be baked into the prerendered shell as
+ * "off" and the card would never show in production.
+ */
+async function StreakFirst() {
+  await connection();
+  return dailyBuildEnabled() ? <TodayBuildCard className="mb-8" /> : null;
 }
 
 async function Prompt() {

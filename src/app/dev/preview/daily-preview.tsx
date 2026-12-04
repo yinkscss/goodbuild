@@ -3,70 +3,93 @@
 import { SendGateProvider } from "@/components/auth/send-gate";
 import { DailyHome } from "@/components/daily/daily-home";
 import { TodayBuildCard } from "@/components/daily/today-card";
-import type { DailyJson } from "@/components/daily/use-daily";
+import type { DailyJson, DailyProductJson } from "@/components/daily/use-daily";
 import { HomeTopBar } from "@/components/home/top-bar";
+import { SHELL_CONTENT, SHELL_MAIN } from "@/components/home/nav";
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
 import type { AuthApi } from "@/lib/auth/types";
+import { cn } from "@/lib/utils";
 
 const wallet = { address: "0x7a3f9b21e44d0c6a58f2e9d17b3a0c8e5f21c91e" as const, kind: "embedded" as const, label: "Email wallet" };
 const auth: AuthApi = { ...unconfiguredAuth, configured: true, ready: true, user: { id: "u1", wallet: wallet.address, walletKind: "embedded", verified: true }, wallet: { ...wallet, chainId: 42220 } };
 
-/** Example data only (marked as such): the two pilot products, three days done. */
-const DATA: DailyJson = {
-  status: {
-    enabled: true,
-    verified: true,
-    rewardsOn: true,
-    streak: 2,
-    nextDay: 3,
-    doneToday: false,
-    todayNaira: 350,
-    earnedGd: 3_142,
-    cashOutMinNaira: 1000,
-    completed: [
-      { day: 1, projectId: null, gdDay: "2026-12-02", deployed: null },
-      { day: 2, projectId: null, gdDay: "2026-12-03", deployed: null },
-    ],
-  },
-  products: [
-    { id: "class-poll", day: 3, kind: "app", name: "Class Poll", tagline: "Settle the class group chat in one ballot.", image: "/daily/class-poll.png", sentence: "A poll called {name} that asks {question} with the choices {options}, in {accent}.", slots: [
-      { key: "name", label: "Poll name", default: "Class Poll" },
+/** Example data only (marked as such): all 28 products with names and taglines as long as the real ones. */
+const NAMES = [
+  ["Tray Catch", "Keep the puff-puff coming and the peppers off your tray."],
+  ["Grotto Glide", "Pilot the fieldwork drone through the glowing survey tunnel."],
+  ["Class Poll", "Settle the class group chat in one ballot, with a funded reward for the winning choice."],
+  ["After the Bell", "Clear the desk before the next paper lands."],
+  ["Department Task Board", "Post a task with a funded reward. Submit your work by task number and get paid when the poster approves it."],
+  ["Dues & Decisions", "Fund the club’s G$ balance. Members can propose spending and approve it through an on-chain vote."],
+];
+const SENTENCE = "A poll called {name} that asks {question}, in {accent}.";
+const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
+  const [name, tagline] = NAMES[i % NAMES.length];
+  return {
+    id: `p${i + 1}`,
+    day: i + 1,
+    kind: i % 2 ? "game" : "app",
+    name: i < NAMES.length ? name : `${name} ${i + 1}`,
+    tagline,
+    image: i % 2 ? "/daily/brick-breaker.png" : "/daily/class-poll.png",
+    sentence: SENTENCE,
+    slots: [
+      { key: "name", label: "Poll name", default: name },
       { key: "question", label: "Question", default: "Where should we hold Saturday’s group read?" },
-      { key: "options", label: "Three choices", default: "Main library · Faculty common room · Central courtyard" },
       { key: "accent", label: "Accent colour", default: "#20604b" },
-    ] },
-    { id: "brick-breaker", day: 4, kind: "game", name: "After the Bell", tagline: "Clear the desk before the next paper lands.", image: "/daily/brick-breaker.png", sentence: "A brick breaker called {name} where you break {papers}, in {accent}.", slots: [
-      { key: "name", label: "Game name", default: "After the Bell" },
-      { key: "papers", label: "What to break", default: "Exam papers" },
-      { key: "accent", label: "Accent colour", default: "#f6a65f" },
-    ] },
-  ],
+    ],
+  };
+});
+
+const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: "2026-12-03", deployed: null }));
+const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = {}): DailyJson => ({
+  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 3, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
+  products: PRODUCTS,
+  earnedNaira: 1_480,
+  nextOpensAt: "2026-12-05T12:00:00.000Z",
+  ...extra,
+});
+
+const STATES: Record<string, DailyJson> = {
+  path: dataFor({}),
+  /** Today is built: tomorrow teased. */
+  done: dataFor({ streak: 3, nextDay: 4, doneToday: true, completed: done(3) }),
+  /** A long way in: many completed days. */
+  deep: dataFor({ streak: 17, nextDay: 18, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
+  finished: dataFor({ streak: 28, nextDay: null, doneToday: true, completed: done(28) }),
+  unverified: dataFor({ verified: false, streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
+  fresh: dataFor({ streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
 };
 
-/** D197: the 28-day build screens for design review, with example data and no database. */
+/** D197, D205: the 28-day build screens for design review, with example data and no database. */
 export function DailyPreview({ state }: { state: string }) {
+  const data = STATES[state] ?? STATES.path;
+  const reward = { projectId: "00000000-0000-0000-0000-000000000000", streak: 3, naira: 350, url: "https://class-poll-7k2q.goodbuildit.xyz", reward: { status: "confirmed" as const, amountGd: 2161 } };
   const body =
     state === "home" ? (
-      <div className="mx-auto w-full max-w-[920px]">
+      <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
+        <TodayBuildCard initial={STATES.path} />
         <h1 className="display mt-8 text-[36px] font-extrabold">What are we building today?</h1>
-        <TodayBuildCard initial={DATA} />
+      </div>
+    ) : state === "home-done" ? (
+      <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
+        <TodayBuildCard initial={STATES.done} />
+        <h1 className="display mt-8 text-[36px] font-extrabold">What are we building today?</h1>
       </div>
     ) : (
-      <div className="mx-auto mt-8 w-full max-w-[1100px]">
-        <DailyHome
-          initial={DATA}
-          preview={state === "day" ? { open: 3 } : state === "reward" ? { open: 3, result: { projectId: "00000000-0000-0000-0000-000000000000", streak: 3, naira: 350, url: "https://class-poll-7k2q.goodbuildit.xyz", reward: { status: "confirmed", amountGd: 2161 } } } : undefined}
-        />
+      <div className={cn(SHELL_CONTENT, "max-w-[1100px]")}>
+        <DailyHome initial={data} preview={state === "day" ? { open: 3 } : state === "reward" ? { open: 3, result: { ...reward } } : undefined} />
       </div>
     );
   return (
     <AuthContextProvider value={auth}>
       <SendGateProvider>
-        <main className="flex min-h-dvh flex-col px-4 py-5 sm:px-6">
-          <HomeTopBar active="daily" daily={{ streak: 2 }} balanceGd={null} usdPerGd={null} balanceMicro={1_200_000} />
-          <p className="mx-auto mt-3 w-full max-w-[1100px] text-[11px] text-grey-400">Example data for design review.</p>
-          {body}
-        </main>
+        <div className="flex min-h-dvh">
+          <main className={SHELL_MAIN}>
+            <HomeTopBar active="daily" daily={{ streak: 2 }} balanceGd={null} usdPerGd={null} balanceMicro={1_200_000} />
+            {body}
+          </main>
+        </div>
       </SendGateProvider>
     </AuthContextProvider>
   );
