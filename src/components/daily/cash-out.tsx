@@ -2,159 +2,414 @@
 
 import * as React from "react";
 import { Dialog as D } from "radix-ui";
-import { createPublicClient, http, parseUnits } from "viem";
+import { createPublicClient, http, maxUint256, parseSignature, type Address, type Hex } from "viem";
 import { celo } from "viem/chains";
-import { Check, Loader2, Smartphone } from "lucide-react";
+import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "lucide-react";
 
 import { useAuth } from "@/lib/auth/context";
+import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
+import { cn } from "@/lib/utils";
 import { naira } from "./use-daily";
 
-const USDC = { address: "0xcebA9300f2b948710d2653dD7B07f33A8B32118C", decimals: 6 } as const;
-const ERC20 = [
-  { type: "function", name: "transfer", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ type: "bool" }] },
-  { type: "function", name: "balanceOf", stateMutability: "view", inputs: [{ name: "a", type: "address" }], outputs: [{ type: "uint256" }] },
-] as const;
+/**
+ * One-tap cash out to a Nigerian bank (D201). The sheet shows the G$ in naira and one button: "Cash out ₦X to GTBank ••7890".
+ * Behind the tap: the server creates the Paycrest order, the person's wallet makes one GoodBuildCashout call (and, the
+ * first time only, signs a G$ permit) that swaps G$ and pays Paycrest exactly, and Paycrest pays the bank. GoodBuild
+ * never holds the money. The bank is added once and checked with Paycrest ("Is this you?").
+ */
 
-interface Order {
-  id: string;
-  receiveAddress: `0x${string}`;
-  amountToTransfer: string;
-  validUntil: string | null;
+export interface Account {
+  institution: string;
+  institutionName: string;
+  last4: string;
+  accountName: string;
+}
+export interface Summary {
+  open: boolean;
+  account: Account | null;
+  balanceGd: number | null;
+  balanceNaira: number | null;
+  cashable: number;
+  minNaira: number;
+}
+export type Step = "sending" | "converting" | "paid" | "refunded" | "failed";
+export type CashOutState =
+  | { kind: "loading" }
+  | { kind: "closed" }
+  | { kind: "add-bank"; banks: Array<{ code: string; name: string }>; checking: boolean; error?: string }
+  | { kind: "confirm-name"; account: Account }
+  | { kind: "ready"; summary: Summary; amount: number; editing: boolean; error?: string }
+  | { kind: "progress"; step: Step; amount: number; account: Account; txHash?: string; waitingForWallet?: boolean };
+
+export interface CashOutHandlers {
+  onAddBank: (institution: string, institutionName: string, accountIdentifier: string) => void;
+  onConfirmName: () => void;
+  onChangeBank: () => void;
+  onAmount: (n: number) => void;
+  onToggleEdit: () => void;
+  onCashOut: () => void;
+  onRetry: () => void;
+  onClose: () => void;
 }
 
-/**
- * Cash out to a Nigerian bank (D197, Paycrest). The server creates the order; the person's own wallet sends the USDC to
- * Paycrest. GoodBuild never holds the money. Airtime with Jara shows only when NEXT_PUBLIC_JARA_PARTNER=on.
- */
+const BTN = "inline-flex w-full items-center justify-between gap-3 rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none transition-opacity focus-visible:shadow-focus disabled:opacity-40";
+const CARD = "rounded-[20px] bg-surface p-4 shadow-card";
+const bankLabel = (a: Pick<Account, "institutionName" | "last4">) => `${a.institutionName} ••${a.last4}`;
+
+/** The sheet's content for one state. Pure, so the dev preview and tests render every state. */
+export function CashOutView({ state, h, jara }: { state: CashOutState; h: CashOutHandlers; jara: boolean }) {
+  return (
+    <div className="grid gap-3">
+      {state.kind === "loading" && (
+        <div className={cn(CARD, "grid gap-3")} aria-busy>
+          <div className="h-4 w-24 animate-pulse rounded bg-tint" />
+          <div className="h-9 w-40 animate-pulse rounded bg-tint" />
+          <div className="h-12 animate-pulse rounded-full bg-tint" />
+        </div>
+      )}
+
+      {state.kind === "closed" && (
+        <div className={CARD}>
+          <p className="font-semibold">Cash out opens soon</p>
+          <p className="mt-1 text-sm text-grey-600">Your G$ stays safe in your wallet until then.</p>
+        </div>
+      )}
+
+      {state.kind === "add-bank" && <AddBank banks={state.banks} checking={state.checking} error={state.error} onAdd={h.onAddBank} />}
+
+      {state.kind === "confirm-name" && (
+        <div className={CARD}>
+          <p className="eyebrow">Is this you?</p>
+          <p className="mt-2 font-display text-[22px] leading-tight tracking-[-.02em] uppercase">{state.account.accountName}</p>
+          <p className="mt-1 text-sm text-grey-600">{bankLabel(state.account)}</p>
+          <button type="button" onClick={h.onConfirmName} className={cn(BTN, "mt-4")}>
+            Yes, that&apos;s me <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><ArrowRight className="size-4" /></span>
+          </button>
+          <button type="button" onClick={h.onChangeBank} className="mt-2 w-full py-2 text-sm font-medium text-violet">
+            No, change the account
+          </button>
+        </div>
+      )}
+
+      {state.kind === "ready" && <Ready s={state} h={h} />}
+
+      {state.kind === "progress" && <Progress s={state} h={h} />}
+
+      {jara && state.kind !== "progress" && (
+        <a href="https://usejara.xyz" target="_blank" rel="noreferrer" className={cn(CARD, "flex items-center gap-3 text-sm")}>
+          <Smartphone className="size-5 text-violet" />
+          <span>
+            <b className="block">Buy airtime instead</b>
+            <span className="text-xs text-grey-600">Any network, paid in G$, with Jara</span>
+          </span>
+        </a>
+      )}
+    </div>
+  );
+}
+
+function AddBank({ banks, checking, error, onAdd }: { banks: Array<{ code: string; name: string }>; checking: boolean; error?: string; onAdd: CashOutHandlers["onAddBank"] }) {
+  const [bank, setBank] = React.useState("");
+  const [acct, setAcct] = React.useState("");
+  const field = "w-full rounded-[14px] bg-canvas px-3.5 py-3 text-[15px] outline-none focus-visible:shadow-focus";
+  const ok = bank && acct.length === 10 && !checking;
+  return (
+    <form
+      className={cn(CARD, "grid gap-3")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ok) onAdd(bank, banks.find((b) => b.code === bank)?.name ?? bank, acct);
+      }}
+    >
+      <div>
+        <p className="font-semibold">Where should we send your money?</p>
+        <p className="mt-0.5 text-sm text-grey-600">You only do this once.</p>
+      </div>
+      <label className="grid gap-1 text-xs font-medium text-grey-600">
+        Bank
+        <select id="cashout-bank" value={bank} onChange={(e) => setBank(e.target.value)} className={field}>
+          <option value="">{banks.length ? "Choose your bank" : "Loading banks…"}</option>
+          {banks.map((b) => (
+            <option key={b.code} value={b.code}>
+              {b.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="grid gap-1 text-xs font-medium text-grey-600">
+        Account number
+        <input id="cashout-account" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="10 digits" value={acct} onChange={(e) => setAcct(e.target.value.replace(/\D/g, ""))} className={cn(field, "font-mono tracking-wider")} />
+      </label>
+      {error && <Problem text={error} />}
+      <button type="submit" disabled={!ok} className={BTN}>
+        {checking ? "Checking the account…" : "Continue"}
+        <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink">{checking ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}</span>
+      </button>
+    </form>
+  );
+}
+
+function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashOutHandlers }) {
+  const { summary, amount } = s;
+  const account = summary.account!;
+  const short = summary.balanceNaira !== null && summary.balanceNaira < summary.minNaira;
+  const ok = !short && amount >= summary.minNaira && amount <= summary.cashable;
+  return (
+    <>
+      <div className={CARD}>
+        <p className="eyebrow">Your G$ is worth about</p>
+        <p className="mt-1 font-display text-[40px] leading-none tracking-[-.04em] text-violet">{summary.balanceNaira === null ? "—" : naira(summary.balanceNaira)}</p>
+        <button type="button" onClick={h.onChangeBank} className="mt-3 flex w-full items-center gap-2 rounded-[14px] bg-canvas px-3 py-2.5 text-left text-sm">
+          <Landmark className="size-4 text-violet" />
+          <span className="min-w-0 flex-1 truncate">
+            {bankLabel(account)} · <span className="text-grey-600">{account.accountName}</span>
+          </span>
+          <span className="text-xs font-medium text-violet">Change</span>
+        </button>
+      </div>
+
+      {short ? (
+        <div className={CARD}>
+          <p className="font-semibold">Cash out opens at {naira(summary.minNaira)}</p>
+          <p className="mt-1 text-sm text-grey-600">About {naira(summary.minNaira - (summary.balanceNaira ?? 0))} to go. Keep your streak and you&apos;ll get there.</p>
+        </div>
+      ) : (
+        <>
+          <button type="button" disabled={!ok} onClick={h.onCashOut} className={cn(BTN, "py-2 text-base")}>
+            <span className="text-left">
+              Cash out {naira(amount)}
+              <span className="block text-xs font-medium opacity-80">to {bankLabel(account)}</span>
+            </span>
+            <span className="grid size-11 place-items-center rounded-full bg-pink text-violet-ink">
+              <ArrowRight className="size-5" />
+            </span>
+          </button>
+          {s.editing ? (
+            <label className="grid gap-1 px-1 text-xs font-medium text-grey-600">
+              Amount, from {naira(summary.minNaira)} to {naira(summary.cashable)}
+              <input id="cashout-amount" type="number" inputMode="numeric" min={summary.minNaira} max={summary.cashable} step={100} value={amount || ""} onChange={(e) => h.onAmount(Number(e.target.value))} className="rounded-[14px] bg-surface px-3.5 py-3 text-[15px] shadow-card outline-none focus-visible:shadow-focus" />
+            </label>
+          ) : (
+            <button type="button" onClick={h.onToggleEdit} className="py-1 text-sm font-medium text-violet">
+              Cash out a different amount
+            </button>
+          )}
+          <p className="px-1 text-center text-xs text-grey-600">Usually in your bank within minutes. If anything fails, the money comes back to your wallet.</p>
+        </>
+      )}
+      {s.error && <Problem text={s.error} retry={h.onRetry} />}
+    </>
+  );
+}
+
+const STEPS: Array<{ key: Exclude<Step, "refunded" | "failed">; label: string; detail: string }> = [
+  { key: "sending", label: "Sending", detail: "Your wallet is sending your G$" },
+  { key: "converting", label: "Converting", detail: "Turning it into naira" },
+  { key: "paid", label: "Paid to your bank", detail: "Check your bank app" },
+];
+
+function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h: CashOutHandlers }) {
+  if (s.step === "refunded" || s.step === "failed") {
+    return (
+      <div className={CARD}>
+        <span className="grid size-10 place-items-center rounded-full bg-tint text-violet">
+          <RotateCcw className="size-5" />
+        </span>
+        <p className="mt-3 font-semibold">{s.step === "refunded" ? "Your bank couldn't take it this time" : "That didn't go through"}</p>
+        <p className="mt-1 text-sm text-grey-600">{s.step === "refunded" ? "The money is back in your wallet. Nothing is lost." : "Nothing left your wallet."} You can try again.</p>
+        <button type="button" onClick={h.onRetry} className={cn(BTN, "mt-4")}>
+          Try again <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><RotateCcw className="size-4" /></span>
+        </button>
+      </div>
+    );
+  }
+  const at = STEPS.findIndex((x) => x.key === s.step);
+  const done = s.step === "paid";
+  return (
+    <div className={CARD} aria-live="polite">
+      <p className="eyebrow">{done ? "Done" : "On its way"}</p>
+      <p className="mt-1 font-display text-[28px] leading-none tracking-[-.03em] uppercase">{naira(s.amount)}</p>
+      <p className="mt-1 text-sm text-grey-600">to {bankLabel(s.account)} · {s.account.accountName}</p>
+      <ol className="mt-4 grid gap-0">
+        {STEPS.map((step, i) => {
+          const state = i < at || done ? "ok" : i === at ? "now" : "next";
+          return (
+            <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
+              <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
+                {state === "ok" ? <Check className="size-3.5" /> : state === "now" ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+              </span>
+              <span className={cn(state === "next" && "opacity-50")}>
+                <b className="block text-sm font-semibold">{step.label}</b>
+                <span className="text-xs text-grey-600">{state === "now" && s.waitingForWallet ? "Confirm in your wallet" : step.detail}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {done && (
+        <div className="mt-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
+          {naira(s.amount)} paid to {s.account.accountName}, {bankLabel(s.account)}.
+          {s.txHash && (
+            <>
+              {" "}
+              <a className="font-medium text-violet" href={`https://celoscan.io/tx/${s.txHash}`} target="_blank" rel="noreferrer">
+                See the receipt
+              </a>
+            </>
+          )}
+        </div>
+      )}
+      {done && (
+        <button type="button" onClick={h.onClose} className="mt-3 w-full rounded-full bg-ink py-3 text-sm font-semibold text-canvas">
+          Done
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Problem({ text, retry }: { text: string; retry?: () => void }) {
+  return (
+    <p role="alert" className="flex items-start gap-2 rounded-[14px] bg-surface p-3 text-sm shadow-card">
+      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+      <span className="flex-1">{text}</span>
+      {retry && (
+        <button type="button" onClick={retry} className="shrink-0 text-sm font-semibold text-violet">
+          Try again
+        </button>
+      )}
+    </p>
+  );
+}
+
+interface Started {
+  id: string;
+  naira: number;
+  call: { contract: Address; maxGdIn: string; usdmMax: string; usdcOut: string; payTo: Address; orderRef: Hex };
+  permit: { nonce: string; deadline: string } | null;
+}
+
+const json = async <T,>(res: Response) => (await res.json().catch(() => ({}))) as T & { message?: string };
+
+/** The sheet, wired to the API and the wallet. */
 export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; onOpenChange: (v: boolean) => void; minNaira: number }) {
   const auth = useAuth();
-  const [banks, setBanks] = React.useState<Array<{ code: string; name: string }>>([]);
-  const [form, setForm] = React.useState({ institution: "", accountIdentifier: "", accountName: "", amountNaira: String(minNaira) });
-  const [order, setOrder] = React.useState<Order | null>(null);
-  const [phase, setPhase] = React.useState<"form" | "busy" | "sent">("form");
-  const [error, setError] = React.useState<string | null>(null);
+  const [state, setState] = React.useState<CashOutState>({ kind: "loading" });
+  const summaryRef = React.useRef<Summary | null>(null);
   const jara = process.env.NEXT_PUBLIC_JARA_PARTNER === "on";
 
-  React.useEffect(() => {
-    if (!open || banks.length) return;
-    void fetch("/api/cashout/banks", { credentials: "same-origin" })
-      .then((r) => (r.ok ? r.json() : { banks: [] }))
-      .then((j: { banks: Array<{ code: string; name: string }> }) => setBanks(j.banks));
-  }, [open, banks.length]);
+  const load = React.useCallback(async () => {
+    setState({ kind: "loading" });
+    const res = await fetch("/api/cashout/summary", { credentials: "same-origin" });
+    const s = res.ok ? await json<Summary>(res) : null;
+    if (!s || !s.open) return setState({ kind: "closed" });
+    summaryRef.current = s;
+    if (!s.account) return showBanks();
+    setState({ kind: "ready", summary: s, amount: s.cashable, editing: false });
+  }, []);
 
-  async function createOrder(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    setPhase("busy");
-    const res = await fetch("/api/cashout/paycrest", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ ...form, amountNaira: Number(form.amountNaira) }) });
-    const json = (await res.json().catch(() => ({}))) as { order?: Order; message?: string };
-    setPhase("form");
-    if (!res.ok || !json.order) return setError(json.message ?? "Cash out isn't available right now.");
-    setOrder(json.order);
+  async function showBanks(error?: string) {
+    setState({ kind: "add-bank", banks: [], checking: false, error });
+    const res = await fetch("/api/cashout/banks", { credentials: "same-origin" });
+    const j = res.ok ? await json<{ banks: Array<{ code: string; name: string }> }>(res) : { banks: [] };
+    setState({ kind: "add-bank", banks: j.banks ?? [], checking: false, error });
   }
 
-  async function send() {
-    if (!order) return;
-    setError(null);
-    setPhase("busy");
+  React.useEffect(() => {
+    if (!open) return;
+    const t = window.setTimeout(() => void load(), 0);
+    return () => window.clearTimeout(t);
+  }, [open, load]);
+
+  async function addBank(institution: string, institutionName: string, accountIdentifier: string) {
+    setState((s) => (s.kind === "add-bank" ? { ...s, checking: true, error: undefined } : s));
+    const res = await fetch("/api/cashout/account", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ institution, institutionName, accountIdentifier }) });
+    const j = await json<{ account?: Account }>(res);
+    if (!res.ok || !j.account) return setState((s) => (s.kind === "add-bank" ? { ...s, checking: false, error: j.message ?? "We couldn't check that account. Try again." } : s));
+    setState({ kind: "confirm-name", account: j.account });
+  }
+
+  async function cashOut() {
+    const s = state.kind === "ready" ? state : null;
+    if (!s?.summary.account) return;
+    const account = s.summary.account;
+    const amount = s.amount;
+    setState({ kind: "progress", step: "sending", amount, account });
     try {
-      const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
-      const amount = parseUnits(order.amountToTransfer, USDC.decimals);
-      const reader = createPublicClient({ chain: celo, transport: http() });
-      const have = await reader.readContract({ address: USDC.address, abi: ERC20, functionName: "balanceOf", args: [wallet] });
-      if (have < amount) {
-        setPhase("form");
-        return setError(`You need ${order.amountToTransfer} USDC on Celo in this wallet. Swap some G$ to USDC first (for example in the Mento app), then send.`);
-      }
+      const res = await fetch("/api/cashout/start", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ naira: amount }) });
+      const j = await json<{ cashOut?: Started }>(res);
+      if (!res.ok || !j.cashOut) throw new Plain(j.message ?? "Cash out isn't available right now. Try again in a minute.");
+      const c = j.cashOut;
+      const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address;
       if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
       const client = await auth.getWalletClient();
-      const hash = await client.writeContract({ account: wallet, chain: celo, address: USDC.address, abi: ERC20, functionName: "transfer", args: [order.receiveAddress, amount] });
-      await reader.waitForTransactionReceipt({ hash, timeout: 180_000 });
-      await fetch("/api/cashout/paycrest", { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ paycrestId: order.id, txHash: hash }) });
-      setPhase("sent");
+      setState({ kind: "progress", step: "sending", amount, account, waitingForWallet: true });
+      let permit: { value: bigint; deadline: bigint; v: number; r: Hex; s: Hex } | typeof ZERO_PERMIT = ZERO_PERMIT;
+      if (c.permit) {
+        // First cash out only: one signature (no fee) lets every later cash out be a single transaction.
+        const sig = await client.signTypedData({ account: owner, domain: GD_PERMIT_DOMAIN, types: PERMIT_TYPES, primaryType: "Permit", message: { owner, spender: c.call.contract, value: maxUint256, nonce: BigInt(c.permit.nonce), deadline: BigInt(c.permit.deadline) } });
+        const p = parseSignature(sig);
+        permit = { value: maxUint256, deadline: BigInt(c.permit.deadline), v: Number(p.v ?? BigInt(27 + (p.yParity ?? 0))), r: p.r, s: p.s };
+      }
+      const hash = await client.writeContract({
+        account: owner,
+        chain: celo,
+        address: c.call.contract,
+        abi: CASHOUT_ABI,
+        functionName: "cashOut",
+        args: [BigInt(c.call.maxGdIn), BigInt(c.call.usdmMax), BigInt(c.call.usdcOut), c.call.payTo, c.call.orderRef, permit],
+      });
+      setState({ kind: "progress", step: "sending", amount, account, txHash: hash });
+      const receipt = await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 });
+      if (receipt.status !== "success") throw new Plain("That didn't go through. Nothing left your wallet.");
+      await fetch("/api/cashout/order", { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ orderId: c.id, txHash: hash }) });
+      setState({ kind: "progress", step: "converting", amount, account, txHash: hash });
+      await follow(c.id, amount, account, hash);
     } catch (e) {
-      setPhase("form");
-      const text = (e as Error).message ?? "";
-      setError(/user rejected|denied/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't send it. Try again.");
+      const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
+      const sum = summaryRef.current;
+      if (sum) setState({ kind: "ready", summary: sum, amount, editing: false, error: text });
     }
   }
 
-  const field = "w-full rounded-[14px] bg-surface px-3.5 py-3 text-[15px] shadow-card outline-none focus-visible:shadow-focus";
+  async function follow(id: string, amount: number, account: Account, txHash: Hex) {
+    for (let i = 0; i < 150; i++) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const res = await fetch(`/api/cashout/status?id=${encodeURIComponent(id)}`, { credentials: "same-origin" });
+      if (!res.ok) continue;
+      const j = await json<{ step: Step }>(res);
+      setState({ kind: "progress", step: j.step, amount, account, txHash });
+      if (j.step === "paid" || j.step === "refunded" || j.step === "failed") return;
+    }
+  }
+
+  const h: CashOutHandlers = {
+    onAddBank: (a, b, c) => void addBank(a, b, c),
+    onConfirmName: () => void load(),
+    onChangeBank: () => void showBanks(),
+    onAmount: (n) => setState((s) => (s.kind === "ready" ? { ...s, amount: n } : s)),
+    onToggleEdit: () => setState((s) => (s.kind === "ready" ? { ...s, editing: !s.editing } : s)),
+    onCashOut: () => void cashOut(),
+    onRetry: () => void load(),
+    onClose: () => onOpenChange(false),
+  };
+
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-violet-ink/30 data-[state=open]:animate-[gb-fade_.2s_ease-out]" />
         <D.Content
           aria-describedby={undefined}
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-[560px] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
+          data-min={minNaira}
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-[480px] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
         >
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
-          <D.Title className="eyebrow px-1">Cash out to your bank</D.Title>
-          {phase === "sent" ? (
-            <div className="mt-4 rounded-[20px] bg-surface p-5 text-center shadow-card">
-              <Check className="mx-auto size-8 text-success" />
-              <p className="mt-2 font-semibold">Sent to Paycrest</p>
-              <p className="mt-1 text-sm text-grey-600">Your naira usually lands in a few minutes. If anything goes wrong, Paycrest refunds the USDC to your wallet.</p>
-            </div>
-          ) : order ? (
-            <div className="mt-4 grid gap-3">
-              <div className="rounded-[20px] bg-surface p-4 shadow-card">
-                <p className="text-sm">
-                  Send <b>{order.amountToTransfer} USDC</b> on Celo from your wallet. Paycrest pays {naira(Number(form.amountNaira))} to your bank.
-                </p>
-                {order.validUntil && <p className="mt-1 text-xs text-grey-600">Send before {new Date(order.validUntil).toLocaleTimeString()}.</p>}
-              </div>
-              <button type="button" disabled={phase === "busy"} onClick={() => void send()} className="inline-flex items-center justify-center gap-2 rounded-full bg-ink py-3 text-sm font-semibold text-canvas outline-none focus-visible:shadow-focus disabled:opacity-50">
-                {phase === "busy" && <Loader2 className="size-4 animate-spin" />} Send from my wallet
-              </button>
-            </div>
-          ) : (
-            <form onSubmit={createOrder} className="mt-3 grid gap-2.5">
-              <label className="grid gap-1 text-xs font-medium text-grey-600">
-                Bank
-                <select id="cashout-bank" required value={form.institution} onChange={(e) => setForm({ ...form, institution: e.target.value })} className={field}>
-                  <option value="">{banks.length ? "Choose your bank" : "Loading banks…"}</option>
-                  {banks.map((b) => (
-                    <option key={b.code} value={b.code}>
-                      {b.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-grey-600">
-                Account number
-                <input id="cashout-account" required inputMode="numeric" pattern="\d{10}" maxLength={10} value={form.accountIdentifier} onChange={(e) => setForm({ ...form, accountIdentifier: e.target.value.replace(/\D/g, "") })} className={field} />
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-grey-600">
-                Account name
-                <input id="cashout-name" required value={form.accountName} onChange={(e) => setForm({ ...form, accountName: e.target.value })} className={field} />
-              </label>
-              <label className="grid gap-1 text-xs font-medium text-grey-600">
-                Amount in naira (from {naira(minNaira)})
-                <input id="cashout-amount" required type="number" min={minNaira} step={100} value={form.amountNaira} onChange={(e) => setForm({ ...form, amountNaira: e.target.value })} className={field} />
-              </label>
-              <button type="submit" disabled={phase === "busy"} className="mt-1 inline-flex items-center justify-center gap-2 rounded-full bg-ink py-3 text-sm font-semibold text-canvas outline-none focus-visible:shadow-focus disabled:opacity-50">
-                {phase === "busy" && <Loader2 className="size-4 animate-spin" />} Get my quote
-              </button>
-            </form>
-          )}
-          {error && (
-            <p role="alert" className="mt-3 flex items-start gap-2 rounded-[14px] bg-surface p-3 text-sm shadow-card">
-              <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
-              {error}
-            </p>
-          )}
-          {jara && (
-            <a href="https://usejara.xyz" target="_blank" rel="noreferrer" className="mt-3 flex items-center gap-3 rounded-[20px] bg-surface p-4 text-sm shadow-card">
-              <Smartphone className="size-5 text-violet" />
-              <span>
-                <b className="block">Buy airtime instead</b>
-                <span className="text-xs text-grey-600">Any network, paid in G$, with Jara</span>
-              </span>
-            </a>
-          )}
+          <D.Title className="eyebrow mb-3 px-1">Cash out to your bank</D.Title>
+          <CashOutView state={state} h={h} jara={jara} />
         </D.Content>
       </D.Portal>
     </D.Root>
   );
 }
+
+class Plain extends Error {}

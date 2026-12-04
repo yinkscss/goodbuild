@@ -104,11 +104,31 @@ export const cashOuts = pgTable(
     accountLast4: text("account_last4").notNull(),
     status: text("status").notNull().default("initiated"),
     depositTxHash: text("deposit_tx_hash"),
+    /** One-tap cash out (D201): the naira asked for and the swap limits the wallet call was given. Null on D197 rows. */
+    naira: integer("naira"),
+    maxGdIn: text("max_gd_in"),
+    usdmMax: text("usdm_max"),
+    /** keccak256 of the Paycrest order id, as GoodBuildCashout emits it. */
+    orderRef: text("order_ref"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [uniqueIndex("cash_outs_paycrest").on(t.paycrestId), index("cash_outs_user").on(t.userId)],
 );
 
+/**
+ * `cashout_accounts` (D201): the bank a person cashes out to, saved once after Paycrest confirms the account name, so
+ * every later cash out is one tap. One per person.
+ */
+export const cashoutAccounts = pgTable("cashout_accounts", {
+  userId: uuid("user_id").primaryKey().references(() => users.id, { onDelete: "cascade" }),
+  institution: text("institution").notNull(),
+  institutionName: text("institution_name").notNull(),
+  accountIdentifier: text("account_identifier").notNull(),
+  accountName: text("account_name").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type DailyCompletion = typeof dailyCompletions.$inferSelect;
 export type DailyReward = typeof dailyRewards.$inferSelect;
+export type CashoutAccount = typeof cashoutAccounts.$inferSelect;

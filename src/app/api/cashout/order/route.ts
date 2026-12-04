@@ -11,7 +11,7 @@ const order = z.object({
   accountIdentifier: z.string().trim().regex(/^\d{10}$/),
   accountName: z.string().trim().min(2).max(120),
 });
-const deposit = z.object({ paycrestId: z.string().min(4).max(100), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
+const deposit = z.object({ orderId: z.string().min(4).max(100), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
 
 /** Create a Paycrest order for the signed-in person. The refund address is their own wallet, never one from the request. */
 export async function POST(request: Request) {
@@ -38,7 +38,7 @@ export async function PATCH(request: Request) {
     const session = await requireSession();
     const parsed = deposit.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
-    await recordDeposit(await getDb(), session.user.id, parsed.data.paycrestId, parsed.data.txHash);
+    await recordDeposit(await getDb(), session.user.id, parsed.data.orderId, parsed.data.txHash);
     return NextResponse.json({ ok: true });
   } catch (error) {
     return errorResponse(error);

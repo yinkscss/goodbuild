@@ -20,7 +20,7 @@ export const CASHOUT_TOKEN = { symbol: "USDC", address: "0xcebA9300f2b948710d265
 
 export class CashOutError extends Error {
   constructor(
-    public code: "off" | "too_small" | "bad_account" | "paycrest",
+    public code: "off" | "too_small" | "bad_account" | "provider",
     message: string,
   ) {
     super(message);
@@ -67,7 +67,7 @@ export async function createCashOut(db: Db, userId: string, input: OrderInput, d
   });
   const json = (await res.json().catch(() => null)) as { message?: string; data?: { id?: string; providerAccount?: { receiveAddress?: string; amountToTransfer?: string; validUntil?: string; currency?: string } } } | null;
   const acct = json?.data?.providerAccount;
-  if (!res.ok || !json?.data?.id || !acct?.receiveAddress || !acct.amountToTransfer) throw new CashOutError("paycrest", json?.message ? `Paycrest: ${json.message}` : "Paycrest didn't take the order. Try again in a minute.");
+  if (!res.ok || !json?.data?.id || !acct?.receiveAddress || !acct.amountToTransfer) throw new CashOutError("provider", "Cash out didn't go through. Try again in a minute.");
   const order: PaycrestOrder = { id: json.data.id, receiveAddress: acct.receiveAddress, amountToTransfer: acct.amountToTransfer, validUntil: acct.validUntil ?? null, currency: acct.currency ?? CASHOUT_TOKEN.symbol };
   await db.insert(cashOuts).values({
     userId,
