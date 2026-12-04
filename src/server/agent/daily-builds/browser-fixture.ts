@@ -24,12 +24,12 @@ export function launchPilotBrowser() {
 }
 
 /** Keep GoodBuild's publication, sandbox routing and probes. Customize only the test context/page. */
-export function browserWithPageHooks(browser: Browser, setup: PageHook, afterFirstLoad?: PageHook): Browser {
+export function browserWithPageHooks(browser: Browser, setup: PageHook, afterFirstLoad?: PageHook, overrides?: BrowserContextOptions): Browser {
   return new Proxy(browser, {
     get(target, key, receiver) {
       if (key !== "newContext") return Reflect.get(target, key, receiver);
       return async (options?: BrowserContextOptions) => {
-        const context = await target.newContext(options);
+        const context = await target.newContext({ ...options, ...overrides });
         const newPage = context.newPage.bind(context);
         let first = true;
         context.newPage = async () => {

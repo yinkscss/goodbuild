@@ -1,20 +1,114 @@
+import "server-only";
+
 /**
- * Jara (usejara.xyz, github.com/Calebux/jara): airtime, data and power bills paid in G$. Interface only (D197): the
- * client is written once Jara's partner API exists (the Jara PR is tracked separately). Hidden unless JARA_PARTNER=on.
+ * Jara airtime (D198). Jara (usejara.xyz, a GoodBuilders S5 partner) sells Nigerian airtime for G$. Its partner API
+ * (Calebux/jara PR #6, `docs/partner-airtime.md` there) lets a GoodBuild user pay from their own wallet with no Jara
+ * account:
+ *   1. `quoteAirtime` → G$ amount, Jara's treasury (`payTo`) and the paying wallet, valid 15 minutes
+ *   2. the user's wallet sends exactly `gdWei` G$ to `payTo` (GoodBuild never touches the money)
+ *   3. `confirmAirtime(id, txHash)` → Jara reads that transfer on Celo and buys the airtime
+ *   4. `airtimeStatus(id)` until `done` or `refunded`
+ * Server only: JARA_PARTNER_KEY is the key Jara gives us (they keep only its hash). JARA_BASE_URL defaults to
+ * https://usejara.xyz. The cash-out button shows only when JARA_PARTNER is on (another PR).
  */
-export interface JaraAirtimeQuote {
-  network: "mtn" | "airtel" | "glo" | "9mobile";
+
+export type JaraNetwork = "mtn" | "airtel" | "glo" | "9mobile";
+export type JaraOrderStatus = "quoted" | "paid" | "submitted" | "done" | "refund_pending" | "refunded" | "expired";
+
+export interface JaraOrder {
+  id: string;
+  status: JaraOrderStatus;
+  network: JaraNetwork;
+  /** Masked by Jara: 0803•••567. */
   phone: string;
-  naira: number;
-  gdAmount: string;
-  payTo: string;
-  quoteId: string;
+  amountNgn: number;
+  /** G$ as a decimal string, for people. */
+  gd: string;
+  /** G$ in wei: send exactly this. */
+  gdWei: string;
+  /** Jara's treasury: where the G$ goes. */
+  payTo: `0x${string}`;
+  payer: `0x${string}`;
+  /** The G$ token contract. */
+  token: `0x${string}`;
   expiresAt: string;
+  txHash: string | null;
+  refundHash: string | null;
+  explorerUrl: string | null;
+  message: string | null;
 }
 
-export interface JaraClient {
-  quoteAirtime(input: { network: JaraAirtimeQuote["network"]; phone: string; naira: number; wallet: string }): Promise<JaraAirtimeQuote>;
-  confirm(input: { quoteId: string; txHash: string }): Promise<{ status: "pending" | "delivered" | "failed" }>;
+export class JaraError extends Error {
+  constructor(
+    readonly code: "not_configured" | "bad_request" | "not_found" | "retry" | "unavailable",
+    message: string,
+    readonly status = 502,
+  ) {
+    super(message);
+    this.name = "JaraError";
+  }
 }
 
+const DEFAULT_BASE = "https://usejara.xyz";
+export const AIRTIME_MIN_NGN = 50;
+
+function config() {
+  const key = process.env.JARA_PARTNER_KEY?.trim();
+  if (!key) throw new JaraError("not_configured", "Airtime through Jara isn't set up yet.", 503);
+  return { key, base: (process.env.JARA_BASE_URL?.trim() || DEFAULT_BASE).replace(/\/$/, "") };
+}
+
+/** True when the server can talk to Jara. */
+export function jaraConfigured(): boolean {
+  return Boolean(process.env.JARA_PARTNER_KEY?.trim());
+}
+
+async function call<T>(path: string, init: { method: "GET" | "POST"; body?: unknown }, fetchImpl: typeof fetch = fetch): Promise<T> {
+  const { key, base } = config();
+  let res: Response;
+  try {
+    res = await fetchImpl(`${base}${path}`, {
+      method: init.method,
+      headers: { authorization: `Bearer ${key}`, ...(init.body ? { "content-type": "application/json" } : {}) },
+      body: init.body ? JSON.stringify(init.body) : undefined,
+      cache: "no-store",
+      signal: AbortSignal.timeout(65_000),
+    });
+  } catch {
+    throw new JaraError("unavailable", "Jara didn't answer. Try again in a moment.");
+  }
+  const json = (await res.json().catch(() => null)) as (T & { error?: string }) | null;
+  if (res.ok && json) return json;
+  const message = json?.error ?? "Jara couldn't do that right now.";
+  if (res.status === 404) throw new JaraError("not_found", message, 404);
+  if (res.status === 409) throw new JaraError("retry", message, 409);
+  if (res.status === 400 || res.status === 410 || res.status === 429) throw new JaraError("bad_request", message, res.status);
+  if (res.status === 401) throw new JaraError("not_configured", "Jara refused our partner key.", 503);
+  throw new JaraError("unavailable", message, 502);
+}
+
+/** Step 1: price airtime in G$ and fix the wallet that pays. `network` is optional (Jara detects it). */
+export function quoteAirtime(input: { phone: string; amountNgn: number; payer: `0x${string}`; network?: JaraNetwork }, fetchImpl?: typeof fetch): Promise<JaraOrder> {
+  if (!Number.isInteger(input.amountNgn) || input.amountNgn < AIRTIME_MIN_NGN) {
+    return Promise.reject(new JaraError("bad_request", `Airtime starts from ₦${AIRTIME_MIN_NGN}.`, 400));
+  }
+  return call<JaraOrder>("/api/partner/airtime/quote", { method: "POST", body: input }, fetchImpl);
+}
+
+/** Step 3: the user's wallet sent the G$. Jara verifies it on Celo and buys. Safe to repeat; `retry` means not mined yet. */
+export function confirmAirtime(id: string, txHash: `0x${string}`, fetchImpl?: typeof fetch): Promise<JaraOrder> {
+  return call<JaraOrder>("/api/partner/airtime/confirm", { method: "POST", body: { id, txHash } }, fetchImpl);
+}
+
+/** Step 4: where an order is. */
+export function airtimeStatus(id: string, fetchImpl?: typeof fetch): Promise<JaraOrder> {
+  return call<JaraOrder>(`/api/partner/airtime/${encodeURIComponent(id)}`, { method: "GET" }, fetchImpl);
+}
+
+/** Finished for the user: delivered, refunded, or never paid. */
+export function isFinal(status: JaraOrderStatus): boolean {
+  return status === "done" || status === "refunded" || status === "expired";
+}
+
+/** The airtime option shows only when switched on (D197): JARA_PARTNER=on. */
 export const jaraEnabled = (env: Record<string, string | undefined> = process.env) => env.JARA_PARTNER?.trim() === "on";

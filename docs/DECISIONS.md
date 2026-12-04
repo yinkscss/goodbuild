@@ -2459,3 +2459,9 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Cash out:** `src/server/cashout/paycrest.ts`. Naira-denominated USDC order on Celo created server side (`PAYCREST_API_KEY`), refund to the person's own wallet, the person's wallet sends the USDC to Paycrest's receive address, signed webhook at `/api/paycrest/webhook` (`PAYCREST_API_SECRET`). From ₦1,000. **Gap:** there is no in-app G$→USDC swap yet; the sheet says to swap first (for example in the Mento app).
 - **Pages:** Home's "Today's build" card, `/home/daily` (path, day with editable parts and preview, one-tap run, reward with Share and Add to showcase, cash out), public `/showcase`, the drawer and sidebar item and the streak ring on the profile picture. All hidden while `DAILY_BUILD` is not `on`. Jara airtime is an interface only (`src/server/partners/jara.ts`), hidden behind `NEXT_PUBLIC_JARA_PARTNER`.
 - **Not verified:** a real mainnet day end to end (contract not deployed yet), a real Paycrest order and webhook, the institutions endpoint on v2, and on a real phone.
+
+### D198. Airtime for G$ through Jara's partner API (4 Dec 2026)
+- **Decided by:** the owner (4 Dec 2026), after speaking with Jara's founder. The API design is mine.
+- **What:** a partner API proposed to Jara ([Calebux/jara#6](https://github.com/Calebux/jara/pull/6)) and our typed client `src/server/partners/jara.ts`. The user's own wallet pays Jara's treasury the quoted G$; Jara verifies the transfer on Celo and buys the airtime with its own provider and refund rules. GoodBuild never holds the money and never sees Jara's provider keys.
+- **Why:** the daily build's cash-out sheet offers "Buy airtime, with Jara" next to the bank cash-out (D196).
+- **Not done:** the cash-out button (behind `JARA_PARTNER`), data bundles. Docs: [PARTNERS.md](PARTNERS.md).
