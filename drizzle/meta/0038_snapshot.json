@@ -1,5 +1,5 @@
 {
-  "id": "9203a018-7a92-49c8-ab6d-192ca96357cc",
+  "id": "dca9054a-39d0-43cf-adab-135afc1eecd8",
   "prevId": "9ac8e20d-50e0-4b2c-8048-c2bc6134205d",
   "version": "7",
   "dialect": "postgresql",
@@ -3204,7 +3204,7 @@
       "checkConstraints": {
         "app_settings_key_known": {
           "name": "app_settings_key_known",
-          "value": "\"app_settings\".\"key\" in ('mainnet_access', 'gas_grants', 'gas_deploy_grants')"
+          "value": "\"app_settings\".\"key\" in ('mainnet_access', 'gas_grants', 'gas_deploy_grants', 'daily_rewards')"
         }
       },
       "isRLSEnabled": false

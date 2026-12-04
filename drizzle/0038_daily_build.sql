@@ -58,6 +58,7 @@ CREATE TABLE "daily_showcase" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+ALTER TABLE "app_settings" DROP CONSTRAINT "app_settings_key_known";--> statement-breakpoint
 ALTER TABLE "cash_outs" ADD CONSTRAINT "cash_outs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "daily_completions" ADD CONSTRAINT "daily_completions_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "daily_completions" ADD CONSTRAINT "daily_completions_project_id_projects_id_fk" FOREIGN KEY ("project_id") REFERENCES "public"."projects"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
@@ -72,4 +73,5 @@ CREATE INDEX "daily_completions_user" ON "daily_completions" USING btree ("user_
 CREATE UNIQUE INDEX "daily_rewards_key" ON "daily_rewards" USING btree ("idempotency_key");--> statement-breakpoint
 CREATE INDEX "daily_rewards_day" ON "daily_rewards" USING btree ("gd_day");--> statement-breakpoint
 CREATE UNIQUE INDEX "daily_showcase_user_day" ON "daily_showcase" USING btree ("user_id","day");--> statement-breakpoint
-CREATE INDEX "daily_showcase_created" ON "daily_showcase" USING btree ("created_at");
+CREATE INDEX "daily_showcase_created" ON "daily_showcase" USING btree ("created_at");--> statement-breakpoint
+ALTER TABLE "app_settings" ADD CONSTRAINT "app_settings_key_known" CHECK ("app_settings"."key" in ('mainnet_access', 'gas_grants', 'gas_deploy_grants', 'daily_rewards'));
