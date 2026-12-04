@@ -2,8 +2,7 @@ import "server-only";
 
 import { encodeFunctionData, type Address, type Hex } from "viem";
 
-import { kickWorker } from "@/server/jobs";
-import { startTurn } from "@/server/jobs/jobs";
+import { modelClient } from "@/server/agent";
 import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
@@ -19,13 +18,13 @@ import { CHAIN_ID, DailyError, prepareDay, type DailyTx } from "./service";
 
 export const readIdentity = readGoodIdentityOnCelo;
 
-export function startEditFor(db: Db, userId: string) {
-  return async (projectId: string, prompt: string) => {
-    const started = await startTurn(db, { projectId, userId, mode: "build", prompt, intake: false }, process.env, { readIdentity: readGoodIdentityOnCelo });
-    if ("refused" in started) return { refused: started.refused.message };
-    kickWorker();
-    return { jobId: started.job.id };
-  };
+/** The cheap model for the rare value code can't apply as typed (D206). Absent in dev with no keys: such a value stays as designed. */
+export function rewriteModel() {
+  try {
+    return process.env.DEEPSEEK_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GOODBUILD_DEMO_MODEL === "1" ? modelClient() : null;
+  } catch {
+    return null;
+  }
 }
 
 export const prepareFor = (db: Db, user: { id: string; wallet: string }) => (projectId: string) =>

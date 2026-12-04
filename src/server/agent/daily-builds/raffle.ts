@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { entries, nft, sol } from "./app-contracts";
+import { entries, nft, publisher, sol } from "./app-contracts";
 
 export const raffle = campusApp({
   day: 15, id: "raffle", name: "Library Draw",
@@ -24,7 +24,7 @@ export const raffle = campusApp({
   .intro { min-height: 340px; }
 }
 `,
-  contract: "nft", contractName: "LibraryDraw", manifest: [{ name: "LibraryDraw", args: {} }],
+  contract: "nft", contractName: "LibraryDraw", manifest: [{ name: "LibraryDraw", args: { owner_: publisher } }],
   solidity: sol + nft + `
 error EntriesClosed();
 error NoPendingDraw();
@@ -37,7 +37,7 @@ ${entries}
     uint256 public winningSlip;
     event Drawn(uint256 indexed id, address indexed winner, bytes32 entropy);
 
-    constructor() CampusCredential("Library Draw Slip", "SLIP", IERC20(address(0)), 0, 500) {
+    constructor(address owner_) CampusCredential("Library Draw Slip", "SLIP", IERC20(address(0)), 0, 500, owner_) {
         drawBlock = block.number + 600;
     }
 

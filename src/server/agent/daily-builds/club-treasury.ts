@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { amountField, assets, entries, idField, personField, sol, titleField } from "./app-contracts";
+import { amountField, assets, entries, gd, idField, personField, publisher, sol, titleField } from "./app-contracts";
 
 export const clubTreasury = campusApp({
   day: 21, id: "club-treasury", name: "Dues & Decisions",
@@ -24,7 +24,7 @@ export const clubTreasury = campusApp({
   .metrics dl { display: grid; }
 }
 `,
-  contract: "governance", contractName: "ClubTreasury",
+  contract: "governance", contractName: "ClubTreasury", manifest: [{ name: "ClubTreasury", args: { gd_: gd, founder_: publisher } }],
   solidity: sol + assets + `
 import {GoodGovernor} from "./goodbuild/GoodGovernor.sol";
 import {GoodVotesToken} from "./goodbuild/GoodVotesToken.sol";
@@ -50,7 +50,7 @@ ${entries}
     IERC20 public immutable gd;
     Motion[] private motions;
 
-    constructor(IERC20 gd_) GoodGovernor("Engineering Society Treasury", IVotes(address(new ClubSeatVotes(msg.sender))), 60, 3 days, 1 ether, 50) {
+    constructor(IERC20 gd_, address founder_) GoodGovernor("Engineering Society Treasury", IVotes(address(new ClubSeatVotes(founder_))), 60, 3 days, 1 ether, 50) {
         gd = gd_;
     }
 

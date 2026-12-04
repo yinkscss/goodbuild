@@ -25,8 +25,8 @@ export interface RunResult {
 }
 
 const STEPS: RunStep[] = [
-  { key: "edit", title: "The AI makes your changes", detail: "Only the parts you highlighted", state: "pending" },
-  { key: "check", title: "Check it runs", detail: "The finished product with your changes", state: "pending" },
+  { key: "edit", title: "Making your changes", detail: "Your name, colour and words go straight in", state: "pending" },
+  { key: "check", title: "Quick check", detail: "The finished product with your changes", state: "pending" },
   { key: "live", title: "Put it live on Celo", detail: "One transaction from your wallet", state: "pending" },
   { key: "pay", title: "Send your G$", detail: "From the GoodBuild rewards wallet", state: "pending" },
 ];
@@ -54,6 +54,8 @@ const post = async <T,>(url: string, body: unknown, method = "POST"): Promise<{ 
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
   return { ok: res.ok, status: res.status, json: (await res.json().catch(() => ({}))) as T & { error?: string; message?: string } };
 };
+/** Shown when the server gives no reason. Nothing was sent from the wallet, and the same project is picked up again (D206). */
+const DEPLOY_RETRY = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again.";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slugFor = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "build"}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -87,17 +89,20 @@ export function useDailyRun() {
         mark("edit", "run");
         let projectId = project.current;
         let jobId: string | null = null;
+        let edited = false;
         if (!projectId) {
-          const started = await post<{ projectId: string; jobId: string | null; note: string | null; slug?: string; name?: string }>("/api/daily/start", { day: input.day, changes: input.changes });
+          const started = await post<{ projectId: string; jobId: string | null; note: string | null; slug?: string; name?: string; edits?: Array<{ how: string }> }>("/api/daily/start", { day: input.day, changes: input.changes });
           if (!started.ok) throw new Error(started.json.message ?? "We couldn't start today's build.");
           projectId = started.json.projectId;
           slug.current = started.json.slug ?? null;
           appName.current = started.json.name ?? null;
           project.current = projectId;
           jobId = started.json.jobId;
+          edited = Boolean(started.json.edits?.some((e) => e.how !== "kept")) || Boolean(jobId);
           if (started.json.note) mark("edit", "skipped", started.json.note);
         }
         if (jobId) {
+          // Older servers queued a builder turn; this server applies the changes before it answers (D206).
           for (let i = 0; i < 240; i++) {
             const res = await fetch(`/api/daily/job?jobId=${jobId}`, { cache: "no-store", credentials: "same-origin" });
             const status = ((await res.json().catch(() => ({}))) as { status?: string }).status;
@@ -109,7 +114,7 @@ export function useDailyRun() {
             await wait(3000);
           }
         }
-        setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: jobId ? "ok" : "skipped", detail: jobId ? x.detail : "Nothing changed: the finished version goes live" } : x)));
+        setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: edited ? "ok" : "skipped", detail: edited ? "Done" : "Nothing changed: the finished version goes live" } : x)));
         mark("check", "ok");
 
         // 2. Today's UBI, when it's due: it counts toward the day. Never blocks the build.
@@ -120,7 +125,7 @@ export function useDailyRun() {
         let hash = saved(projectId);
         if (!hash) {
           const prepared = await post<{ to: `0x${string}`; data: Hex; chainId: number }>("/api/daily/prepare", { projectId });
-          if (!prepared.ok) throw new Error(prepared.json.message ?? "We couldn't prepare today's transaction.");
+          if (!prepared.ok) throw new Error(prepared.json.message ?? DEPLOY_RETRY);
           const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
           if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
           const client = await auth.getWalletClient();

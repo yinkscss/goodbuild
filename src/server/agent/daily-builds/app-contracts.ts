@@ -30,15 +30,19 @@ contract CampusPot is GoodSavings {
 }
 
 error InvalidContribution();
+error InvalidPublisher();
 
 abstract contract PooledCampusApp is ReentrancyGuard {
     using SafeERC20 for IERC20;
     IERC20 public immutable gd;
     CampusPot public immutable pot;
     address public immutable publisher;
-    constructor(IERC20 gd_, string memory goal) {
+    // The person's own wallet, passed in: the app is deployed by GoodBuild's daily contract (CREATE2), so
+    // msg.sender here would be that contract, and nobody could ever use the publisher's functions.
+    constructor(IERC20 gd_, string memory goal, address publisher_) {
+        if (publisher_ == address(0)) revert InvalidPublisher();
         gd = gd_;
-        publisher = msg.sender;
+        publisher = publisher_;
         pot = new CampusPot(gd_);
         pot.createGoal(goal, 0, 0);
     }
@@ -65,8 +69,9 @@ error CredentialIsNonTransferable();
 abstract contract CampusCredential is GoodNFT {
     mapping(address => uint256) public credentialOf;
 
-    constructor(string memory name_, string memory symbol_, IERC20 token_, uint256 price_, uint256 cap_)
-        GoodNFT(name_, symbol_, token_, price_, cap_, 1, "", msg.sender) {}
+    // owner_ is the person's own wallet, never msg.sender: the daily contract deploys this with CREATE2.
+    constructor(string memory name_, string memory symbol_, IERC20 token_, uint256 price_, uint256 cap_, address owner_)
+        GoodNFT(name_, symbol_, token_, price_, cap_, 1, "", owner_) {}
 
     function _update(address to, uint256 id, address auth) internal virtual override returns (address) {
         if (!(_ownerOf(id) == address(0) && to != address(0))) revert CredentialIsNonTransferable();

@@ -6,6 +6,9 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Home shows the streak card first; `/home/daily` is streak + earnings, one "Start day N" card, a strip of days and "See all 28" (`src/components/daily/streak-view.tsx`). Fixed the phone overflow (an auto-width grid column). A name gate (#226) belongs on Build today (the real start) and can also wrap `StartDayButton`. No migration.
 - Overflow check: `BASE_URL=... node scripts/check-overflow.mjs` (previews: `/dev/preview?daily=...`) and `--live` with `GB_SESSION` from `scripts/demo-session.mjs` against a dev server with `DAILY_BUILD=on`. **Not checked on a real phone.**
 
+## The daily build's fast path and the bounded owner-review exemption (4 Dec 2026, D206, branch `claude/daily-fast-path`)
+- Changes are applied in code (`src/server/daily-build/edits.ts`), the AI only rewrites a value code can't apply (`slot-ai.ts`, 20 s). Contract hash stored in `daily_sources` (migration 0040); `src/server/daily-build/source.ts` and `shipped.ts`; gate in `src/server/deploy/service.ts`. All 28 previews in `public/daily/*.jpg`. Products with a publisher, owner or founder take the person's wallet as a constructor argument (`${DEPLOYER}`, filled from the session in `prepareDay`), because GoodBuildDaily deploys them. Tests: `edits.test.ts`, `fast-path.test.ts`, `owner.test.ts` (CREATE2 through GoodBuildDaily in a local EVM). Not verified on a real mainnet day.
+
 ## Airtime for G$ in the cash-out sheet (4 Dec 2026, D203, branch `claude/jara-airtime-flow`)
 - "Buy airtime" step in `src/components/daily/airtime.tsx`, routes `/api/airtime/{quote,confirm,status}`, runtime switch `airtime` in `/api/cashout/summary` (needs `JARA_PARTNER_KEY`; `JARA_PARTNER=off` hides it). No migration. Tested with a mocked Jara and a fake wallet; **not run against Jara's real API or a real purchase**. Setup: docs/PARTNERS.md. Preview: `/dev/preview?airtime=form|done|refunded|...`.
 

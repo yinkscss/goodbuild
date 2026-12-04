@@ -68,7 +68,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
               <p className="eyebrow mt-6">Make it yours</p>
               <MakeItYours sentence={product.sentence} slots={product.slots} values={values} onChange={(key, v) => setValues((cur) => ({ ...cur, [key]: v }))} />
               <p className="mt-3 flex items-center gap-2 text-xs text-grey-600">
-                <span className="size-2 rounded-full bg-pink motion-safe:animate-pulse" aria-hidden /> Tap a highlighted part to change it. The AI makes that change for you.
+                <span className="size-2 rounded-full bg-pink motion-safe:animate-pulse" aria-hidden /> Tap a highlighted part to change it. Your changes go in instantly.
               </p>
             </>
           )}

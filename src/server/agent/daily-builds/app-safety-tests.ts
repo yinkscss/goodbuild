@@ -33,10 +33,21 @@ interface CustodyCase {
   nested: string;
   state: string;
   extra?: string;
+  /**
+   * The person's role, when the app has one: the constructor takes their wallet (here the test contract) because
+   * GoodBuild's daily contract deploys the app, so msg.sender in the constructor is never the person. These lines check
+   * the wallet passed in holds the role and can use it.
+   */
+  owner?: string;
 }
 
 const custodyChecks: Record<string, CustodyCase> = {
   AfterClassTips: {
+    owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");
+        app.leaveTip(10 ether, "Thanks");
+        uint256 before = gd.balanceOf(address(this));
+        app.collectTips();
+        assertEq(gd.balanceOf(address(this)), before + 10 ether, "the publisher collected the tips");`,
     access: `app.leaveTip(10 ether, "Thanks");
         expectRevert(guest, address(app), abi.encodeCall(app.collectTips, ()), "only the publisher collects");
         assertEq(app.available(), 10 ether, "tip remains collectible");`,
@@ -45,6 +56,10 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(app.tipped(), 10 ether, "recorded exactly one tip");',
   },
   StudioTicket: {
+    owner: `assertEq(app.owner(), address(this), "the wallet passed in owns the tickets");
+        app.mint();
+        app.checkIn(1, address(this));
+        assertEq(app.admissions(), 1, "the owner checked a holder in");`,
     access: `app.mint();
         expectRevert(guest, address(app), abi.encodeCall(app.checkIn, (1, address(this))), "only the door crew can check in");
         expectRevert(guest, address(app), abi.encodeWithSignature("withdraw(address)", address(guest)), "only the publisher collects sales");`,
@@ -53,6 +68,7 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(app.totalMinted(), 1, "minted exactly one ticket");',
   },
   HostelAjo: {
+    owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");`,
     setup: `app.join();
         guest.exec(address(app), abi.encodeCall(app.join, ()));
         another.exec(address(app), abi.encodeCall(app.join, ()));`,
@@ -64,6 +80,7 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(app.potAmount(), 200 ether, "same member credited once");',
   },
   LabLightFund: {
+    owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");`,
     access: `app.pledge(500 ether);
         expectRevert(guest, address(app), abi.encodeCall(app.collectFund, ()), "only the publisher can collect a successful campaign");
         expectRevert(guest, address(app.pot()), abi.encodeWithSignature("withdraw(uint256,uint256)", 1, 500 ether), "the pledge stays in custody");`,
@@ -78,6 +95,7 @@ const custodyChecks: Record<string, CustodyCase> = {
     }`,
   },
   DepartmentBounties: {
+    owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");`,
     access: `app.postTask("Flyer", 250 ether);
         expectRevert(guest, address(app), abi.encodeCall(app.cancelTask, (1)), "stranger cannot cancel a task");
         expectRevert(guest, address(app), abi.encodeCall(app.approveWork, (1, address(guest))), "stranger cannot pay themselves");
@@ -105,6 +123,7 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(gd.balanceOf(address(guest)), 10100 ether, "recipient paid once");',
   },
   ClubTreasury: {
+    owner: `assertEq(ERC20(address(app.token())).balanceOf(address(this)), 100 ether, "the wallet passed in holds the founding votes");`,
     access: `app.fundTreasury(600 ether);
         expectRevert(guest, address(app), abi.encodeCall(app.pay, (address(guest), 600 ether)), "treasury requires a successful vote");
         assertEq(gd.balanceOf(address(app)), 600 ether, "unapproved funds stayed in the treasury");`,
@@ -113,6 +132,12 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(gd.balanceOf(address(app)), 600 ether, "received exactly one transfer");',
   },
   WorkshopPass: {
+    owner: `assertEq(app.owner(), address(this), "the wallet passed in owns the pass");
+        guest.exec(address(gd), abi.encodeWithSignature("approve(address,uint256)", address(app), 900 ether));
+        guest.exec(address(app), abi.encodeWithSignature("mint()"));
+        uint256 before = gd.balanceOf(address(this));
+        guest.exec(address(app), abi.encodeCall(app.renew, ()));
+        assertEq(gd.balanceOf(address(this)), before + 450 ether, "a renewal pays the owner's wallet");`,
     setup: "app.mint();",
     access: `expectRevert(guest, address(app), abi.encodeWithSignature("withdraw(address)", address(guest)), "only the publisher collects mint sales");
         expectRevert(guest, address(app), abi.encodeCall(app.renew, ()), "membership must be minted first");`,
@@ -121,6 +146,8 @@ const custodyChecks: Record<string, CustodyCase> = {
     state: 'assertEq(app.expires(address(this)), block.timestamp + 60 days, "extended by just one month");',
   },
   CampusLockStake: {
+    owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");
+        assertGt(app.pool().finishAt(), block.timestamp, "the publisher started the rewards");`,
     setup: "app.startRewards(1000 ether);",
     access: `expectRevert(guest, address(app), abi.encodeCall(app.startRewards, (100 ether)), "only the publisher funds rewards");
         app.lockStake(100 ether);
@@ -152,7 +179,7 @@ contract ${name}Test is Test, PaymentObserver {
 
     function setUp() public {
         gd = new CallbackDollar();
-        app = new ${name}(gd);
+        app = new ${name}(gd${tests.owner ? ", address(this)" : ""});
         guest = newActor();
         another = newActor();
         gd.mint(address(this), 10000 ether);
@@ -178,6 +205,10 @@ contract ${name}Test is Test, PaymentObserver {
         try ${tests.nested} {} catch { nestedBlocked = true; }
     }
 
+    ${tests.owner ? `function testOwnerIsTheWalletPassedIn() public {
+        ${tests.owner}
+    }` : ""}
+
     ${tests.extra ?? ""}
 }
 `;
@@ -195,7 +226,16 @@ contract ${name}Test is Test {
     ${name} private app;
     uint256 public receiverCallbacks;
 
-    function setUp() public { app = new ${name}(); }
+    // The wallet that owns the app is passed in (GoodBuild's daily contract deploys it, so it can't be msg.sender).
+    function setUp() public { app = new ${name}(address(this)); }
+
+    function testOwnerIsTheWalletPassedIn() public {
+        assertEq(app.owner(), address(this), "the wallet passed in owns the app");
+        ${badge ? `Actor reporter = newActor();
+        app.approveReporter(address(reporter));
+        reporter.exec(address(app), abi.encodeWithSignature("mint()"));
+        assertEq(app.totalMinted(), 1, "the owner approved a reporter, who minted");` : ""}
+    }
 
     function testExploitUnauthorizedCall() public {
         Actor guest = newActor();

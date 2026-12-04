@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { amountField, entries, pool, sol } from "./app-contracts";
+import { amountField, entries, gd, pool, publisher, sol } from "./app-contracts";
 
 export const tipJar = campusApp({
   day: 1, id: "tip-jar", name: "After Class Tips",
@@ -20,7 +20,7 @@ export const tipJar = campusApp({
   .intro h1 { font-style: italic; }
 }
 `,
-  contract: "savings", contractName: "AfterClassTips",
+  contract: "savings", contractName: "AfterClassTips", manifest: [{ name: "AfterClassTips", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + pool + `
 error InvalidTipNote();
 error TipsUnavailable();
@@ -31,7 +31,7 @@ ${entries}
     uint256 public tipped;
     uint256 public available;
 
-    constructor(IERC20 gd_) PooledCampusApp(gd_, "Revision crew tip jar") {}
+    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Revision crew tip jar", publisher_) {}
 
     function leaveTip(uint256 amount, string calldata message) external nonReentrant {
         if (!(bytes(message).length > 0 && bytes(message).length <= 96)) revert InvalidTipNote();

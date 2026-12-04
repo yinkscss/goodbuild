@@ -281,6 +281,13 @@
       "when": 1796345034329,
       "tag": "0039_one_tap_cashout",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796412695584,
+      "tag": "0040_daily_sources",
+      "breakpoints": true
     }
   ]
 }

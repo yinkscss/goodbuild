@@ -129,6 +129,21 @@ export const cashoutAccounts = pgTable("cashout_accounts", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/**
+ * `daily_sources` (D206): what GoodBuild shipped for one daily project. Written only by the server when the day starts.
+ * `contract_hash` is the hash of every file under `contracts/` after the deterministic rename and text edits (never the
+ * AI's). The deploy service waives its owner-review gate only while the project's contracts still hash to this, byte for
+ * byte. `changes_key` lets a retry of the same day resume the same project instead of starting a second one.
+ */
+export const dailySources = pgTable("daily_sources", {
+  projectId: uuid("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  day: integer("day").notNull(),
+  contractHash: text("contract_hash").notNull(),
+  changesKey: text("changes_key").notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export type DailyCompletion = typeof dailyCompletions.$inferSelect;
 export type DailyReward = typeof dailyRewards.$inferSelect;
 export type CashoutAccount = typeof cashoutAccounts.$inferSelect;
