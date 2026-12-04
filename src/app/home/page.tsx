@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { connection } from "next/server";
 
 import { AppShell } from "@/components/home/app-shell";
 import { Greeting, HomePrompt, HomePromptProvider, NewBuildButton } from "@/components/home/home-prompt";
@@ -16,14 +17,13 @@ export const metadata = { title: "Home · GoodBuild" };
 
 /** Logged-in home (design/app/b-home.html). */
 export default function HomePage() {
-  const daily = dailyBuildEnabled();
   return (
     <HomePromptProvider>
       <AppShell active="home" newBuild={<NewBuildButton />}>
-        {daily && <TodayBuildCard />}
-        <div className={daily ? "mt-8" : undefined}>
-          <Greeting />
-        </div>
+        <Suspense fallback={<div className="skeleton mb-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
+          <StreakFirst />
+        </Suspense>
+        <Greeting />
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">
           What are we
           <br />
@@ -46,6 +46,16 @@ export default function HomePage() {
       </AppShell>
     </HomePromptProvider>
   );
+}
+
+/**
+ * D205: the streak card, first on Home. DAILY_BUILD is a runtime variable (it is not passed to the Docker build), so it
+ * is read after `connection()` inside Suspense. Read in the page body it would be baked into the prerendered shell as
+ * "off" and the card would never show in production.
+ */
+async function StreakFirst() {
+  await connection();
+  return dailyBuildEnabled() ? <TodayBuildCard className="mb-8" /> : null;
 }
 
 async function Prompt() {
