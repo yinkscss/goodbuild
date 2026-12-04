@@ -50,9 +50,7 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
         if (build.kind === "game") {
           await ready.click();
           await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
-          if (build.id === "brick-breaker") {
-            await scoreInGame(page, build.id);
-          } else if (build.id === "stack-tower") {
+          if (build.id === "stack-tower") {
             // The first crate is already moving. Wait through the release debounce, then drop.
             await page.waitForTimeout(220);
             await scoreInGame(page, build.id);
@@ -78,7 +76,7 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
           console.info(build.id + " frame sample", pace);
           expect(pace.fps, build.id + " phone frame sample").toBeGreaterThanOrEqual(58);
 
-          if (build.id !== "brick-breaker") {
+          {
             if (await page.locator("canvas[data-game-canvas]").count() && build.id !== "stack-tower") {
               await scoreInGame(page, build.id);
               if (build.id === "snake") await steerWithTouch(page, build.id);
