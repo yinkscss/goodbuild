@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { amountField, entries, idField, personField, pool, sol, titleField } from "./app-contracts";
+import { amountField, entries, gd, idField, personField, pool, publisher, sol, titleField } from "./app-contracts";
 
 export const bountyBoard = campusApp({
   day: 13, id: "bounty-board", name: "Department Task Board",
@@ -23,7 +23,7 @@ export const bountyBoard = campusApp({
   .intro { min-height: 210px; }
 }
 `,
-  contract: "savings", contractName: "DepartmentBounties",
+  contract: "savings", contractName: "DepartmentBounties", manifest: [{ name: "DepartmentBounties", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + pool + `
 error InvalidTaskTitle();
 error TaskUnavailable();
@@ -43,7 +43,7 @@ ${entries}
     event WorkSubmitted(uint256 indexed id, address indexed applicant, string delivery);
     event WorkPaid(uint256 indexed id, address indexed applicant);
 
-    constructor(IERC20 gd_) PooledCampusApp(gd_, "Department task rewards") {}
+    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Department task rewards", publisher_) {}
 
     function postTask(string calldata title, uint256 reward) external nonReentrant {
         if (!(bytes(title).length > 0 && bytes(title).length <= 96)) revert InvalidTaskTitle();

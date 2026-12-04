@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { entries, nft, personField, sol } from "./app-contracts";
+import { entries, nft, personField, publisher, sol } from "./app-contracts";
 
 export const memberBadges = campusApp({
   day: 11, id: "member-badges", name: "Press Club Badges",
@@ -22,7 +22,7 @@ export const memberBadges = campusApp({
   .intro { min-height: 240px; display: grid; place-content: center; }
 }
 `,
-  contract: "nft", contractName: "NewsroomBadge", manifest: [{ name: "NewsroomBadge", args: {} }],
+  contract: "nft", contractName: "NewsroomBadge", manifest: [{ name: "NewsroomBadge", args: { owner_: publisher } }],
   solidity: sol + nft + `
 error InvalidReporterWallet();
 error ReporterNotOnRoster();
@@ -32,8 +32,8 @@ ${entries}
     mapping(address => bool) public approved;
     event RosterApproved(address indexed reporter);
 
-    constructor() CampusCredential("Campus Press Club Badge", "PRESS", IERC20(address(0)), 0, 100) {
-        approved[msg.sender] = true;
+    constructor(address owner_) CampusCredential("Campus Press Club Badge", "PRESS", IERC20(address(0)), 0, 100, owner_) {
+        approved[owner_] = true;
     }
 
     function approveReporter(address reporter) external onlyOwner {

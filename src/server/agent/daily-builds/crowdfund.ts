@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { amountField, entries, pool, sol } from "./app-contracts";
+import { amountField, entries, gd, pool, publisher, sol } from "./app-contracts";
 
 export const crowdfund = campusApp({
   day: 9, id: "crowdfund", name: "Lab Light Fund",
@@ -25,7 +25,7 @@ export const crowdfund = campusApp({
   .intro { min-height: 230px; }
 }
 `,
-  contract: "savings", contractName: "LabLightFund",
+  contract: "savings", contractName: "LabLightFund", manifest: [{ name: "LabLightFund", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + pool + `
 error PledgesClosed();
 error RefundsUnavailable();
@@ -41,7 +41,7 @@ ${entries}
     mapping(address => uint256) public pledged;
     Entry[] private ledger;
 
-    constructor(IERC20 gd_) PooledCampusApp(gd_, "Lab 3 rechargeable lamps") {
+    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Lab 3 rechargeable lamps", publisher_) {
         deadline = block.timestamp + 14 days;
     }
 

@@ -3,7 +3,7 @@ import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { encodeDeployData, getAddress, keccak256, toHex, zeroAddress, type Address, type Hex } from "viem";
+import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
 
@@ -295,15 +295,18 @@ export interface DailyTx {
 }
 
 /**
- * The product's creation code with its constructor arguments. Eleven of the fourteen contracts take the G$ token
- * (`gd_: ${GOODDOLLAR}` in their manifest), which is the only reference a one-step product may use: no other contract,
- * no deployer (the day's contract deploys it, so there is no "deployer" to name).
+ * The product's creation code with its constructor arguments. Most contracts take the G$ token (`gd_: ${GOODDOLLAR}`),
+ * and every product with an owner, publisher or founder takes that wallet (`${DEPLOYER}`) (D206). GoodBuildDaily
+ * deploys the product with CREATE2, so `msg.sender` in its constructor is the daily contract, never the person:
+ * the person's wallet has to be an argument. `${DEPLOYER}` is filled with `wallet`, the signed-in session's wallet
+ * (never a value from the request), which is also the only account whose `complete` call can deploy this exact code
+ * at the predicted address. No other reference is allowed in a one-step product.
  */
-export function withConstructorArgs(step: DeployPlan["steps"][number], plan: Pick<DeployPlan, "gooddollar" | "chainId">): Hex {
+export function withConstructorArgs(step: DeployPlan["steps"][number], plan: Pick<DeployPlan, "gooddollar" | "chainId">, wallet: Address): Hex {
   const names = Object.keys(step.args);
   if (!names.length) return step.bytecode;
-  for (const v of Object.values(step.args)) for (const { ref } of referencesIn(v)) if (!ref || ref.kind !== "gooddollar") throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
-  const args = resolveArgs({ name: step.name, args: step.args, dependsOn: step.dependsOn }, step.abi, { deployed: {}, gooddollar: plan.gooddollar, deployer: zeroAddress, chainId: plan.chainId });
+  for (const v of Object.values(step.args)) for (const { ref } of referencesIn(v)) if (!ref || (ref.kind !== "gooddollar" && ref.kind !== "deployer")) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
+  const args = resolveArgs({ name: step.name, args: step.args, dependsOn: step.dependsOn }, step.abi, { deployed: {}, gooddollar: plan.gooddollar, deployer: getAddress(wallet), chainId: plan.chainId });
   return encodeDeployData({ abi: step.abi, bytecode: step.bytecode, args });
 }
 
@@ -350,7 +353,7 @@ export async function prepareDay(db: Db, user: { id: string; wallet: string }, p
   const roots = plan.steps.filter((s) => !plan.steps.some((o) => o.dependsOn.includes(s.name)) || plan.steps.length === 1);
   const step = plan.steps.length === 1 ? plan.steps[0] : roots.find((s) => s.dependsOn.length === 0);
   if (!step || step.dependsOn.length) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
-  const creationCode = withConstructorArgs(step, plan);
+  const creationCode = withConstructorArgs(step, plan, getAddress(user.wallet));
   return { to, day: build.day, creationCode, salt, predicted: predictDeploy(to, getAddress(user.wallet), creationCode, salt), contractName: step.name, plan };
 }
 
