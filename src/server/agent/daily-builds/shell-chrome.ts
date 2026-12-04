@@ -287,11 +287,12 @@ export default function App() {
 
   function update(next: State, input = true) {
     if (session.active.current !== "playing" || !latest.current || latest.current === next) return;
-    const gained = next.score > latest.current.score;
+    const gained = next.score - latest.current.score;
+    // Small gains (a first look at a card, a letter in place) only tick; real points ring the coin.
     if (input) {
       moved();
-      if (gained) { sound.coin(); buzz(15); } else sound.tap();
-    } else if (gained) sound.coin();
+      if (gained >= 5) { sound.coin(); buzz(15); } else sound.tap();
+    } else if (gained >= 5) sound.coin();
     latest.current = next;
     setState(next);
     probe(next.score);
