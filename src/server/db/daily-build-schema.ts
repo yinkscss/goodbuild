@@ -1,0 +1,114 @@
+import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+
+import { projects, users } from "./schema";
+
+/**
+ * The 28-day build (D196, D197).
+ *
+ * `daily_completions`: one row per finished day, written only after the person's own `GoodBuildDaily.complete`
+ * transaction is read from Celo. One per GoodDollar identity (root) per GoodDollar day, and each transaction once.
+ */
+export const dailyCompletions = pgTable(
+  "daily_completions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    root: text("root").notNull(),
+    /** GoodDollar day, `2026-12-04` style (days start at noon UTC). */
+    gdDay: text("gd_day").notNull(),
+    /** Which of the 28 products (1-28). */
+    day: integer("day").notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    wallet: text("wallet").notNull(),
+    txHash: text("tx_hash").notNull(),
+    /** The product contract deployed in the same transaction, or null for a product without one. */
+    deployed: text("deployed"),
+    streak: integer("streak").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("daily_completions_root_day").on(t.root, t.gdDay),
+    uniqueIndex("daily_completions_tx").on(t.txHash),
+    index("daily_completions_user").on(t.userId),
+  ],
+);
+
+/**
+ * `daily_rewards`: the G$ the rewards wallet sends for a completed day. One per root per GoodDollar day (the unique
+ * idempotency key). The signed transaction is saved before broadcast, like gas grants, so a retry resends the same
+ * transaction and never pays twice.
+ *
+ *   claimed      row taken, nothing signed yet
+ *   signed       raw transaction saved, broadcast may or may not have happened
+ *   confirmed    mined
+ *   skipped      not paid: rewards off, over the daily cap, or no price
+ *   needs_review unclear after retries or reverted; the owner looks
+ */
+export const dailyRewards = pgTable(
+  "daily_rewards",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    completionId: uuid("completion_id").notNull().references(() => dailyCompletions.id, { onDelete: "restrict" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+    root: text("root").notNull(),
+    gdDay: text("gd_day").notNull(),
+    wallet: text("wallet").notNull(),
+    /** Naira the day is worth, and what the person's UBI claim already covered. */
+    naira: integer("naira").notNull(),
+    /** G$ wei the rewards wallet sends, as a decimal string. */
+    amountWei: text("amount_wei").notNull(),
+    ngnPerGd: text("ngn_per_gd").notNull(),
+    status: text("status").notNull().default("claimed"),
+    nonce: integer("nonce"),
+    rawTx: text("raw_tx"),
+    txHash: text("tx_hash"),
+    error: text("error"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    confirmedAt: timestamp("confirmed_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("daily_rewards_key").on(t.idempotencyKey), index("daily_rewards_day").on(t.gdDay)],
+);
+
+/** The 28-day showcase: what people chose to show after a day. One entry per person per product. */
+export const dailyShowcase = pgTable(
+  "daily_showcase",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    day: integer("day").notNull(),
+    name: text("name").notNull(),
+    url: text("url").notNull(),
+    description: text("description").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("daily_showcase_user_day").on(t.userId, t.day), index("daily_showcase_created").on(t.createdAt)],
+);
+
+/**
+ * `cash_outs`: a Paycrest order to a Nigerian bank. GoodBuild never holds the money: the person's own wallet sends the
+ * stablecoin to Paycrest's receive address. This row tracks the order and its webhook status.
+ */
+export const cashOuts = pgTable(
+  "cash_outs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    paycrestId: text("paycrest_id").notNull(),
+    token: text("token").notNull(),
+    /** Token units the person sends, as Paycrest's decimal string. */
+    amountToTransfer: text("amount_to_transfer").notNull(),
+    receiveAddress: text("receive_address").notNull(),
+    validUntil: timestamp("valid_until", { withTimezone: true }),
+    institution: text("institution").notNull(),
+    accountLast4: text("account_last4").notNull(),
+    status: text("status").notNull().default("initiated"),
+    depositTxHash: text("deposit_tx_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("cash_outs_paycrest").on(t.paycrestId), index("cash_outs_user").on(t.userId)],
+);
+
+export type DailyCompletion = typeof dailyCompletions.$inferSelect;
+export type DailyReward = typeof dailyRewards.$inferSelect;

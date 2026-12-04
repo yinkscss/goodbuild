@@ -1,0 +1,157 @@
+"use client";
+
+import * as React from "react";
+import { createPublicClient, http, type Hex } from "viem";
+import { celo } from "viem/chains";
+
+import { useClaimUbi } from "@/components/credits/use-claim-ubi";
+import { useAuth } from "@/lib/auth/context";
+
+export type StepState = "pending" | "run" | "ok" | "skipped" | "failed";
+export interface RunStep {
+  key: "edit" | "check" | "live" | "pay";
+  title: string;
+  detail: string;
+  state: StepState;
+}
+export interface RunResult {
+  projectId: string;
+  streak: number;
+  naira: number;
+  url: string | null;
+  reward: { status: string; amountGd: number; reason?: string; txHash?: string };
+}
+
+const STEPS: RunStep[] = [
+  { key: "edit", title: "The AI makes your changes", detail: "Only the parts you highlighted", state: "pending" },
+  { key: "check", title: "Check it runs", detail: "The finished product with your changes", state: "pending" },
+  { key: "live", title: "Put it live on Celo", detail: "One transaction from your wallet", state: "pending" },
+  { key: "pay", title: "Send your G$", detail: "From the GoodBuild rewards wallet", state: "pending" },
+];
+
+/** The transaction sent today but not yet counted, so a retry counts the same one and never sends a second. */
+const KEY = "gb:daily-tx";
+const saved = (projectId: string): Hex | null => {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as { projectId: string; hash: Hex } | null;
+    return v?.projectId === projectId ? v.hash : null;
+  } catch {
+    return null;
+  }
+};
+const save = (projectId: string, hash: Hex | null) => {
+  try {
+    if (hash) sessionStorage.setItem(KEY, JSON.stringify({ projectId, hash }));
+    else sessionStorage.removeItem(KEY);
+  } catch {
+    /* private window */
+  }
+};
+
+const post = async <T,>(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; status: number; json: T & { error?: string; message?: string } }> => {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
+  return { ok: res.ok, status: res.status, json: (await res.json().catch(() => ({}))) as T & { error?: string; message?: string } };
+};
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const slugFor = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "build"}-${Math.random().toString(36).slice(2, 6)}`;
+
+/**
+ * One tap (D196, D197): start the product (and the AI edit if anything changed), wait for the checks, claim today's UBI
+ * when it is due (it counts toward the day), send the one `GoodBuildDaily.complete` transaction, have the server count
+ * the day and pay it, then publish the product so there is a link to share.
+ */
+export function useDailyRun() {
+  const auth = useAuth();
+  const claimUbi = useClaimUbi();
+  const [steps, setSteps] = React.useState<RunStep[]>(STEPS);
+  const [error, setError] = React.useState<string | null>(null);
+  const [result, setResult] = React.useState<RunResult | null>(null);
+  const [running, setRunning] = React.useState(false);
+  const project = React.useRef<string | null>(null);
+
+  const mark = (key: RunStep["key"], state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, ...(detail ? { detail } : {}) } : x)));
+
+  const run = React.useCallback(
+    async (input: { day: number; name: string; changes: Record<string, string> }) => {
+      setRunning(true);
+      setError(null);
+      setResult(null);
+      setSteps(STEPS);
+      try {
+        // 1. Start (or resume the project this tab already started).
+        mark("edit", "run");
+        let projectId = project.current;
+        let jobId: string | null = null;
+        if (!projectId) {
+          const started = await post<{ projectId: string; jobId: string | null; note: string | null }>("/api/daily/start", { day: input.day, changes: input.changes });
+          if (!started.ok) throw new Error(started.json.message ?? "We couldn't start today's build.");
+          projectId = started.json.projectId;
+          project.current = projectId;
+          jobId = started.json.jobId;
+          if (started.json.note) mark("edit", "skipped", started.json.note);
+        }
+        if (jobId) {
+          for (let i = 0; i < 240; i++) {
+            const res = await fetch(`/api/daily/job?jobId=${jobId}`, { cache: "no-store", credentials: "same-origin" });
+            const status = ((await res.json().catch(() => ({}))) as { status?: string }).status;
+            if (status === "done") break;
+            if (status && ["error", "stopped", "cancelled"].includes(status)) {
+              mark("edit", "skipped", "Your changes didn't pass the checks, so the finished version goes live.");
+              break;
+            }
+            await wait(3000);
+          }
+        }
+        setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: jobId ? "ok" : "skipped", detail: jobId ? x.detail : "Nothing changed: the finished version goes live" } : x)));
+        mark("check", "ok");
+
+        // 2. Today's UBI, when it's due: it counts toward the day. Never blocks the build.
+        await claimUbi().catch(() => undefined);
+
+        // 3. The one transaction.
+        mark("live", "run");
+        let hash = saved(projectId);
+        if (!hash) {
+          const prepared = await post<{ to: `0x${string}`; data: Hex; chainId: number }>("/api/daily/prepare", { projectId });
+          if (!prepared.ok) throw new Error(prepared.json.message ?? "We couldn't prepare today's transaction.");
+          const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
+          if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+          const client = await auth.getWalletClient();
+          hash = await client.sendTransaction({ account: wallet, chain: celo, to: prepared.json.to, data: prepared.json.data });
+          save(projectId, hash);
+          await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 });
+        }
+        mark("live", "ok");
+
+        // 4. The server counts it (once it is a few blocks deep) and pays.
+        mark("pay", "run");
+        let done: { streak: number; naira: number; reward: RunResult["reward"] } | null = null;
+        for (let i = 0; i < 40 && !done; i++) {
+          const r = await post<{ streak: number; naira: number; reward: RunResult["reward"] }>("/api/daily/complete", { projectId, txHash: hash });
+          if (r.ok) done = r.json;
+          else if (r.status === 202) await wait(3000);
+          else throw new Error(r.json.message ?? "We couldn't count today's build.");
+        }
+        if (!done) throw new Error("Your build is on Celo but still confirming. Tap Build today again in a minute.");
+        save(projectId, null);
+        mark("pay", done.reward.status === "confirmed" ? "ok" : "skipped", done.reward.status === "confirmed" ? `${Math.round(done.reward.amountGd).toLocaleString("en-US")} G$ sent to your wallet` : "Your day counts. The G$ reward is paused right now.");
+
+        // 5. Publish, so there is a link to share. A failure here never undoes the day.
+        let url: string | null = null;
+        const pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
+        if (pub.ok && pub.json.url) url = pub.json.url;
+        setResult({ projectId, streak: done.streak, naira: done.naira, url, reward: done.reward });
+        project.current = null;
+      } catch (e) {
+        const text = (e as Error).message ?? "";
+        setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
+        setSteps((s) => s.map((x) => (x.state === "run" ? { ...x, state: "failed" } : x)));
+      } finally {
+        setRunning(false);
+      }
+    },
+    [auth, claimUbi],
+  );
+
+  return { steps, error, result, running, run };
+}

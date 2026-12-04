@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The 28-day build, live behind switches (4 Dec 2026, D197, branch `claude/daily-build`)
+- `GoodBuildDaily` contract (tested on a local EVM, **not deployed**), daily completions and G$ payouts (`src/server/daily-build/`), `/home/daily`, Home card, `/showcase`, Paycrest cash out. Migration `0038_daily_build`.
+- **Off until:** `DAILY_BUILD=on` (pages and flow), `daily_rewards` app setting `on` (payouts), `PAYCREST_API_KEY`/`PAYCREST_API_SECRET` set (cash out).
+- **Owner steps:** merge #216 and #217 first. Then on the server: `cd /opt/goodbuild/deploy && DAILY_ADMIN=<main wallet> ./launch-daily.sh` (dry run), then `--send`; `docker compose up -d web` picks up `REWARDS_WALLET_KEY_FILE`; register the contract and the rewards wallet with the S5 organisers; set the Paycrest webhook to `https://goodbuildit.xyz/api/paycrest/webhook`.
+- Design review without a database: `/dev/preview?daily=home|path|day|reward`.
+
 ## Phone header: menu, logo, your picture (3 Dec 2026, D195, branch `claude/mobile-header-drawer`)
 - `MobileTopBar` (`src/components/home/mobile-nav.tsx`): menu drawer, centred logo, avatar that opens a profile sheet. Avatars in `public/avatars/`, picked by `avatarFor`. The prompt box's attach, Enhance and network move behind a + on phones. No migration. Unit tests only; **not checked on a real phone.**
 - The daily build (D196) is decided but not built.

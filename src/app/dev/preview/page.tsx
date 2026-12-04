@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 
 import { AuthPreview } from "./auth-preview";
 import { DeployPreview } from "./deploy-preview";
+import { DailyPreview } from "./daily-preview";
 import { HeaderPreview } from "./header-preview";
 import { MiniPayPreview } from "./minipay-preview";
 import { NextStepsPreview } from "./next-steps-preview";
@@ -14,6 +15,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * MiniPay guide (D88): ?minipay=deploy | publish | ready.
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
+ * 28-day build (D197): ?daily=path | day | reward | home | showcase.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
 export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">) {
@@ -26,7 +28,8 @@ export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">)
 }
 
 async function Preview({ searchParams }: { searchParams: PageProps<"/dev/preview">["searchParams"] }) {
-  const { state, deploy, minipay, next, header } = await searchParams;
+  const { state, deploy, minipay, next, header, daily } = await searchParams;
+  if (typeof daily === "string") return <DailyPreview state={daily} />;
   if (typeof header === "string") return <HeaderPreview state={header} />;
   if (typeof next === "string") return <NextStepsPreview state={next} />;
   if (typeof deploy === "string") return <DeployPreview state={deploy} />;

@@ -13,4 +13,6 @@ export interface DailyBuild {
   slots: { key: string; label: string; default: string; prompt: string; files: string[] }[];
   acceptance: Flow[];
   title: { from: string; name: string };
+  /** Optional fill-in sentence for the day page, `{key}` per slot (D197). Defaults live in src/server/daily-build/sentences.ts. */
+  sentence?: string;
 }

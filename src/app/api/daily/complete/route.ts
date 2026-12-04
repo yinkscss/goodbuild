@@ -1,0 +1,41 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+
+import { errorResponse, requireSession } from "@/server/auth/http";
+import { getDb } from "@/server/db/client";
+import { completionReader, dailyErrorResponse, payDeps, prepareFor, readIdentity } from "@/server/daily-build/runtime";
+import { completeDay, payDay } from "@/server/daily-build/service";
+
+export const maxDuration = 60;
+
+const body = z.object({ projectId: z.string().uuid(), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
+
+/**
+ * Count the day from the person's own transaction on Celo, then pay it. A day that counts but isn't paid (rewards off,
+ * day cap, no price) still counts; the reply says what happened to the reward.
+ */
+export async function POST(request: Request) {
+  try {
+    const session = await requireSession();
+    const parsed = body.safeParse(await request.json().catch(() => null));
+    if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+    const db = await getDb();
+    try {
+      const done = await completeDay(db, session.user, { projectId: parsed.data.projectId, txHash: parsed.data.txHash as `0x${string}` }, { readIdentity, readCompletion: completionReader, prepare: prepareFor(db, session.user) });
+      let reward;
+      try {
+        reward = await payDay(db, done.completion.id, payDeps());
+      } catch (error) {
+        console.error("[daily-build] payout failed; the day still counts", error);
+        reward = { status: "needs_review" as const, amountGd: 0 };
+      }
+      return NextResponse.json({ streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward });
+    } catch (error) {
+      const r = dailyErrorResponse(error);
+      if (r) return NextResponse.json(r.body, { status: r.status });
+      throw error;
+    }
+  } catch (error) {
+    return errorResponse(error);
+  }
+}

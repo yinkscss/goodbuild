@@ -316,3 +316,6 @@ Run migration `0034_ambassador_payouts`. Configure `AMBASSADOR_START` (ISO UTC l
 
 ## Rewards wallet (D196, 4 Dec 2026)
 Address `0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47` on Celo. Key created on the server at `/opt/goodbuild-secrets/rewards_wallet_key` (uid 1000, mode 0400), the same pattern as the gas wallet. Nothing reads it yet. The offsite backup does not include `/opt/goodbuild-secrets`: keep an offline copy of this key.
+
+## GoodBuildDaily (D197, deployed 4 Dec 2026)
+`GoodBuildDaily` at `0xA04392D4a10e8DD58F5D98210dfce56a6b2D0361` on Celo mainnet, deployed from the gas wallet (nonce 15, around block 84443391). Admin read back from the chain: `0xf0449277E30CC9063147bfB9Ecdf036BF9d41531` (the owner's main wallet). `DAILY_CONTRACT_42220` is set in the server's `.env.production`. Still to do: verify the source on Sourcify, and ask the S5 organisers to register it and the rewards wallet `0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47` for GoodBuildIt. `deploy/launch-daily.sh` refuses to deploy a second one while the variable is set.
