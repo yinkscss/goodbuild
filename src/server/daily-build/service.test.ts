@@ -17,7 +17,7 @@ vi.mock("server-only", () => ({}));
 import type { Completion } from "./contract";
 import { personalise } from "./rename";
 import { dailyCatalogFor } from "./catalog";
-import { assembleProduct, changePrompt, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
+import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
@@ -74,9 +74,9 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     // Skip ahead: pretend days 1 and 2 are done so day 3 is next.
     await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
     for (const [d, n] of [[1, -2], [2, -1]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(n).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: d });
-    const startEdit = vi.fn();
-    const r = await startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0), startEdit });
-    expect(startEdit).not.toHaveBeenCalled();
+    const model = { stream: vi.fn() };
+    const r = await startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0), model });
+    expect(model.stream).not.toHaveBeenCalled();
     const [p] = await db.select().from(projects).where(eq(projects.id, r.projectId));
     expect(p).toMatchObject({ chainId: 42220, templateId: `daily:${build.id}`, currentVersion: 1 });
     expect(p.name).not.toBe(build.name);
@@ -84,18 +84,6 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     const [v] = await db.select().from(versions).where(eq(versions.projectId, r.projectId));
     expect(v.files).toEqual(personalise(build, assembleProduct(build), chooseExpected(r)).files);
     await expect(startDay(db, u, { day: 5, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "wrong_day" });
-  });
-
-  it("asks the builder to edit only the changed parts' files", () => {
-    const build = productForDay(3)!;
-    const slot = build.slots.find((x) => x.key === "question")!;
-    expect(changePrompt(build, {})).toBeNull();
-    expect(changePrompt(build, { [slot.key]: slot.default })).toBeNull();
-    const prompt = changePrompt(build, { [slot.key]: "Hostel Ballot" })!;
-    expect(prompt).toContain("Hostel Ballot");
-    expect(prompt).toContain(`editing only ${slot.files.join(", ")}`);
-    // The name is applied in code, never by the builder (D202).
-    expect(changePrompt(build, { name: "Lantern Poll" })).toBeNull();
   });
 
   it("gives each person their own name, contract, slug and project name for the same product (D202)", async () => {

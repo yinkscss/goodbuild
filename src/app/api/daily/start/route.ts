@@ -3,12 +3,12 @@ import { z } from "zod";
 
 import { errorResponse, requireSession } from "@/server/auth/http";
 import { getDb } from "@/server/db/client";
-import { dailyErrorResponse, readIdentity, startEditFor } from "@/server/daily-build/runtime";
+import { dailyErrorResponse, readIdentity, rewriteModel } from "@/server/daily-build/runtime";
 import { startDay } from "@/server/daily-build/service";
 
 const body = z.object({ day: z.number().int().min(1).max(28), changes: z.record(z.string(), z.string().max(200)).default({}) });
 
-/** Start today's product: a project holding the finished product, and the builder's edit if any part changed. */
+/** Start today's product: a project holding the person's version, their changes already applied in code (D204). */
 export async function POST(request: Request) {
   try {
     const session = await requireSession();
@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
     const db = await getDb();
     try {
-      const started = await startDay(db, session.user, parsed.data, { readIdentity, startEdit: startEditFor(db, session.user.id) });
+      const started = await startDay(db, session.user, parsed.data, { readIdentity, model: rewriteModel() });
       return NextResponse.json(started, { status: 201 });
     } catch (error) {
       const r = dailyErrorResponse(error);

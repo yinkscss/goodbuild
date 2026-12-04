@@ -21,6 +21,7 @@ import { withCurrentAddresses } from "./addresses";
 import { compileForDeploy, type DeployCompile, type EvmVersion } from "./compile";
 import { DeployError } from "./deploy-error";
 import { enqueueDeployment } from "@/server/registry/outbox";
+import { matchesShippedSource } from "@/server/daily-build/shipped";
 import { exploitGate, type GateResult } from "./exploit-gate";
 import {
   adoptUnchanged,
@@ -144,7 +145,11 @@ export async function prepareDeploy(
     if (gate.problems.length) throw new DeployError("exploit_tests_failed", "This contract holds other people's money, and its exploit tests haven't all run and passed yet. Ask the builder to fix them before it goes to Celo. Passing them still isn't an audit.", gate.problems);
     // GB-02: money-holding code outside the vault/DAO shapes the named attack tests were written for.
     // Its two general exploit tests passed, but nobody has checked its design, so the owner must say they reviewed it.
-    const needsReview = gate.custody.length > 0 && !gate.knownShape;
+    // D204: GoodBuild's own daily products waive only this review, and only while every file under contracts/ is exactly
+    // what the server shipped for this project. The compile, guardrails, manifest and exploit tests still run.
+    const unknownShape = gate.custody.length > 0 && !gate.knownShape;
+    const shipped = unknownShape ? await matchesShippedSource(db, input.projectId, files) : false;
+    const needsReview = unknownShape && !shipped;
     if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", OWNER_REVIEW, gate.custody.map(custodyText).slice(0, 12));
     review = { exploitTests: gate.exploitTests, custody: gate.custody.map(custodyText), ownerReviewed: needsReview };
   }
@@ -389,7 +394,8 @@ export async function recordDeployment(
       // No passed prepare for this code (prepared before GB-02 shipped, or deployed around GoodBuild):
       // run the gate now. It records only if the gate passes and nothing needs the owner's review.
       const gate = await (deps.exploitGate ?? exploitGate)(files);
-      if (gate.problems.length || (gate.custody.length && !gate.knownShape)) {
+      const unknownShape = gate.custody.length > 0 && !gate.knownShape;
+      if (gate.problems.length || (unknownShape && !(await matchesShippedSource(db, input.projectId, files)))) {
         throw new DeployError("not_reviewed", "This code didn't go through GoodBuild's checks for Celo, so GoodBuild won't record it. Start the deploy again from GoodBuild.", gate.problems);
       }
       await db
