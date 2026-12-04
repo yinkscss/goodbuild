@@ -54,7 +54,7 @@ const post = async <T,>(url: string, body: unknown, method = "POST"): Promise<{ 
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
   return { ok: res.ok, status: res.status, json: (await res.json().catch(() => ({}))) as T & { error?: string; message?: string } };
 };
-/** Shown when the server gives no reason. Nothing was sent from the wallet, and the same project is picked up again (D204). */
+/** Shown when the server gives no reason. Nothing was sent from the wallet, and the same project is picked up again (D206). */
 const DEPLOY_RETRY = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again.";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slugFor = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "build"}-${Math.random().toString(36).slice(2, 6)}`;
@@ -102,7 +102,7 @@ export function useDailyRun() {
           if (started.json.note) mark("edit", "skipped", started.json.note);
         }
         if (jobId) {
-          // Older servers queued a builder turn; this server applies the changes before it answers (D204).
+          // Older servers queued a builder turn; this server applies the changes before it answers (D206).
           for (let i = 0; i < 240; i++) {
             const res = await fetch(`/api/daily/job?jobId=${jobId}`, { cache: "no-store", credentials: "same-origin" });
             const status = ((await res.json().catch(() => ({}))) as { status?: string }).status;

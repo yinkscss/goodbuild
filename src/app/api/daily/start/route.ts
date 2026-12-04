@@ -8,7 +8,7 @@ import { startDay } from "@/server/daily-build/service";
 
 const body = z.object({ day: z.number().int().min(1).max(28), changes: z.record(z.string(), z.string().max(200)).default({}) });
 
-/** Start today's product: a project holding the person's version, their changes already applied in code (D204). */
+/** Start today's product: a project holding the person's version, their changes already applied in code (D206). */
 export async function POST(request: Request) {
   try {
     const session = await requireSession();

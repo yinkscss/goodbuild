@@ -10,7 +10,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 
 import { Common, Hardfork, Mainnet } from "@ethereumjs/common";
-import { createEVM, type EVM } from "@ethereumjs/evm";
+import { createEVM } from "@ethereumjs/evm";
 import { createAddressFromString, createZeroAddress, hexToBytes, bytesToHex } from "@ethereumjs/util";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { decodeFunctionResult, encodeFunctionData, getAddress, parseAbi, type Abi, type Address, type Hex } from "viem";
@@ -36,9 +36,9 @@ const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
 const WALLET = getAddress("0x7a3000000000000000000000000000000000e41d");
 const GUEST = getAddress("0x9e57000000000000000000000000000000000001");
-const GAS = 30_000_000n;
-const BLOCK = { header: { number: 1n, coinbase: createZeroAddress(), timestamp: 1_800_000_000n, difficulty: 0n, prevRandao: new Uint8Array(32), gasLimit: GAS, baseFeePerGas: undefined, slotNumber: 0n, getBlobGasPrice: () => undefined } };
-const G = 10n ** 18n;
+const GAS = BigInt(30_000_000);
+const BLOCK = { header: { number: BigInt(1), coinbase: createZeroAddress(), timestamp: BigInt(1_800_000_000), difficulty: BigInt(0), prevRandao: new Uint8Array(32), gasLimit: GAS, baseFeePerGas: undefined, slotNumber: BigInt(0), getBlobGasPrice: () => undefined } };
+const G = BigInt(10) ** BigInt(18);
 const ERC20 = parseAbi(["function mint(address,uint256)", "function approve(address,uint256) returns (bool)", "function balanceOf(address) view returns (uint256)"]);
 
 let db: Db;
@@ -119,31 +119,31 @@ describe("the person owns their daily product, deployed through GoodBuildDaily's
   it("tip jar: the person's wallet is the publisher and collects the tips; nobody else can", async () => {
     const { send, app, abi, gd, balance } = await deployed("tip-jar");
     expect(await read<Address>(send, app, abi, "publisher")).toBe(WALLET);
-    await gd(GUEST, 25n * G);
-    expect(await call(send, GUEST, app, abi, "leaveTip", [25n * G, "Thanks for the class"])).toBe(true);
+    await gd(GUEST, BigInt(25) * G);
+    expect(await call(send, GUEST, app, abi, "leaveTip", [BigInt(25) * G, "Thanks for the class"])).toBe(true);
     expect(await call(send, GUEST, app, abi, "collectTips")).toBe(false);
     expect(await call(send, DAILY, app, abi, "collectTips")).toBe(false);
     expect(await call(send, WALLET, app, abi, "collectTips")).toBe(true);
-    expect(await balance(WALLET)).toBe(25n * G);
+    expect(await balance(WALLET)).toBe(BigInt(25) * G);
   });
 
   it("staking: the person's wallet starts the rewards", async () => {
     const { send, app, abi, gd } = await deployed("staking");
     expect(await read<Address>(send, app, abi, "publisher")).toBe(WALLET);
-    await gd(WALLET, 1000n * G);
-    expect(await call(send, GUEST, app, abi, "startRewards", [1000n * G])).toBe(false);
-    expect(await call(send, WALLET, app, abi, "startRewards", [1000n * G])).toBe(true);
+    await gd(WALLET, BigInt(1000) * G);
+    expect(await call(send, GUEST, app, abi, "startRewards", [BigInt(1000) * G])).toBe(false);
+    expect(await call(send, WALLET, app, abi, "startRewards", [BigInt(1000) * G])).toBe(true);
   });
 
   it("event tickets: the person's wallet checks holders in and takes the sales", async () => {
     const { send, app, abi, gd, balance } = await deployed("event-tickets");
     expect(await read<Address>(send, app, abi, "owner")).toBe(WALLET);
-    await gd(GUEST, 300n * G);
+    await gd(GUEST, BigInt(300) * G);
     expect(await call(send, GUEST, app, abi, "mint")).toBe(true);
-    expect(await call(send, GUEST, app, abi, "checkIn", [1n, GUEST])).toBe(false);
-    expect(await call(send, WALLET, app, abi, "checkIn", [1n, GUEST])).toBe(true);
+    expect(await call(send, GUEST, app, abi, "checkIn", [BigInt(1), GUEST])).toBe(false);
+    expect(await call(send, WALLET, app, abi, "checkIn", [BigInt(1), GUEST])).toBe(true);
     expect(await call(send, WALLET, app, abi, "withdraw", [WALLET])).toBe(true);
-    expect(await balance(WALLET)).toBe(300n * G);
+    expect(await balance(WALLET)).toBe(BigInt(300) * G);
   });
 
   it("member badges: the person's wallet approves reporters, and is on the roster itself", async () => {
@@ -158,19 +158,19 @@ describe("the person owns their daily product, deployed through GoodBuildDaily's
   it("membership pass: renewals pay the person's wallet, and it withdraws the mint sales", async () => {
     const { send, app, abi, gd, balance } = await deployed("membership-pass");
     expect(await read<Address>(send, app, abi, "owner")).toBe(WALLET);
-    await gd(GUEST, 900n * G);
+    await gd(GUEST, BigInt(900) * G);
     expect(await call(send, GUEST, app, abi, "mint")).toBe(true);
     expect(await call(send, GUEST, app, abi, "renew")).toBe(true);
-    expect(await balance(WALLET)).toBe(450n * G);
+    expect(await balance(WALLET)).toBe(BigInt(450) * G);
     expect(await call(send, WALLET, app, abi, "withdraw", [WALLET])).toBe(true);
-    expect(await balance(WALLET)).toBe(900n * G);
+    expect(await balance(WALLET)).toBe(BigInt(900) * G);
   });
 
   it("club treasury: the person's wallet holds the founding votes", async () => {
     const { send, app, abi } = await deployed("club-treasury");
     const votes = await read<Address>(send, app, abi, "token");
-    expect(await read<bigint>(send, votes, ERC20, "balanceOf", [WALLET])).toBe(100n * G);
-    expect(await read<bigint>(send, votes, ERC20, "balanceOf", [DAILY])).toBe(0n);
+    expect(await read<bigint>(send, votes, ERC20, "balanceOf", [WALLET])).toBe(BigInt(100) * G);
+    expect(await read<bigint>(send, votes, ERC20, "balanceOf", [DAILY])).toBe(BigInt(0));
   });
 
   it.each(["crowdfund", "bounty-board", "savings-circle"])("%s: the person's wallet is the publisher", async (id) => {

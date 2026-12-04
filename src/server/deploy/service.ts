@@ -145,7 +145,7 @@ export async function prepareDeploy(
     if (gate.problems.length) throw new DeployError("exploit_tests_failed", "This contract holds other people's money, and its exploit tests haven't all run and passed yet. Ask the builder to fix them before it goes to Celo. Passing them still isn't an audit.", gate.problems);
     // GB-02: money-holding code outside the vault/DAO shapes the named attack tests were written for.
     // Its two general exploit tests passed, but nobody has checked its design, so the owner must say they reviewed it.
-    // D204: GoodBuild's own daily products waive only this review, and only while every file under contracts/ is exactly
+    // D206: GoodBuild's own daily products waive only this review, and only while every file under contracts/ is exactly
     // what the server shipped for this project. The compile, guardrails, manifest and exploit tests still run.
     const unknownShape = gate.custody.length > 0 && !gate.knownShape;
     const shipped = unknownShape ? await matchesShippedSource(db, input.projectId, files) : false;

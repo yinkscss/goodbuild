@@ -8,7 +8,7 @@ import { dailySources } from "@/server/db/daily-build-schema";
 import { contractHash } from "./source";
 
 /**
- * True only for a daily project whose `contracts/` still hash to what the server stored when the day started (D204).
+ * True only for a daily project whose `contracts/` still hash to what the server stored when the day started (D206).
  * Read from the database, never from the request, so nobody can ask for it. Any difference, a missing row, or a
  * project that isn't a daily build gives false, and the deploy service's checks apply in full.
  */

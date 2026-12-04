@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 /**
- * The shipped-source rule (D204). A daily product's contracts are GoodBuild's own pre-written, pre-tested code. The
+ * The shipped-source rule (D206). A daily product's contracts are GoodBuild's own pre-written, pre-tested code. The
  * server hashes every file under `contracts/` when it makes the person's version (after the deterministic rename and
  * text edits, never anything an AI wrote), and the deploy service's owner-review gate is waived only while the project
  * still hashes to that, byte for byte. Anything else, in any contract file, is checked as before.

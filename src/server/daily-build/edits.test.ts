@@ -5,14 +5,14 @@ vi.mock("server-only", () => ({}));
 
 import { DAILY_BUILDS } from "@/server/agent/daily-builds";
 
-import { accentToken, accessibleAccent, applyDeterministic, applyValue, contrast, parseOptions, setConstant, setQuestionLiteral } from "./edits";
+import { accentToken, accessibleAccent, applyDeterministic, applyValue, cleanText, contrast, parseOptions, setConstant, setQuestionLiteral } from "./edits";
 import { personalise } from "./rename";
 import { assembleProduct } from "./service";
 import { contractHash, guardEdits } from "./source";
 
 const chosen = (b: { name: string }) => ({ name: `Mine ${b.name}`.slice(0, 30), contractName: "MyThing7f3a" });
 
-describe("deterministic edits (D204)", () => {
+describe("deterministic edits (D206)", () => {
   it("finds every slot's constant or token in all 28 products, and sets it", () => {
     for (const build of DAILY_BUILDS) {
       const mine = personalise(build, assembleProduct(build), chosen(build));
@@ -51,6 +51,9 @@ describe("deterministic edits (D204)", () => {
     expect(r[sol]).toContain('createPoll(unicode"Who brings \\"jollof\\"? Now", 3,');
     expect(r[sol].replace(/createPoll\(unicode"[^\n]*", 3/, "")).toBe(mine.files[sol].replace(/createPoll\(unicode"[^\n]*", 3/, ""));
     expect(setQuestionLiteral("contract X {}", "q")).toBeNull();
+    // A broken character (half a surrogate pair) would reach the contract as an escape solc refuses: it is dropped.
+    expect(cleanText("Jollof \ud83d or rice\ud83d")).toBe("Jollof or rice");
+    expect(applyValue(build, mine.files, mine.slotFiles, "question", "Rice \udc00?")![sol]).toContain('unicode"Rice ?"');
     expect(applyValue(build, mine.files, mine.slotFiles, "question", "x".repeat(300))).not.toBeNull(); // cut to 200 characters
     expect(applyValue(build, mine.files, mine.slotFiles, "question", "é".repeat(150))).toBeNull(); // 300 bytes: over the contract's limit
   });
@@ -70,7 +73,7 @@ describe("deterministic edits (D204)", () => {
   });
 });
 
-describe("the shipped-source hash and edit scope (D204)", () => {
+describe("the shipped-source hash and edit scope (D206)", () => {
   const files = { "contracts/A.sol": "contract A {}", "contracts/deploy.json": "{}", "src/product/copy.ts": "x" };
   it("covers every file under contracts/ and nothing else", () => {
     const h = contractHash(files);

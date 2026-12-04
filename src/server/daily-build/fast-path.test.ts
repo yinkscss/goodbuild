@@ -1,5 +1,5 @@
 // @vitest-environment node
-// D204: the daily build's fast path and the bounded owner-review exemption.
+// D206: the daily build's fast path and the bounded owner-review exemption.
 import { randomUUID } from "node:crypto";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -86,6 +86,12 @@ describe("the fast path: no AI for what code can do", () => {
     expect(await db.select().from(dailySources).where(eq(dailySources.projectId, a.projectId))).toHaveLength(1);
   });
 
+  it("a double tap makes one project, not two", async () => {
+    const [a, b] = await Promise.all([start({ heading: "Double tap" }), start({ heading: "Double tap" })]);
+    expect(a.projectId).toBe(b.projectId);
+    expect([a.resumed, b.resumed].sort()).toEqual([false, true]);
+  });
+
   it("asks the AI only for a value code can't apply, never with a file, and applies its answer through the same checks", async () => {
     const m = model('{"accent": "#1f6f5c"}');
     const r = await start({ accent: "teal green" }, m);
@@ -115,7 +121,7 @@ describe("the fast path: no AI for what code can do", () => {
   });
 });
 
-describe("the owner-review gate for GoodBuild's own daily products (D204)", { timeout: 180_000 }, () => {
+describe("the owner-review gate for GoodBuild's own daily products (D206)", { timeout: 180_000 }, () => {
   it("is refused today for a plain copy of the same source, and waived only when the contracts match the shipped hash", async () => {
     const r = await start({ name: "Gate Jar", accent: "#2a5d9f" });
     const files = await loadFiles(db, r.projectId);

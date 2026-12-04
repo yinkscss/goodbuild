@@ -130,7 +130,7 @@ export const cashoutAccounts = pgTable("cashout_accounts", {
 });
 
 /**
- * `daily_sources` (D204): what GoodBuild shipped for one daily project. Written only by the server when the day starts.
+ * `daily_sources` (D206): what GoodBuild shipped for one daily project. Written only by the server when the day starts.
  * `contract_hash` is the hash of every file under `contracts/` after the deterministic rename and text edits (never the
  * AI's). The deploy service waives its owner-review gate only while the project's contracts still hash to this, byte for
  * byte. `changes_key` lets a retry of the same day resume the same project instead of starting a second one.

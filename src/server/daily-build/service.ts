@@ -173,7 +173,7 @@ export function allowedSlotFiles(build: Pick<DailyBuild, "slots">, baseline: Rec
 
 /**
  * Start today's product: a new mainnet project holding the person's version as version 1. Their changes are applied in
- * code (the name by `rename.ts`, colour and text by `edits.ts`): no AI call, so it takes milliseconds (D204). Only a
+ * code (the name by `rename.ts`, colour and text by `edits.ts`): no AI call, so it takes milliseconds (D206). Only a
  * value code can't apply as typed goes to the cheap model, for that one value, within 20 seconds; on a timeout or a
  * failed check the product keeps its designed value and the day still ships. The server stores a hash of every file
  * under `contracts/` here; the deploy service's review gate is waived only for source that still matches it.
@@ -199,17 +199,22 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   const changesKey = changesKeyOf({ ...input.changes, [NAME_SLOT]: chosen.name });
 
   // A retry of the same day with the same changes picks up the project it already made: one transaction, one project.
-  const [again] = await db
-    .select({ id: projects.id, name: projects.name })
-    .from(dailySources)
-    .innerJoin(projects, eq(projects.id, dailySources.projectId))
-    .where(and(eq(dailySources.userId, user.id), eq(dailySources.day, build.day), eq(dailySources.changesKey, changesKey), eq(projects.status, "draft"), sql`${projects.createdAt} > now() - interval '24 hours'`, sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
-    .orderBy(desc(projects.createdAt))
-    .limit(1);
-  if (again) {
+  const findAgain = async (q: Db) => {
+    const [row] = await q
+      .select({ id: projects.id, name: projects.name })
+      .from(dailySources)
+      .innerJoin(projects, eq(projects.id, dailySources.projectId))
+      .where(and(eq(dailySources.userId, user.id), eq(dailySources.day, build.day), eq(dailySources.changesKey, changesKey), eq(projects.status, "draft"), sql`${projects.createdAt} > now() - interval '24 hours'`, sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
+      .orderBy(desc(projects.createdAt))
+      .limit(1);
+    return row ?? null;
+  };
+  const resume = async (again: { id: string; name: string }) => {
     const files = await loadFiles(db, again.id);
     return { projectId: again.id, jobId: null, note: null, name: again.name, slug: chosen.slug, contractName: manifestContracts(files)[0] ?? null, resumed: true, edits: [] as SlotOutcome[], timings: null as StartTimings | null };
-  }
+  };
+  const again = await findAgain(db);
+  if (again) return resume(again);
 
   const pristine = assembleProduct(build);
   const mine = personalise(build, pristine, chosen);
@@ -257,14 +262,25 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   }
   const tCheck = performance.now();
 
-  const [project] = await db
-    .insert(projects)
-    .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
-    .returning();
-  await checkpoint(db, { projectId: project.id, files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
+  // One transaction, serialised per person and day: a double tap waits here and then resumes the first one's project,
+  // and a project is never left without its shipped-source row (D206).
+  const saved = await db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`daily-start:${user.id}:${build.day}`}))`);
+    const raced = await findAgain(t);
+    if (raced) return { raced };
+    const [created] = await t
+      .insert(projects)
+      .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
+      .returning();
+    await checkpoint(t, { projectId: created.id, files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
+    await t.insert(dailySources).values({ projectId: created.id, userId: user.id, day: build.day, contractHash: contractHash(files), changesKey });
+    await t.insert(messages).values({ projectId: created.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
+    return { project: created };
+  });
+  if (saved.raced) return resume(saved.raced);
+  const project = saved.project!;
   if (pendingUsage.length) await recordAiUsage(db, user.id, project.id, pendingUsage).catch(() => undefined);
-  await db.insert(dailySources).values({ projectId: project.id, userId: user.id, day: build.day, contractHash: contractHash(files), changesKey });
-  await db.insert(messages).values({ projectId: project.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
   const tEnd = performance.now();
 
   const timings: StartTimings = { name: Math.round(tName - t0), edits: Math.round(tEdits - tName), ai: Math.round(aiMs), check: Math.round(tCheck - tCheck0), save: Math.round(tEnd - tCheck), total: Math.round(tEnd - t0) };
@@ -313,7 +329,7 @@ export function withConstructorArgs(step: DeployPlan["steps"][number], plan: Pic
 export const DEPLOY_FAILED = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again; it picks up where it stopped.";
 
 /**
- * A daily project's edits may change only its slots' non-contract files (D204). If anything else differs from version 1,
+ * A daily project's edits may change only its slots' non-contract files (D206). If anything else differs from version 1,
  * which GoodBuild wrote, it is put back (as a new version, so nothing is lost) before the day's transaction is made.
  */
 export async function dropOutOfScopeEdits(db: Db, projectId: string, build: DailyBuild): Promise<string[]> {
@@ -385,7 +401,11 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
   if (gdDayKey(done.at) !== today || done.at < gdDayStart(now)) throw new DailyError("wrong_day", "That build was for another day.");
 
   // A product contract must be exactly the code GoodBuild compiled for this project, at the address CREATE2 gives it.
-  const tx = await deps.prepare(project.id);
+  // By now the transaction is on Celo, so a failed check must not say "nothing was sent" (that's for prepare).
+  const tx = await deps.prepare(project.id).catch((error: unknown) => {
+    if (error instanceof DailyError && error.code === "deploy_failed") throw new DailyError("deploy_failed", "Your build is on Celo, but we couldn't check it just now. Tap Try again: nothing more is sent from your wallet.");
+    throw error;
+  });
   if (tx.predicted && (!done.deployed || done.deployed !== tx.predicted)) throw new DailyError("mismatch", "That transaction didn't deploy this product.");
 
   const completion = await db.transaction(async (raw) => {

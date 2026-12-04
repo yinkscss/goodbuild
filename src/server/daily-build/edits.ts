@@ -4,7 +4,7 @@ import { NAME_SLOT } from "./names";
 import { isContractFile } from "./source";
 
 /**
- * Applying a person's changes to a finished daily product, in code (D204). Every product keeps what a slot changes as a
+ * Applying a person's changes to a finished daily product, in code (D206). Every product keeps what a slot changes as a
  * constant or a CSS token in the slot's own file, so the person's words replace it directly: no AI call, a few
  * milliseconds. The name is done by `rename.ts`. Only what code can't apply (a colour that isn't a hex, a list that
  * isn't three labels, a question over its byte limit) goes to a small AI rewrite of that one value, and that call never
@@ -36,9 +36,12 @@ export function changedSlots<T extends Pick<DailyBuild, "slots">>(build: T, chan
   return build.slots.filter((s) => s.key !== NAME_SLOT && typeof changes[s.key] === "string" && changes[s.key].trim() && changes[s.key].trim() !== s.default);
 }
 
-/** One line of plain text: no control characters or line separators, single spaces, trimmed. */
+/** A UTF-16 half with no partner. JSON.stringify writes it as a `\udXXX` escape, which solc refuses in the poll's literal. */
+const LONE_SURROGATE = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g;
+
+/** One line of plain text: no control characters, line separators or broken characters, single spaces, trimmed. */
 export function cleanText(value: string, max = 200): string {
-  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
+  return value.replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, " ").replace(LONE_SURROGATE, " ").replace(/\s+/g, " ").trim().slice(0, max).replace(LONE_SURROGATE, "");
 }
 
 /** Replaces `export const NAME = <value>;` (one line, optionally `as const`) with the literal. Null when the file has no such line. */

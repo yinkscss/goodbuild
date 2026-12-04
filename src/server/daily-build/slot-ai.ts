@@ -3,7 +3,7 @@ import "server-only";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 import { TIER_FOR, type ModelClient, type ModelEvent } from "@/server/agent/model";
 
-/** The most the AI gets for the values code couldn't apply (D204). Past it, the value stays as the product designed it and the day ships. */
+/** The most the AI gets for the values code couldn't apply (D206). Past it, the value stays as the product designed it and the day ships. */
 export const AI_BUDGET_MS = 20_000;
 
 const SYSTEM = `You fix up a few short pieces of text for a finished campus app. For each item, reply with the value that follows its rule and keeps what the person asked for. Reply with one JSON object and nothing else: {"<key>": "<value>"}. A colour is a six-digit hex like #1f6f5c. A list is the labels joined by " · ".`;
