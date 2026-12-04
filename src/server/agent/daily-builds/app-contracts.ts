@@ -1,0 +1,83 @@
+export const gd = "${GOODDOLLAR}";
+export const publisher = "${DEPLOYER}";
+
+export const sol = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+`;
+
+export const assets = `import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+`;
+
+export const entries = `    struct Entry {
+        uint256 id;
+        string title;
+        address person;
+        uint256 amount;
+        uint8 state;
+    }
+`;
+
+// Each publisher gets an isolated standard goal. The adapter owns it and can only
+// pay out according to its own rules. Public deposits straight into the child
+// never count toward an adapter's tips, shares or progress.
+export const pool = assets + `
+import {GoodSavings} from "./goodbuild/GoodSavings.sol";
+import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+
+contract CampusPot is GoodSavings {
+    constructor(IERC20 gd_) GoodSavings(gd_) {}
+}
+
+error InvalidContribution();
+
+abstract contract PooledCampusApp is ReentrancyGuard {
+    using SafeERC20 for IERC20;
+    IERC20 public immutable gd;
+    CampusPot public immutable pot;
+    address public immutable publisher;
+    constructor(IERC20 gd_, string memory goal) {
+        gd = gd_;
+        publisher = msg.sender;
+        pot = new CampusPot(gd_);
+        pot.createGoal(goal, 0, 0);
+    }
+
+    function _collect(address from, uint256 amount) internal {
+        if (amount == 0) revert InvalidContribution();
+        gd.safeTransferFrom(from, address(this), amount);
+        gd.forceApprove(address(pot), amount);
+        pot.deposit(1, amount);
+    }
+
+    function _pay(address recipient, uint256 amount) internal {
+        pot.withdraw(1, amount);
+        gd.safeTransfer(recipient, amount);
+    }
+}
+`;
+
+export const nft = assets + `
+import {GoodNFT} from "./goodbuild/GoodNFT.sol";
+
+error CredentialIsNonTransferable();
+
+abstract contract CampusCredential is GoodNFT {
+    mapping(address => uint256) public credentialOf;
+
+    constructor(string memory name_, string memory symbol_, IERC20 token_, uint256 price_, uint256 cap_)
+        GoodNFT(name_, symbol_, token_, price_, cap_, 1, "", msg.sender) {}
+
+    function _update(address to, uint256 id, address auth) internal virtual override returns (address) {
+        if (!(_ownerOf(id) == address(0) && to != address(0))) revert CredentialIsNonTransferable();
+        address from = super._update(to, id, auth);
+        credentialOf[to] = id;
+        return from;
+    }
+}
+`;
+
+export const amountField = '{ key: "amount", label: "Amount (G$)", kind: "amount", example: "100" }';
+export const idField = '{ key: "id", label: "Record number", kind: "integer", example: "1" }';
+export const titleField = '{ key: "title", label: "Title", kind: "text" }';
+export const personField = '{ key: "person", label: "Recipient wallet", kind: "address", example: "0x…" }';
