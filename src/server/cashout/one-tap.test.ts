@@ -18,7 +18,7 @@ const reader: ChainReader = {
   nonce: async () => BigInt(0),
 };
 
-describe("one-tap cash out (D199)", () => {
+describe("one-tap cash out (D201)", () => {
   it("rounds what one tap sends down to ₦100, under the balance's value", () => {
     expect(cashableNaira(7_980)).toBe(7_100);
     expect(cashableNaira(1_050)).toBe(900);

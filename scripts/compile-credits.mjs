@@ -40,7 +40,7 @@ export const compileRegistry = () => compileFile("contracts/GoodBuildRegistry.so
 export const compileClaims = () => compileFile("contracts/GoodBuildClaims.sol", "GoodBuildClaims");
 /** The daily build (D197): one completion per day, optionally deploying the day's product with CREATE2. */
 export const compileDaily = () => compileFile("contracts/GoodBuildDaily.sol", "GoodBuildDaily");
-/** One-tap cash out (D199): G$ to exactly the USDC Paycrest asked for, in one transaction. */
+/** One-tap cash out (D201): G$ to exactly the USDC Paycrest asked for, in one transaction. */
 export const compileCashout = () => compileFile("contracts/GoodBuildCashout.sol", "GoodBuildCashout");
 /** Test stand-ins for the cash out's token, broker and router. */
 export const compileCashoutMock = (name) => compileFile("scripts/solidity/goodbuild/CashoutMocks.sol", name);

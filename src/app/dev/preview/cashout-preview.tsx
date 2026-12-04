@@ -32,7 +32,7 @@ const STATES: Record<string, CashOutState> = {
 const noop = () => {};
 const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop };
 
-/** One-tap cash out (D199): ?cashout=add-bank | bad-account | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed | loading. */
+/** One-tap cash out (D201): ?cashout=add-bank | bad-account | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed | loading. */
 export function CashOutPreview({ state }: { state: string }) {
   return (
     <main className="flex min-h-dvh items-end justify-center bg-violet-ink/30 sm:items-center">

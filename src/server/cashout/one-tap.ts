@@ -11,7 +11,7 @@ import { dailySettings } from "@/server/daily-build/rules";
 import { CashOutError, createCashOut } from "./paycrest";
 
 /**
- * One-tap cash out (D199). The person types nothing but (once) their bank: the server prices the naira, creates the
+ * One-tap cash out (D201). The person types nothing but (once) their bank: the server prices the naira, creates the
  * Paycrest order, and works out the swap limits; their wallet makes one GoodBuildCashout call that pays Paycrest
  * exactly. GoodBuild never holds the money: G$ goes from the person's wallet through the swaps to Paycrest in one
  * transaction, and Paycrest refunds the USDC to that same wallet if a payout fails.

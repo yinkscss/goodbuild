@@ -1,7 +1,7 @@
 import { parseAbi, type Address, type Hex } from "viem";
 
 /**
- * One-tap cash out (D199). Addresses verified on Celo mainnet on 4 Dec 2026:
+ * One-tap cash out (D201). Addresses verified on Celo mainnet on 4 Dec 2026:
  * - G$, CUSD (now "USDm"), MentoBroker, MentoExchangeProvider and CUSDExchangeId from GoodDollar's
  *   releases/deployment.json ("production-celo"); the broker lists exactly that provider (getExchangeProviders), and
  *   getAmountIn(G$ -> USDm, 1 USDm) answered ~8,827 G$.

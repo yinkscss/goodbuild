@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot launch of GoodBuildCashout on Celo mainnet (D199). Run ON THE SERVER, in /opt/goodbuild/deploy, AFTER the
+# One-shot launch of GoodBuildCashout on Celo mainnet (D201). Run ON THE SERVER, in /opt/goodbuild/deploy, AFTER the
 # image with this code has been built (release.sh), so the container has scripts/ and contracts/.
 #
 #   CASHOUT_ADMIN=0x… ./launch-cashout.sh          # dry run: shows the plan, sends nothing

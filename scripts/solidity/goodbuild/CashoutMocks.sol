@@ -5,7 +5,7 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Permit.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
-/// Test stand-ins for GoodBuildCashout (D199). Never deployed outside tests.
+/// Test stand-ins for GoodBuildCashout (D201). Never deployed outside tests.
 
 contract MockPermitToken is ERC20Permit {
     uint8 private immutable dec;

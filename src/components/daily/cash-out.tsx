@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 import { naira } from "./use-daily";
 
 /**
- * One-tap cash out to a Nigerian bank (D199). The sheet shows the G$ in naira and one button: "Cash out ₦X to GTBank ••7890".
+ * One-tap cash out to a Nigerian bank (D201). The sheet shows the G$ in naira and one button: "Cash out ₦X to GTBank ••7890".
  * Behind the tap: the server creates the Paycrest order, the person's wallet makes one GoodBuildCashout call (and, the
  * first time only, signs a G$ permit) that swaps G$ and pays Paycrest exactly, and Paycrest pays the bank. GoodBuild
  * never holds the money. The bank is added once and checked with Paycrest ("Is this you?").

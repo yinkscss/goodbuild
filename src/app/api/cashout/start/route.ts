@@ -8,7 +8,7 @@ import { cashOutErrorResponse } from "../_errors";
 
 const body = z.object({ naira: z.number().int().positive().max(5_000_000) });
 
-/** Create the Paycrest order and the wallet call for a one-tap cash out (D199). The refund address is the session's wallet. */
+/** Create the Paycrest order and the wallet call for a one-tap cash out (D201). The refund address is the session's wallet. */
 export async function POST(request: Request) {
   try {
     const session = await requireSession();

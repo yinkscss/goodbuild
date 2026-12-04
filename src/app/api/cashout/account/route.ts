@@ -8,7 +8,7 @@ import { cashOutErrorResponse } from "../_errors";
 
 const body = z.object({ institution: z.string().trim().min(2).max(40), institutionName: z.string().trim().min(2).max(80), accountIdentifier: z.string().trim().regex(/^\d{10}$/) });
 
-/** The bank this person cashes out to (D199), or null. */
+/** The bank this person cashes out to (D201), or null. */
 export async function GET() {
   try {
     const session = await requireSession();

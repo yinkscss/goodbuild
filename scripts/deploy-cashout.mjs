@@ -1,4 +1,4 @@
-// Deploys GoodBuildCashout (D199): one-tap cash out, G$ to exactly the USDC Paycrest asked for. Dry run by default.
+// Deploys GoodBuildCashout (D201): one-tap cash out, G$ to exactly the USDC Paycrest asked for. Dry run by default.
 //
 //   node scripts/compile-credits.mjs
 //   CASHOUT_ADMIN=0x… DEPLOYER_KEY_FILE=/run/secrets/gas_wallet_key CONFIRM_MAINNET=yes node scripts/deploy-cashout.mjs --send

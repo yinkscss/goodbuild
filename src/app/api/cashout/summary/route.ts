@@ -9,7 +9,7 @@ import { getDb } from "@/server/db/client";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
 
-/** What the cash-out sheet shows before the tap (D199): the saved bank, the G$ in naira and the amount one tap sends. */
+/** What the cash-out sheet shows before the tap (D201): the saved bank, the G$ in naira and the amount one tap sends. */
 export async function GET() {
   try {
     const session = await requireSession();

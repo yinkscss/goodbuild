@@ -104,7 +104,7 @@ export const cashOuts = pgTable(
     accountLast4: text("account_last4").notNull(),
     status: text("status").notNull().default("initiated"),
     depositTxHash: text("deposit_tx_hash"),
-    /** One-tap cash out (D199): the naira asked for and the swap limits the wallet call was given. Null on D197 rows. */
+    /** One-tap cash out (D201): the naira asked for and the swap limits the wallet call was given. Null on D197 rows. */
     naira: integer("naira"),
     maxGdIn: text("max_gd_in"),
     usdmMax: text("usdm_max"),
@@ -117,7 +117,7 @@ export const cashOuts = pgTable(
 );
 
 /**
- * `cashout_accounts` (D199): the bank a person cashes out to, saved once after Paycrest confirms the account name, so
+ * `cashout_accounts` (D201): the bank a person cashes out to, saved once after Paycrest confirms the account name, so
  * every later cash out is one tap. One per person.
  */
 export const cashoutAccounts = pgTable("cashout_accounts", {

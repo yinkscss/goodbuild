@@ -50,7 +50,7 @@ export class JaraError extends Error {
 }
 
 const DEFAULT_BASE = "https://usejara.xyz";
-export const AIRTIME_MIN_NGN = 50;
+export const AIRTIME_MIN_NGN = 100; // Jara's minimum (owner, 4 Dec 2026)
 
 function config() {
   const key = process.env.JARA_PARTNER_KEY?.trim();
