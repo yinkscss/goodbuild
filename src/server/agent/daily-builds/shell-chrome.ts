@@ -19,8 +19,8 @@ const LEVEL_NAMES = ["Easy", "Medium", "Hard"];
 
 function savedLevel() {
   try {
-    const n = Number(window.localStorage.getItem("level:" + GAME_ID));
-    return n === 0 || n === 2 ? n : 1;
+    const saved = window.localStorage.getItem("level:" + GAME_ID);
+    return saved === "0" ? 0 : saved === "2" ? 2 : 1;
   } catch {
     return 1;
   }
