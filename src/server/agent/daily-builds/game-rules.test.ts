@@ -127,15 +127,83 @@ describe("published chess move generator", () => {
 });
 
 describe("published four-in-a-row opponent", () => {
+  type Cols = number[][];
+  const ai = loadGenerated<{
+    rivalMove(b: Cols, depth: number): number;
+    bestMove(b: Cols, maxDepth: number, budgetMs?: number, p?: number): { col: number; depth: number; nodes: number; ms: number };
+    levelMove(b: Cols, level: number, random?: () => number): number;
+    LEVEL_SEARCH: { depth: number; budget: number; slip: number }[];
+  }>("ai.ts", fourInARow.files["src/play/ai.ts"]);
+
+  function wins(b: Cols, col: number) {
+    const row = b[col].length - 1, p = b[col][row];
+    const at = (x: number, y: number) => x >= 0 && x < 7 && y >= 0 && y < 6 && b[x][y] === p;
+    return [[1, 0], [0, 1], [1, 1], [1, -1]].some(([dx, dy]) => {
+      let n = 1;
+      for (const s of [-1, 1]) for (let i = 1; i < 4 && at(col + dx * i * s, row + dy * i * s); i++) n++;
+      return n >= 4;
+    });
+  }
+
+  /** Plays a full game; returns the winner (1, 2) or 0 for a draw. */
+  function playOut(first: (b: Cols) => number, second: (b: Cols) => number) {
+    const b: Cols = [[], [], [], [], [], [], []];
+    for (let ply = 0; ply < 42; ply++) {
+      const p = ply % 2 ? 2 : 1;
+      const col = (p === 1 ? first : second)(b.map((c) => c.map((v) => (v === p ? 2 : 1))));
+      expect(b[col]?.length ?? 6).toBeLessThan(6);
+      b[col].push(p);
+      if (wins(b, col)) return p;
+    }
+    return 0;
+  }
+
   it("takes its win, blocks a rival win, and prefers the centre on a blank board", () => {
-    const { rivalMove } = loadGenerated<{ rivalMove(b: number[][], depth: number): number }>(
-      "four.tsx", fourInARow.files["src/play/engine.tsx"] + "\nexport { rivalMove };", { react: {}, "./identity": {} },
-    );
     const board = [[], [], [], [2, 2, 2], [], [], []];
-    expect(rivalMove(board, 3)).toBe(3);
-    expect(rivalMove([[], [], [1, 1, 1], [], [], [], []], 3)).toBe(2);
-    expect(rivalMove([[], [], [], [], [], [], []], 3)).toBe(3);
+    expect(ai.rivalMove(board, 3)).toBe(3);
+    expect(ai.rivalMove([[], [], [1, 1, 1], [], [], [], []], 3)).toBe(2);
+    expect(ai.rivalMove([[], [], [], [], [], [], []], 3)).toBe(3);
     expect(board[3]).toEqual([2, 2, 2]);
+  });
+
+  it("sees a two-way threat coming and stops it a move early", () => {
+    // Human holds b1 and c1 with a1, d1 and e1 open: d1 next would threaten both ends. Only a1, d1 or e1 hold.
+    const open = [[], [1], [1], [], [], [], [2]];
+    expect([0, 3, 4]).toContain(ai.rivalMove(open, 4));
+    expect([0, 3, 4]).toContain(ai.levelMove(open, 1));
+  });
+
+  it("Hard searches at least depth 8 inside its time budget", () => {
+    const hard = ai.LEVEL_SEARCH[2];
+    for (const board of [[[], [], [], [], [], [], []], [[1], [2], [1, 2], [2, 1, 1], [], [2], [1]]]) {
+      const choice = ai.bestMove(board, hard.depth, hard.budget);
+      console.info("four-in-a-row hard", { depth: choice.depth, nodes: choice.nodes, ms: Math.round(choice.ms) });
+      expect(choice.depth).toBeGreaterThanOrEqual(8);
+      expect(choice.ms).toBeLessThan(hard.budget + 150);
+    }
+  });
+
+  it("Hard beats Medium and Easy more often than it loses, from varied openings", () => {
+    const tally = { hardWins: 0, hardLosses: 0 };
+    let seed = 7;
+    const random = () => ((seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 4294967296);
+    const hard = (b: Cols) => ai.bestMove(b, 9).col;
+    for (const opponent of [1, 0]) for (let game = 0; game < 4; game++) {
+      const other = (b: Cols) => ai.levelMove(b, opponent, random);
+      // Two random opening moves each, so the games differ.
+      let opened = 0;
+      const opener = (inner: (b: Cols) => number) => (b: Cols) => {
+        if (opened++ < 2) { const open = b.flatMap((c, i) => (c.length < 6 ? [i] : [])); return open[Math.floor(random() * open.length)]; }
+        return inner(b);
+      };
+      const hardFirst = game % 2 === 0;
+      const result = hardFirst ? playOut(opener(hard), opener(other)) : playOut(opener(other), opener(hard));
+      const hardSide = hardFirst ? 1 : 2;
+      if (result === hardSide) tally.hardWins++;
+      else if (result) tally.hardLosses++;
+    }
+    console.info("four-in-a-row hard vs medium/easy", tally);
+    expect(tally.hardWins).toBeGreaterThan(tally.hardLosses * 2);
   });
 });
 
