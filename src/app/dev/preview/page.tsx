@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
+import { AirtimePreview } from "./airtime-preview";
 import { AuthPreview } from "./auth-preview";
 import { DeployPreview } from "./deploy-preview";
 import { CashOutPreview } from "./cashout-preview";
@@ -17,6 +18,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
  * One-tap cash out (D201): ?cashout=add-bank | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed.
+ * Airtime for G$ (D202): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | expired | failed.
  * 28-day build (D197): ?daily=path | day | reward | home | showcase.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
@@ -30,7 +32,8 @@ export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">)
 }
 
 async function Preview({ searchParams }: { searchParams: PageProps<"/dev/preview">["searchParams"] }) {
-  const { state, deploy, minipay, next, header, daily, cashout } = await searchParams;
+  const { state, deploy, minipay, next, header, daily, cashout, airtime } = await searchParams;
+  if (typeof airtime === "string") return <AirtimePreview state={airtime} />;
   if (typeof cashout === "string") return <CashOutPreview state={cashout} />;
   if (typeof daily === "string") return <DailyPreview state={daily} />;
   if (typeof header === "string") return <HeaderPreview state={header} />;

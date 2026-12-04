@@ -1,0 +1,229 @@
+import * as React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+
+const mocks = vi.hoisted(() => ({ write: vi.fn(), switchChain: vi.fn(), fetch: vi.fn() }));
+const WALLET = "0xabcdef0000000000000000000000000000000001";
+
+vi.mock("@/lib/auth/context", () => ({
+  useAuth: () => ({ wallet: { address: WALLET, chainId: 42220 }, user: { wallet: WALLET }, switchChain: mocks.switchChain, getWalletClient: async () => ({ writeContract: mocks.write }) }),
+}));
+vi.mock("viem", async (original) => ({
+  ...(await original<typeof import("viem")>()),
+  createPublicClient: () => ({ waitForTransactionReceipt: async () => ({ status: "success" }) }),
+}));
+
+import { AIRTIME_MIN, detectNetwork, normalisePhone } from "@/lib/airtime";
+import { AirtimeView, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
+
+const TX = `0x${"cd".repeat(32)}`;
+const base = { balanceGd: 52_000, ngnPerGd: 0.1535 };
+const noop = () => {};
+const H: AirtimeHandlers = { onChange: noop, onBuy: noop, onBack: noop, onRetry: noop, onDone: noop };
+const progress = (p: Partial<Extract<AirtimeState, { kind: "progress" }>["p"]>): AirtimeState => ({ kind: "progress", p: { step: "paying", amountNgn: 500, phone: "0803•••567", network: "mtn", ...p } });
+
+describe("phone numbers and networks", () => {
+  it("cleans up what people type", () => {
+    for (const v of ["08031234567", "0803 123 4567", "+234 803 123 4567", "2348031234567", "803-123-4567", "(0803) 123 4567"]) expect(normalisePhone(v)).toBe("08031234567");
+    for (const v of ["", "12345", "0803123456", "08031234567890", "09999999999", "01234567890"]) expect(normalisePhone(v)).toBeNull();
+  });
+  it("guesses the network from the first digits", () => {
+    expect(detectNetwork("0803")).toBe("mtn");
+    expect(detectNetwork("+234 802 111 2222")).toBe("airtel");
+    expect(detectNetwork("0805")).toBe("glo");
+    expect(detectNetwork("0809")).toBe("9mobile");
+    expect(detectNetwork("08")).toBeNull();
+    expect(detectNetwork("0700")).toBeNull();
+  });
+  it("keeps the client's minimum equal to Jara's", async () => {
+    vi.doMock("server-only", () => ({}));
+    expect((await import("@/server/partners/jara")).AIRTIME_MIN_NGN).toBe(AIRTIME_MIN);
+  });
+});
+
+describe("the form", () => {
+  it("picks the network from the number until the person picks one", () => {
+    let f = newForm({ ...base });
+    f = patchForm(f, { phone: "0802 555" });
+    expect(f.network).toBe("airtel");
+    f = patchForm(f, { network: "glo" });
+    f = patchForm(f, { phone: "0803 555" });
+    expect(f.network).toBe("glo");
+  });
+  it("is ready only with a real number, a network and an amount from ₦100", () => {
+    let f = newForm({ ...base });
+    expect(readForm(f).ready).toBe(false);
+    f = patchForm(f, { phone: "08031234567" });
+    expect(readForm(f).ready).toBe(true);
+    f = patchForm(f, { other: true });
+    f = patchForm(f, { otherText: "99" });
+    expect(readForm(f).ready).toBe(false);
+    f = patchForm(f, { otherText: "250" });
+    expect(readForm(f)).toMatchObject({ ready: true });
+    expect(f.amount).toBe(250);
+    f = patchForm(f, { amount: 1000 });
+    expect(f).toMatchObject({ other: false, otherText: "", amount: 1000 });
+  });
+  it("estimates the G$ and what is missing", () => {
+    const f = patchForm(newForm({ ...base, balanceGd: 1_000 }), { amount: 500 });
+    const r = readForm(f);
+    expect(r.estimate).toBeCloseTo(3257.5, 0);
+    expect(r.missing).toBeCloseTo(2257.5, 0);
+  });
+  it("starts from the last number used", () => {
+    expect(newForm({ ...base, phone: "08061234567", network: "mtn" })).toMatchObject({ phone: "08061234567", network: "mtn", picked: true });
+  });
+
+  it("renders the chips, the G$ cost and one button that names the amount", async () => {
+    const onChange = vi.fn();
+    const onBuy = vi.fn();
+    const form = patchForm(newForm({ ...base, phone: "08031234567" }), { amount: 500 });
+    render(<AirtimeView state={{ kind: "form", form }} h={{ ...H, onChange, onBuy }} />);
+    expect(screen.getAllByRole("radio", { name: /MTN|Airtel|Glo|9mobile/ })).toHaveLength(4);
+    expect(screen.getByRole("radio", { name: "MTN" })).toHaveAttribute("aria-checked", "true");
+    for (const n of ["₦100", "₦200", "₦500", "₦1,000", "Other"]) expect(screen.getByRole("radio", { name: n })).toBeInTheDocument();
+    expect(screen.getByText("3,258 G$")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("radio", { name: "Airtel" }));
+    expect(onChange).toHaveBeenCalledWith({ network: "airtel" });
+    await userEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(onBuy).toHaveBeenCalled();
+  });
+  it("keeps the button off until the details are right, and says what is wrong", () => {
+    const form = patchForm(newForm({ ...base }), { phone: "0803 123 45" });
+    const { rerender } = render(<AirtimeView state={{ kind: "form", form }} h={H} />);
+    expect(screen.getByRole("button", { name: "Buy airtime" })).toBeDisabled();
+    rerender(<AirtimeView state={{ kind: "form", form: patchForm(newForm({ ...base }), { phone: "0803123456789" }) }} h={H} />);
+    expect(screen.getByText(/doesn.t look like a Nigerian mobile number/)).toBeInTheDocument();
+  });
+  it("says how much more G$ is needed", () => {
+    render(<AirtimeView state={{ kind: "form", form: patchForm(newForm({ ...base, balanceGd: 1_200, phone: "08031234567" }), { amount: 500 }) }} h={H} />);
+    expect(screen.getByText("You have 1,200 G$. You need about 2,058 G$ more.")).toBeInTheDocument();
+  });
+  it("shows a problem in plain words", () => {
+    render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled it in your wallet. Nothing was sent." } }} h={H} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was sent");
+  });
+});
+
+describe("progress", () => {
+  it("walks Paying, Sending airtime, Done", () => {
+    const { rerender } = render(<AirtimeView state={progress({ waitingForWallet: true })} h={H} />);
+    expect(screen.getByText("Confirm in your wallet")).toBeInTheDocument();
+    rerender(<AirtimeView state={progress({ step: "sending", txHash: TX })} h={H} />);
+    expect(screen.getByText("Buying it for you now")).toBeInTheDocument();
+    rerender(<AirtimeView state={progress({ step: "done", gd: "3260", txHash: TX })} h={H} />);
+    expect(screen.getByText(/₦500 MTN airtime sent to 0803•••567\. You paid 3,260 G\$\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "See the receipt" })).toHaveAttribute("href", `https://celoscan.io/tx/${TX}`);
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+  it("tells a refund plainly, and never names the provider", () => {
+    const { container, rerender } = render(<AirtimeView state={progress({ step: "refunded" })} h={H} />);
+    expect(screen.getByText(/Your G\$ is back in your wallet\. Nothing is lost\./)).toBeInTheDocument();
+    for (const step of ["refunding", "expired", "failed", "slow"] as const) {
+      rerender(<AirtimeView state={progress(step === "slow" ? { step: "sending", slow: true } : { step })} h={H} />);
+      expect(container.textContent).not.toMatch(/jara/i);
+    }
+  });
+  it("maps every status", () => {
+    expect(["quoted", "paid", "submitted", "done", "refund_pending", "refunded", "expired"].map((s) => stepFor(s as never))).toEqual(["paying", "sending", "sending", "done", "refunding", "refunded", "expired"]);
+  });
+});
+
+/** The real flow with a fake wallet and a fake server. */
+function Harness() {
+  const a = useAirtime({ ...base, onClose: noop });
+  return (
+    <div>
+      <button onClick={a.open}>open</button>
+      {a.state && <AirtimeView state={a.state} h={a.h} />}
+    </div>
+  );
+}
+const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+const quote = (over: Record<string, unknown> = {}) => ({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payTo: "0x00000000000000000000000000000000000000aa", expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(), ...over });
+const orderView = (status: string) => ({ id: "pa_1", status, network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", txHash: TX });
+
+describe("one tap", () => {
+  beforeEach(() => {
+    vi.stubGlobal("fetch", mocks.fetch);
+    mocks.write.mockReset().mockResolvedValue(TX);
+    mocks.fetch.mockReset();
+    window.localStorage.clear();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  async function fill() {
+    render(<Harness />);
+    await userEvent.click(screen.getByText("open"));
+    await userEvent.type(screen.getByLabelText("Phone number"), "08031234567");
+  }
+
+  it("quotes, pays the exact G$ from the person's wallet, confirms, then follows to Done", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const calls: string[] = [];
+    mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? "GET"} ${url}`);
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") return reply(200, { order: orderView("paid") });
+      return reply(200, { order: orderView(calls.filter((c) => c.includes("status")).length > 1 ? "done" : "submitted") });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    const arg = mocks.write.mock.calls[0][0];
+    expect(arg).toMatchObject({ address: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A", functionName: "transfer", args: ["0x00000000000000000000000000000000000000aa", BigInt("3260000000000000000000")] });
+    expect(JSON.parse(String(mocks.fetch.mock.calls[0][1].body))).toEqual({ phone: "08031234567", amountNgn: 500, network: "mtn" });
+    await waitFor(() => expect(screen.getByText("Buying it for you now")).toBeInTheDocument());
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(12_000);
+    });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument());
+    expect(screen.getByText(/airtime sent to 0803•••567/)).toBeInTheDocument();
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:last") ?? "{}")).toEqual({ phone: "08031234567", network: "mtn" });
+  });
+
+  it("asks for a fresh price once when the first is nearly out of time", async () => {
+    await fill();
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") {
+        const stale = mocks.fetch.mock.calls.filter((c) => c[0] === "/api/airtime/quote").length === 1;
+        return reply(201, { quote: quote(stale ? { id: "stale", expiresAt: new Date(Date.now() + 10_000).toISOString() } : {}) });
+      }
+      return reply(200, { order: orderView("done") });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    expect(mocks.fetch.mock.calls.filter((c) => c[0] === "/api/airtime/quote")).toHaveLength(2);
+    expect(JSON.parse(String(mocks.fetch.mock.calls.find((c) => c[0] === "/api/airtime/confirm")?.[1].body)).id).toBe("pa_1");
+  });
+
+  it("says how much more G$ is needed and sends nothing", async () => {
+    await fill();
+    mocks.fetch.mockResolvedValue(reply(422, { error: "not_enough_gd", message: "You need 2,060 G$ more for this airtime. You have 1,200 G$." }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You need 2,060 G$ more for this airtime. You have 1,200 G$.");
+    expect(mocks.write).not.toHaveBeenCalled();
+  });
+
+  it("goes back to the form when the wallet is cancelled", async () => {
+    await fill();
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    mocks.write.mockRejectedValue(new Error("User rejected the request."));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled it in your wallet. Nothing was sent.");
+    expect(screen.getByRole("button", { name: /Buy ₦500 airtime/ })).toBeEnabled();
+  });
+
+  it("shows the refund when the airtime can't be bought", async () => {
+    await fill();
+    mocks.fetch.mockImplementation(async (url: string) => (url === "/api/airtime/quote" ? reply(201, { quote: quote() }) : reply(200, { order: orderView("refunded") })));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Your G\$ is back in your wallet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+  });
+});

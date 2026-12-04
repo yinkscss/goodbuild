@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { JaraError, airtimeStatus, confirmAirtime, isFinal, jaraConfigured, quoteAirtime, type JaraOrder } from "./jara";
+import { JaraError, airtimeStatus, confirmAirtime, isFinal, jaraConfigured, jaraEnabled, quoteAirtime, type JaraOrder } from "./jara";
 
 const PAYER = "0x1111111111111111111111111111111111111111" as const;
 const order: JaraOrder = {
@@ -49,6 +49,14 @@ describe("Jara airtime client", () => {
     vi.stubEnv("JARA_PARTNER_KEY", "");
     expect(jaraConfigured()).toBe(false);
     await expect(airtimeStatus("pa_1", reply(200, order))).rejects.toMatchObject({ code: "not_configured" });
+  });
+
+  it("is on at runtime when the key is set, unless JARA_PARTNER is off", () => {
+    expect(jaraEnabled({})).toBe(false);
+    expect(jaraEnabled({ JARA_PARTNER_KEY: "k" })).toBe(true);
+    expect(jaraEnabled({ JARA_PARTNER_KEY: "k", JARA_PARTNER: "on" })).toBe(true);
+    expect(jaraEnabled({ JARA_PARTNER_KEY: "k", JARA_PARTNER: " OFF " })).toBe(false);
+    expect(jaraEnabled({ JARA_PARTNER_KEY: "  ", JARA_PARTNER: "on" })).toBe(false);
   });
 
   it("knows which statuses are final", () => {

@@ -9,7 +9,8 @@ import "server-only";
  *   3. `confirmAirtime(id, txHash)` → Jara reads that transfer on Celo and buys the airtime
  *   4. `airtimeStatus(id)` until `done` or `refunded`
  * Server only: JARA_PARTNER_KEY is the key Jara gives us (they keep only its hash). JARA_BASE_URL defaults to
- * https://usejara.xyz. The cash-out button shows only when JARA_PARTNER is on (another PR).
+ * https://usejara.xyz. The cash-out sheet offers airtime only when `jaraEnabled()`: a key is set and JARA_PARTNER isn't "off"
+ * (a runtime check, D202).
  */
 
 export type JaraNetwork = "mtn" | "airtel" | "glo" | "9mobile";
@@ -110,5 +111,5 @@ export function isFinal(status: JaraOrderStatus): boolean {
   return status === "done" || status === "refunded" || status === "expired";
 }
 
-/** The airtime option shows only when switched on (D197): JARA_PARTNER=on. */
-export const jaraEnabled = (env: Record<string, string | undefined> = process.env) => env.JARA_PARTNER?.trim() === "on";
+/** Airtime is on when we hold Jara's key, unless JARA_PARTNER=off switches it off (read at runtime, D202). */
+export const jaraEnabled = (env: Record<string, string | undefined> = process.env) => Boolean(env.JARA_PARTNER_KEY?.trim()) && env.JARA_PARTNER?.trim().toLowerCase() !== "off";

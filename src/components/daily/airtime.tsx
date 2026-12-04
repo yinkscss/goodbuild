@@ -1,0 +1,455 @@
+"use client";
+
+import * as React from "react";
+import { createPublicClient, http, type Address, type Hex } from "viem";
+import { celo } from "viem/chains";
+import { ArrowRight, Check, ChevronLeft, Loader2, RotateCcw } from "lucide-react";
+
+import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, NETWORKS, detectNetwork, gdText, normalisePhone, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
+import { CELO, ERC20_ABI } from "@/lib/cashout/contract";
+import { useAuth } from "@/lib/auth/context";
+import { cn } from "@/lib/utils";
+import { BTN, CARD, FIELD, Problem } from "./sheet-ui";
+import { naira } from "./use-daily";
+
+/**
+ * Airtime for G$, one tap after the details (D202). The tap does four things: asks the server for a price (the paying
+ * wallet is the session's, never typed), sends exactly that G$ from the person's own wallet, tells the server which
+ * transaction paid, then follows the order: Paying, Sending airtime, Done. GoodBuild never holds the money, and a failed
+ * purchase is refunded to the same wallet.
+ */
+
+export interface AirtimeForm {
+  phone: string;
+  network: AirtimeNetwork | null;
+  /** True once the person tapped a network themselves; stops the number from changing it. */
+  picked: boolean;
+  amount: number | null;
+  other: boolean;
+  otherText: string;
+  balanceGd: number | null;
+  ngnPerGd: number | null;
+  error?: string;
+}
+export type AirtimeStep = "paying" | "sending" | "done" | "refunding" | "refunded" | "expired" | "failed";
+export interface AirtimeProgress {
+  step: AirtimeStep;
+  amountNgn: number;
+  /** Masked: 0803•••567. */
+  phone: string;
+  network: AirtimeNetwork;
+  gd?: string;
+  txHash?: string;
+  waitingForWallet?: boolean;
+  /** It is taking longer than usual; nothing for the person to do. */
+  slow?: boolean;
+}
+export type AirtimeState = { kind: "form"; form: AirtimeForm } | { kind: "progress"; p: AirtimeProgress };
+
+export interface AirtimeHandlers {
+  onChange: (patch: Partial<Pick<AirtimeForm, "phone" | "network" | "amount" | "other" | "otherText">>) => void;
+  onBuy: () => void;
+  onBack: () => void;
+  onRetry: () => void;
+  onDone: () => void;
+}
+
+const labelOf = (n: AirtimeNetwork) => NETWORKS.find((x) => x.id === n)?.label ?? n;
+
+/** The form after one change. Pure, so tests can run it. */
+export function patchForm(form: AirtimeForm, patch: Parameters<AirtimeHandlers["onChange"]>[0]): AirtimeForm {
+  const next = { ...form, error: undefined };
+  if (patch.phone !== undefined) {
+    next.phone = patch.phone.replace(/[^\d+\s()-]/g, "").slice(0, 20);
+    if (!next.picked) next.network = detectNetwork(next.phone) ?? next.network;
+  }
+  if (patch.network !== undefined) {
+    next.network = patch.network;
+    next.picked = true;
+  }
+  if (patch.amount !== undefined) {
+    next.amount = patch.amount;
+    next.other = false;
+    next.otherText = "";
+  }
+  if (patch.other !== undefined) {
+    next.other = patch.other;
+    if (patch.other) next.amount = Number(next.otherText) || null;
+  }
+  if (patch.otherText !== undefined) {
+    next.otherText = patch.otherText.replace(/\D/g, "").slice(0, 6);
+    next.amount = Number(next.otherText) || null;
+  }
+  return next;
+}
+
+export function newForm(init: { phone?: string; network?: AirtimeNetwork | null; balanceGd: number | null; ngnPerGd: number | null }): AirtimeForm {
+  const phone = init.phone ?? "";
+  const picked = Boolean(init.network);
+  return { phone, network: init.network ?? detectNetwork(phone), picked, amount: 500, other: false, otherText: "", balanceGd: init.balanceGd, ngnPerGd: init.ngnPerGd };
+}
+
+/** What the form says about itself: ready to buy, and what it should cost. */
+export function readForm(f: AirtimeForm) {
+  const phone = normalisePhone(f.phone);
+  const amountOk = f.amount !== null && Number.isInteger(f.amount) && f.amount >= AIRTIME_MIN && f.amount <= AIRTIME_MAX;
+  const estimate = f.amount && f.ngnPerGd ? f.amount / f.ngnPerGd : null;
+  const missing = estimate !== null && f.balanceGd !== null && estimate > f.balanceGd ? estimate - f.balanceGd : 0;
+  return { phone, amountOk, estimate, missing, ready: Boolean(phone && amountOk && f.network) };
+}
+
+export function stepFor(status: AirtimeStatus): AirtimeStep {
+  switch (status) {
+    case "paid":
+    case "submitted":
+      return "sending";
+    case "done":
+      return "done";
+    case "refund_pending":
+      return "refunding";
+    case "refunded":
+      return "refunded";
+    case "expired":
+      return "expired";
+    default:
+      return "paying";
+  }
+}
+const isFinalStep = (s: AirtimeStep) => s === "done" || s === "refunded" || s === "expired" || s === "failed";
+
+/** The airtime step's content for one state. Pure, so the dev preview and tests render every state. */
+export function AirtimeView({ state, h }: { state: AirtimeState; h: AirtimeHandlers }) {
+  return <div className="grid gap-3">{state.kind === "form" ? <Form f={state.form} h={h} /> : <Progress p={state.p} h={h} />}</div>;
+}
+
+function Chip({ on, children, ...rest }: { on: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" role="radio" aria-checked={on} {...rest} className={cn("rounded-full px-3.5 py-2 text-[13px] font-medium outline-none focus-visible:shadow-focus", on ? "bg-violet text-white" : "bg-tint text-violet")}>
+      {children}
+    </button>
+  );
+}
+
+function Form({ f, h }: { f: AirtimeForm; h: AirtimeHandlers }) {
+  const r = readForm(f);
+  const typed = f.phone.replace(/\D/g, "").length >= 10;
+  return (
+    <form
+      className={cn(CARD, "grid gap-4")}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (r.ready) h.onBuy();
+      }}
+    >
+      <div>
+        <p className="font-semibold">Buy airtime with your G$</p>
+        <p className="mt-0.5 text-sm text-grey-600">For any Nigerian number, paid from your own wallet.</p>
+      </div>
+
+      <div role="radiogroup" aria-label="Network" className="flex flex-wrap gap-2">
+        {NETWORKS.map((n) => (
+          <Chip key={n.id} on={f.network === n.id} onClick={() => h.onChange({ network: n.id })}>
+            {n.label}
+          </Chip>
+        ))}
+      </div>
+
+      <label className="grid gap-1 text-xs font-medium text-grey-600">
+        Phone number
+        <input id="airtime-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0803 123 4567" value={f.phone} onChange={(e) => h.onChange({ phone: e.target.value })} className={cn(FIELD, "font-mono tracking-wider")} aria-invalid={typed && !r.phone} />
+        {typed && !r.phone && <span className="text-danger">That doesn&apos;t look like a Nigerian mobile number.</span>}
+      </label>
+
+      <div className="grid gap-2">
+        <p className="text-xs font-medium text-grey-600">Amount</p>
+        <div role="radiogroup" aria-label="Amount" className="flex flex-wrap gap-2">
+          {AIRTIME_CHIPS.map((n) => (
+            <Chip key={n} on={!f.other && f.amount === n} onClick={() => h.onChange({ amount: n })}>
+              {naira(n)}
+            </Chip>
+          ))}
+          <Chip on={f.other} onClick={() => h.onChange({ other: true })}>
+            Other
+          </Chip>
+        </div>
+        {f.other && (
+          <input id="airtime-amount" inputMode="numeric" autoComplete="off" aria-label={`Amount in naira, from ${AIRTIME_MIN}`} placeholder={`From ₦${AIRTIME_MIN}`} value={f.otherText} onChange={(e) => h.onChange({ otherText: e.target.value })} className={cn(FIELD, "font-mono")} />
+        )}
+        {f.other && f.otherText && !r.amountOk && <p className="text-xs text-danger">Airtime starts from {naira(AIRTIME_MIN)} and goes up to {naira(AIRTIME_MAX)}.</p>}
+      </div>
+
+      <div className="rounded-[14px] bg-canvas px-3.5 py-3 text-sm">
+        <div className="flex items-baseline justify-between gap-3">
+          <span className="text-grey-600">It costs about</span>
+          <b className="font-display text-lg tracking-[-.02em]">{r.estimate === null ? "—" : gdText(r.estimate)}</b>
+        </div>
+        {f.balanceGd !== null && <p className={cn("mt-1 text-xs", r.missing > 0 ? "text-warning" : "text-grey-600")}>{r.missing > 0 ? `You have ${gdText(f.balanceGd)}. You need about ${gdText(r.missing)} more.` : `You have ${gdText(f.balanceGd)}.`}</p>}
+      </div>
+
+      {f.error && <Problem text={f.error} />}
+
+      <button type="submit" disabled={!r.ready} className={cn(BTN, "py-2 text-base")}>
+        <span className="text-left">
+          {r.ready && f.amount ? `Buy ${naira(f.amount)} airtime` : "Buy airtime"}
+          {r.ready && f.network && <span className="block text-xs font-medium opacity-80">for {labelOf(f.network)} · {r.phone}</span>}
+        </span>
+        <span className="grid size-11 place-items-center rounded-full bg-pink text-violet-ink">
+          <ArrowRight className="size-5" />
+        </span>
+      </button>
+      <button type="button" onClick={h.onBack} className="-mt-1 inline-flex items-center justify-center gap-1 py-1 text-sm font-medium text-violet">
+        <ChevronLeft className="size-4" /> Back
+      </button>
+    </form>
+  );
+}
+
+const STEPS: Array<{ key: "paying" | "sending" | "done"; label: string; detail: string; past: string }> = [
+  { key: "paying", label: "Paying", detail: "Your wallet is sending your G$", past: "Your G$ was sent" },
+  { key: "sending", label: "Sending airtime", detail: "Buying it for you now", past: "Bought" },
+  { key: "done", label: "Done", detail: "It's on the phone", past: "It's on the phone" },
+];
+
+function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
+  if (p.step === "refunded" || p.step === "expired" || p.step === "failed") {
+    const text =
+      p.step === "refunded"
+        ? ["We couldn't send the airtime this time", "Your G$ is back in your wallet. Nothing is lost."]
+        : p.step === "expired"
+          ? ["That price ran out before it was paid", "Nothing was sent from your wallet."]
+          : ["That didn't go through", "Nothing left your wallet."];
+    return (
+      <div className={CARD}>
+        <span className="grid size-10 place-items-center rounded-full bg-tint text-violet">
+          <RotateCcw className="size-5" />
+        </span>
+        <p className="mt-3 font-semibold">{text[0]}</p>
+        <p className="mt-1 text-sm text-grey-600">{text[1]} You can try again.</p>
+        <button type="button" onClick={h.onRetry} className={cn(BTN, "mt-4")}>
+          Try again <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><RotateCcw className="size-4" /></span>
+        </button>
+      </div>
+    );
+  }
+  const done = p.step === "done";
+  const at = done ? 2 : p.step === "sending" || p.step === "refunding" ? 1 : 0;
+  return (
+    <div className={CARD} aria-live="polite">
+      <p className="eyebrow">{done ? "Done" : "On its way"}</p>
+      <p className="mt-1 font-display text-[28px] leading-none tracking-[-.03em] uppercase">{naira(p.amountNgn)}</p>
+      <p className="mt-1 text-sm text-grey-600">{labelOf(p.network)} airtime for {p.phone}</p>
+      <ol className="mt-4 grid gap-0">
+        {STEPS.map((step, i) => {
+          const state = i < at || done ? "ok" : i === at ? "now" : "next";
+          const detail = state === "ok" ? step.past : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : step.detail;
+          return (
+            <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
+              <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
+                {state === "ok" ? <Check className="size-3.5" /> : state === "now" ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+              </span>
+              <span className={cn(state === "next" && "opacity-50")}>
+                <b className="block text-sm font-semibold">{step.label}</b>
+                <span className="text-xs text-grey-600">{detail}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      {p.slow && !done && <p className="mt-2 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">This is taking longer than usual. You don&apos;t need to do anything: the airtime arrives, or your G$ comes back.</p>}
+      {done && (
+        <div className="mt-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
+          {naira(p.amountNgn)} {labelOf(p.network)} airtime sent to {p.phone}.{p.gd ? ` You paid ${gdText(Number(p.gd))}.` : ""}
+          {p.txHash && (
+            <>
+              {" "}
+              <a className="font-medium text-violet" href={`https://celoscan.io/tx/${p.txHash}`} target="_blank" rel="noreferrer">
+                See the receipt
+              </a>
+            </>
+          )}
+        </div>
+      )}
+      {done && (
+        <button type="button" onClick={h.onDone} className="mt-3 w-full rounded-full bg-ink py-3 text-sm font-semibold text-canvas">
+          Done
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The flow: server, wallet and follow-up. Only the hook below touches the network.
+
+class Plain extends Error {}
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const LAST = "gb:airtime:last";
+const PENDING = "gb:airtime:pending";
+
+function store<T>(key: string, value?: T | null): T | null {
+  try {
+    if (value === null) window.localStorage.removeItem(key);
+    else if (value !== undefined) window.localStorage.setItem(key, JSON.stringify(value));
+    else return JSON.parse(window.localStorage.getItem(key) ?? "null") as T | null;
+  } catch {
+    // Private windows and blocked storage: the sheet works without remembering.
+  }
+  return null;
+}
+interface Pending {
+  id: string;
+  txHash: string;
+  amountNgn: number;
+  phone: string;
+  network: AirtimeNetwork;
+  gd: string;
+  at: number;
+}
+
+const maskPhone = (p: string) => `${p.slice(0, 4)}•••${p.slice(-3)}`;
+
+async function call<T>(url: string, body?: unknown) {
+  try {
+    const res = await fetch(url, { method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : undefined, credentials: "same-origin", body: body ? JSON.stringify(body) : undefined });
+    const j = (await res.json().catch(() => ({}))) as T & { message?: string; error?: string };
+    return { ok: res.ok, status: res.status, j };
+  } catch {
+    return { ok: false, status: 0, j: {} as T & { message?: string; error?: string } };
+  }
+}
+
+/** Owns the airtime step: its state, the one-tap purchase and the follow-up. */
+export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number | null; ngnPerGd: number | null; onClose: () => void }) {
+  const auth = useAuth();
+  const [state, setStateRaw] = React.useState<AirtimeState | null>(null);
+  const stateRef = React.useRef<AirtimeState | null>(null);
+  const run = React.useRef(0);
+  const set = React.useCallback((s: AirtimeState | null) => {
+    stateRef.current = s;
+    setStateRaw(s);
+  }, []);
+  React.useEffect(() => () => void (run.current += 1), []);
+
+  const reset = React.useCallback(() => set(null), [set]);
+  const open = () => {
+    const last = store<{ phone: string; network: AirtimeNetwork | null }>(LAST);
+    set({ kind: "form", form: newForm({ phone: last?.phone, network: last?.network, balanceGd, ngnPerGd }) });
+  };
+
+  /** Follow an order until it ends. Asks Jara to look at the payment while it is still "quoted", then watches the status. */
+  async function follow(p: AirtimeProgress, id: string, my: number) {
+    const alive = () => run.current === my;
+    let quotedStill: boolean = true;
+    let confirms = 0;
+    for (let i = 0; i < 60; i++) {
+      if (i) await sleep(i < 2 ? 3000 : i < 8 ? 6000 : 10_000);
+      if (!alive()) return;
+      const asConfirm: boolean = quotedStill && confirms < 12;
+      if (asConfirm) confirms += 1;
+      const r: { ok: boolean; status: number; j: { order?: AirtimeOrderView } } = asConfirm && p.txHash ? await call<{ order?: AirtimeOrderView }>("/api/airtime/confirm", { id, txHash: p.txHash }) : await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(id)}`);
+      const order: AirtimeOrderView | undefined = r.j.order;
+      if (!order) {
+        // 410: the price had run out when the payment landed; Jara sends the G$ back, so keep watching the status.
+        if (r.status === 410) quotedStill = false;
+        if (r.status === 404) {
+          store(PENDING, null);
+          return alive() && set({ kind: "progress", p: { ...p, step: "failed" } });
+        }
+        if (i === 8 && alive()) set({ kind: "progress", p: (p = { ...p, slow: true }) });
+        continue;
+      }
+      quotedStill = order.status === "quoted";
+      const step = stepFor(order.status);
+      p = { ...p, step, gd: order.gd, txHash: order.txHash ?? p.txHash, waitingForWallet: false, slow: p.slow || i >= 8 };
+      if (isFinalStep(step)) {
+        store(PENDING, null);
+        p = { ...p, slow: false };
+      }
+      if (alive()) set({ kind: "progress", p });
+      if (isFinalStep(step)) return;
+    }
+  }
+
+  async function buy() {
+    const cur = stateRef.current;
+    if (cur?.kind !== "form") return;
+    const f = cur.form;
+    const r = readForm(f);
+    if (!r.ready || !r.phone || !f.amount || !f.network) return;
+    const amountNgn = f.amount;
+    const network = f.network;
+    const my = ++run.current;
+    const alive = () => run.current === my;
+    let p: AirtimeProgress = { step: "paying", amountNgn, phone: maskPhone(r.phone), network };
+    set({ kind: "progress", p });
+    store(LAST, { phone: r.phone, network });
+
+    let quote: AirtimeQuote;
+    let hash: Hex;
+    try {
+      const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address | undefined;
+      if (!owner) throw new Plain("Sign in again to buy airtime.");
+      if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+      const client = await auth.getWalletClient();
+      const getQuote = async () => {
+        const q = await call<{ quote?: AirtimeQuote }>("/api/airtime/quote", { phone: r.phone, amountNgn, network });
+        if (!q.ok || !q.j.quote) throw new Plain(q.j.message ?? "Airtime isn't available right now. Try again in a minute.");
+        return q.j.quote;
+      };
+      quote = await getQuote();
+      // A price that is nearly out of time would be paid too late (and refunded): ask for a fresh one, once.
+      if (Date.parse(quote.expiresAt) - Date.now() < 60_000) quote = await getQuote();
+      if (!alive()) return;
+      p = { ...p, gd: quote.gd, phone: quote.phone || p.phone, waitingForWallet: true };
+      set({ kind: "progress", p });
+      // Always the G$ contract we know, never a token address a server names.
+      hash = await client.writeContract({ account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
+    } catch (e) {
+      if (!alive()) return;
+      const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
+      return set({ kind: "form", form: { ...f, error: text } });
+    }
+
+    // The G$ has left the wallet. From here on nothing is "cancelled": we keep going until the airtime is there or the G$ is back.
+    store<Pending>(PENDING, { id: quote.id, txHash: hash, amountNgn, phone: p.phone, network, gd: quote.gd, at: Date.now() });
+    p = { ...p, txHash: hash, waitingForWallet: false };
+    if (alive()) set({ kind: "progress", p });
+    try {
+      const receipt = await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 120_000 });
+      if (receipt.status !== "success") {
+        store(PENDING, null);
+        return alive() && set({ kind: "progress", p: { ...p, step: "failed" } });
+      }
+    } catch {
+      // Not seen in time: the server's check below says whether it landed.
+    }
+    await follow(p, quote.id, my);
+  }
+
+  /** Pick up an order a closed sheet or a reload left behind. */
+  async function resume() {
+    const pend = store<Pending>(PENDING);
+    if (!pend || Date.now() - pend.at > 24 * 3600_000) return void store(PENDING, null);
+    const r = await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(pend.id)}`);
+    if (!r.j.order) return r.status === 404 ? void store(PENDING, null) : undefined;
+    const step = stepFor(r.j.order.status);
+    if (isFinalStep(step)) return void store(PENDING, null);
+    const my = ++run.current;
+    const p: AirtimeProgress = { step, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash };
+    set({ kind: "progress", p });
+    await follow(p, pend.id, my);
+  }
+
+  const h: AirtimeHandlers = {
+    onChange: (patch) => set(stateRef.current?.kind === "form" ? { kind: "form", form: patchForm(stateRef.current.form, patch) } : stateRef.current),
+    onBuy: () => void buy(),
+    onBack: () => set(null),
+    onRetry: open,
+    onDone: () => {
+      set(null);
+      onClose();
+    },
+  };
+
+  return { state, h, open, reset, resume, running: state?.kind === "progress" && !isFinalStep(state.p.step) };
+}

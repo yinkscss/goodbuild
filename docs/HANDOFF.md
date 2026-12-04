@@ -2,6 +2,9 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Airtime for G$ in the cash-out sheet (4 Dec 2026, D202, branch `claude/jara-airtime-flow`)
+- "Buy airtime" step in `src/components/daily/airtime.tsx`, routes `/api/airtime/{quote,confirm,status}`, runtime switch `airtime` in `/api/cashout/summary` (needs `JARA_PARTNER_KEY`; `JARA_PARTNER=off` hides it). No migration. Tested with a mocked Jara and a fake wallet; **not run against Jara's real API or a real purchase**. Setup: docs/PARTNERS.md. Preview: `/dev/preview?airtime=form|done|refunded|...`.
+
 ## One-tap cash out (4 Dec 2026, D201, branch `claude/one-tap-cashout`)
 - `GoodBuildCashout` (G$ to exactly Paycrest's USDC in one transaction, via GoodDollar's Mento broker and Uniswap v3), `src/server/cashout/one-tap.ts`, `/api/cashout/{summary,account,start,status}`, and the new sheet in `src/components/daily/cash-out.tsx`. Migration `0039_one_tap_cashout` (saved bank per person). Contract tested on a local EVM; **not deployed**.
 - **Owner steps:** on the server, `cd /opt/goodbuild/deploy && CASHOUT_ADMIN=0xf0449277E30CC9063147bfB9Ecdf036BF9d41531 ./launch-cashout.sh`, then `--send`. It sets `CASHOUT_CONTRACT_42220` and restarts web. Needs `PAYCREST_API_KEY` and `PAYCREST_API_SECRET`.
