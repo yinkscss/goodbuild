@@ -6,7 +6,7 @@ const TITLE = String.raw`export function TitleArt() {
       <radialGradient id="lampglow" r="60%"><stop offset="0" stopColor="#ffe29a" stopOpacity=".6" /><stop offset="1" stopColor="#ffe29a" stopOpacity="0" /></radialGradient>
       <linearGradient id="manila" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#f3d79c" /><stop offset="1" stopColor="#d6a65e" /></linearGradient>
     </defs>
-    <circle cx="256" cy="52" r="96" fill="url(#lampglow)" />
+    <circle cx="256" cy="92" r="70" fill="url(#lampglow)" />
     <path d="M256 20c-26 0-40 16-40 36h80c0-20-14-36-40-36z" fill="#1d6b50" stroke="#0e3a2b" strokeWidth="3" />
     <rect x="252" y="56" width="8" height="64" fill="#b08a3c" /><ellipse cx="256" cy="124" rx="26" ry="6" fill="#b08a3c" />
     <ellipse cx="160" cy="232" rx="140" ry="16" fill="#000" opacity=".3" />
@@ -127,7 +127,7 @@ const CSS = String.raw`
 .backdrop::after { content: ""; position: absolute; inset: 20% 0 0 0; background: repeating-linear-gradient(0deg, rgba(0,0,0,.07) 0 2px, transparent 2px 22px); }
 .logo { color: #ffe9b8; text-shadow: 0 3px 0 #7a4a22, 0 8px 0 rgba(0,0,0,.35), 0 16px 26px rgba(0,0,0,.45); }
 .kicker { color: #ffe9b8; }
-.desk { gap: 10px; align-content: start; padding-top: 4px; }
+.desk { gap: 10px; align-content: center; padding-top: 4px; }
 .defs { position: absolute; }
 .desk-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: #fff1d2; }
 .desk-head h2 { font: 900 1.25rem/1.1 var(--heading); text-shadow: 0 2px 6px rgba(0,0,0,.5); }
