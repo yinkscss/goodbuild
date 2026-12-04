@@ -76,7 +76,9 @@ export function StreakView({ data, onOpenDay, onCashOut }: { data: DailyJson; on
 function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => void }) {
   const { status, earnedNaira } = data;
   const worth = earnedNaira ?? null;
-  const canCash = status.earnedGd > 0 && (worth === null || worth >= status.cashOutMinNaira);
+  // Not gated on the minimum here: the server's minimum applies to the wallet's G$ balance (less a margin), not to what
+  // the streak has earned, and the same sheet sells airtime from ₦100 (D203). The sheet says "Cash out opens at ₦…".
+  const canCash = status.earnedGd > 0;
   return (
     <section aria-label="Streak and earnings" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
       <div className="grid grid-cols-2 gap-4">
@@ -103,8 +105,9 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
 }
 
 /**
- * The one big button. The "What should we call you?" gate (another branch) wraps this component, so it is the single
- * place that starts a day.
+ * The one big button: it opens today's day page. The run itself starts from that page's "Build today", and "See all
+ * 28" can also open today's page, so a gate before a run (the name gate, #226) belongs on Build today, and can also
+ * wrap this button so it asks before the day page opens.
  */
 export function StartDayButton({ day, onStart, disabled }: { day: number; onStart: () => void; disabled?: boolean }) {
   return (

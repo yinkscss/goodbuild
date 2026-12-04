@@ -41,11 +41,13 @@ describe("StreakView", () => {
     expect(screen.queryByText("Product 20")).toBeNull();
   });
 
-  it("offers Cash out only once what's earned reaches the minimum", () => {
-    const { rerender } = render(<StreakView data={make({ earnedGd: 100 }, { earnedNaira: 40 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+  it("offers Cash out once anything is earned (the sheet handles the minimum and sells airtime below it)", async () => {
+    const onCashOut = vi.fn();
+    const { rerender } = render(<StreakView data={make({ earnedGd: 0 }, { earnedNaira: 0 })} onOpenDay={vi.fn()} onCashOut={onCashOut} />);
     expect(screen.queryByRole("button", { name: "Cash out" })).toBeNull();
-    rerender(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Cash out" })).toBeInTheDocument();
+    rerender(<StreakView data={make({ earnedGd: 100 }, { earnedNaira: 40 })} onOpenDay={vi.fn()} onCashOut={onCashOut} />);
+    await userEvent.click(screen.getByRole("button", { name: "Cash out" }));
+    expect(onCashOut).toHaveBeenCalled();
   });
 
   it("when today is built, says so, says when the next day opens and teases it", () => {
