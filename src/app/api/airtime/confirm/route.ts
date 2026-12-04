@@ -25,8 +25,9 @@ export async function POST(request: Request) {
     try {
       const current = await airtimeStatus(id);
       if (!ownedBy(current, session.user.wallet)) return plain("not_found", "We couldn't find that airtime order.", 404);
-      // Already past "quoted": Jara has the payment. Repeating the confirm would only spend our shared budget.
-      if (current.status !== "quoted") return NextResponse.json({ order: viewOf(current) }, { headers: { "Cache-Control": "no-store" } });
+      // Once Jara holds the payment, repeating the confirm would only spend our shared budget. "quoted" and "expired" still
+      // need it: a payment that landed after the price ran out is only refunded once Jara is told which transaction it was.
+      if (current.status !== "quoted" && current.status !== "expired") return NextResponse.json({ order: viewOf(current) }, { headers: { "Cache-Control": "no-store" } });
       const order = await confirmAirtime(id, txHash as `0x${string}`);
       return NextResponse.json({ order: viewOf(order) }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {

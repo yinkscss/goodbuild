@@ -30,11 +30,11 @@ const STATES: Record<string, AirtimeState> = {
   done: progress({ step: "done", txHash: TX }),
   refunding: progress({ step: "refunding", txHash: TX }),
   refunded: progress({ step: "refunded", txHash: TX }),
-  expired: progress({ step: "expired" }),
+  late: progress({ step: "late", txHash: TX }),
   failed: progress({ step: "failed" }),
 };
 
-/** Airtime for G$ (D202): ?airtime=blank | form | other | other-low | bad-number | not-enough | not-enough-exact | error | paying | wallet | checking | sending | slow | done | refunding | refunded | expired | failed. The form is live: type, pick chips. */
+/** Airtime for G$ (D202): ?airtime=blank | form | other | other-low | bad-number | not-enough | not-enough-exact | error | paying | wallet | checking | sending | slow | done | refunding | refunded | late | failed. The form is live: type, pick chips. */
 export function AirtimePreview({ state }: { state: string }) {
   const [s, setS] = React.useState<AirtimeState>(STATES[state] ?? STATES.form);
   const noop = () => {};

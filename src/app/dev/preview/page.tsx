@@ -18,7 +18,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
  * One-tap cash out (D201): ?cashout=add-bank | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed.
- * Airtime for G$ (D202): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | expired | failed.
+ * Airtime for G$ (D202): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
  * 28-day build (D197): ?daily=path | day | reward | home | showcase.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */

@@ -31,7 +31,8 @@ export interface AirtimeForm {
   ngnPerGd: number | null;
   error?: string;
 }
-export type AirtimeStep = "paying" | "sending" | "done" | "refunding" | "refunded" | "expired" | "failed";
+/** "late": the payment came in after the price ran out, so the G$ is on its way back. "failed": the payment never happened. */
+export type AirtimeStep = "paying" | "sending" | "done" | "refunding" | "refunded" | "late" | "failed";
 export interface AirtimeProgress {
   step: AirtimeStep;
   amountNgn: number;
@@ -110,12 +111,13 @@ export function stepFor(status: AirtimeStatus): AirtimeStep {
     case "refunded":
       return "refunded";
     case "expired":
-      return "expired";
+      // Only asked after the G$ has been sent, so "expired" means it arrived too late and is on its way back.
+      return "late";
     default:
       return "paying";
   }
 }
-const isFinalStep = (s: AirtimeStep) => s === "done" || s === "refunded" || s === "expired" || s === "failed";
+const isFinalStep = (s: AirtimeStep) => s === "done" || s === "refunded" || s === "failed";
 
 /** The airtime step's content for one state. Pure, so the dev preview and tests render every state. */
 export function AirtimeView({ state, h }: { state: AirtimeState; h: AirtimeHandlers }) {
@@ -211,13 +213,8 @@ const STEPS: Array<{ key: "paying" | "sending" | "done"; label: string; detail: 
 ];
 
 function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
-  if (p.step === "refunded" || p.step === "expired" || p.step === "failed") {
-    const text =
-      p.step === "refunded"
-        ? ["We couldn't send the airtime this time", "Your G$ is back in your wallet. Nothing is lost."]
-        : p.step === "expired"
-          ? ["That price ran out before it was paid", "Nothing was sent from your wallet."]
-          : ["That didn't go through", "Nothing left your wallet."];
+  if (p.step === "refunded" || p.step === "failed") {
+    const text = p.step === "refunded" ? ["We couldn't send the airtime this time", "Your G$ is back in your wallet. Nothing is lost."] : ["That didn't go through", "Nothing left your wallet."];
     return (
       <div className={CARD}>
         <span className="grid size-10 place-items-center rounded-full bg-tint text-violet">
@@ -232,7 +229,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
     );
   }
   const done = p.step === "done";
-  const at = done ? 2 : p.step === "sending" || p.step === "refunding" ? 1 : 0;
+  const at = done ? 2 : p.step === "sending" || p.step === "refunding" || p.step === "late" ? 1 : 0;
   return (
     <div className={CARD} aria-live="polite">
       <p className="eyebrow">{done ? "Done" : "On its way"}</p>
@@ -241,7 +238,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       <ol className="mt-4 grid gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
-          const detail = state === "ok" ? step.past : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : step.detail;
+          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "Your payment came in after the price ran out, so it's going back to your wallet." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : step.detail;
           return (
             <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
               <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
@@ -351,14 +348,10 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       if (!order) {
         // 410: the price had run out when the payment landed; Jara sends the G$ back, so keep watching the status.
         if (r.status === 410) quotedStill = false;
-        if (r.status === 404) {
-          store(PENDING, null);
-          return alive() && set({ kind: "progress", p: { ...p, step: "failed" } });
-        }
         if (i === 8 && alive()) set({ kind: "progress", p: (p = { ...p, slow: true }) });
         continue;
       }
-      quotedStill = order.status === "quoted";
+      quotedStill = order.status === "quoted" || order.status === "expired";
       const step = stepFor(order.status);
       p = { ...p, step, gd: order.gd, txHash: order.txHash ?? p.txHash, waitingForWallet: false, slow: p.slow || i >= 8 };
       if (isFinalStep(step)) {

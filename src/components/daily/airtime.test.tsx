@@ -120,13 +120,13 @@ describe("progress", () => {
   it("tells a refund plainly, and never names the provider", () => {
     const { container, rerender } = render(<AirtimeView state={progress({ step: "refunded" })} h={H} />);
     expect(screen.getByText(/Your G\$ is back in your wallet\. Nothing is lost\./)).toBeInTheDocument();
-    for (const step of ["refunding", "expired", "failed", "slow"] as const) {
+    for (const step of ["refunding", "late", "failed", "slow"] as const) {
       rerender(<AirtimeView state={progress(step === "slow" ? { step: "sending", slow: true } : { step })} h={H} />);
       expect(container.textContent).not.toMatch(/jara/i);
     }
   });
   it("maps every status", () => {
-    expect(["quoted", "paid", "submitted", "done", "refund_pending", "refunded", "expired"].map((s) => stepFor(s as never))).toEqual(["paying", "sending", "sending", "done", "refunding", "refunded", "expired"]);
+    expect(["quoted", "paid", "submitted", "done", "refund_pending", "refunded", "expired"].map((s) => stepFor(s as never))).toEqual(["paying", "sending", "sending", "done", "refunding", "refunded", "late"]);
   });
 });
 

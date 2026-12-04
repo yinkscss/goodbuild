@@ -168,6 +168,15 @@ describe("POST /api/airtime/confirm", () => {
     expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
+  it("still tells Jara about a payment that landed after the price expired, so it can refund it", async () => {
+    mocks.status.mockResolvedValue(order({ status: "expired" }));
+    mocks.confirm.mockResolvedValue(order({ status: "refund_pending", txHash: TX }));
+    const res = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
+    expect(res.status).toBe(200);
+    expect(mocks.confirm).toHaveBeenCalledWith("pa_1", TX);
+    expect(((await json(res)).order as { status: string }).status).toBe("refund_pending");
+  });
+
   it("answers 202 while the payment isn't on Celo yet, and 410 for an expired price", async () => {
     mocks.status.mockResolvedValue(order());
     mocks.confirm.mockRejectedValueOnce(new JaraError("retry", RAW, 409));

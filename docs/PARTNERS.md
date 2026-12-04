@@ -12,7 +12,7 @@ proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc:
 ### Setup steps (turn airtime on)
 1. Jara merges #6, sets `PARTNER_KEYS=goodbuild:<sha256 of our key>` on their server and restarts.
 2. On our server run `deploy/set-secrets.sh` and paste `JARA_PARTNER_KEY` when asked (it is hidden, written to `.env.production`, and web restarts once).
-3. Check `curl -s https://goodbuildit.xyz/api/cashout/summary` while signed in shows `"airtime":true`, then buy ₦100 of airtime to your own number from the sheet.
+3. Open the cash-out sheet while signed in: "Buy airtime" should be there. Buy ₦100 of airtime to your own number.
 4. To switch it off without deleting the key: set `JARA_PARTNER=off` in `.env.production` and restart web.
 - **Jara's side:** merge #6, set `PARTNER_KEYS=goodbuild:<sha256 of the key>`, optionally `PARTNER_DAILY_NGN` (default ₦200,000 a day across our orders), and keep bills live.
 - **Not verified:** the API on Jara's production server (it exists only in the PR until they merge and deploy it), and a real purchase on Celo.
