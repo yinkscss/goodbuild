@@ -6,7 +6,6 @@ import {
   FLOWSTATE_ABI,
   FLOWSTATE_COUNCIL,
   GOODBUILDIT_RECIPIENT,
-  GOODCASH_RECIPIENT,
 } from "@/lib/flowstate/config";
 import {
   flowstateStatus,
@@ -15,6 +14,7 @@ import {
   confirmExistingFlowstateSupport,
 } from "./service";
 const wallet = "0x1111111111111111111111111111111111111111" as const;
+const legacyGoodCash = "0xafdeebb89cda1669361117ea2eae3411f1228cb6";
 function client() {
   return {
     getCode: vi.fn(async () => fixture.runtime),
@@ -24,11 +24,12 @@ function client() {
       if (functionName === "recipients")
         return [args.args?.[0], BigInt(12)];
       if (functionName === "voters") return [wallet, BigInt(10)];
+      if (functionName === "maxVotingSpread") return 2;
       if (functionName === "getVotes")
         return [
           { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(2) },
           {
-            recipient: "0x2222222222222222222222222222222222222222",
+            recipient: legacyGoodCash,
             amount: BigInt(5),
           },
         ];
@@ -58,54 +59,38 @@ function client() {
     })),
   };
 }
-it("reads actual ballot and simulates only increases to the pinned projects", async () => {
+it("counts existing allocations and prices all available points for GoodBuildIt alone", async () => {
   const c = client();
   const status = await flowstateStatus(c as unknown as PublicClient, wallet);
   expect(status).toMatchObject({
     available: "3",
     support: "2",
-    partnerSupport: "0",
-    partnerActive: true,
-    spreadLeft: null,
+    allocated: "7",
+    spreadLeft: 0,
     registered: true,
   });
+  const recipientReads = c.readContract.mock.calls
+    .map(([request]) => request)
+    .filter((request) => request.functionName === "recipients");
+  expect(recipientReads).toEqual([
+    expect.objectContaining({ args: [GOODBUILDIT_RECIPIENT] }),
+  ]);
   const prepared = await prepareFlowstateVote(
     c as unknown as PublicClient,
     wallet,
     BigInt(3),
   );
-  expect(prepared).toMatchObject({ after: "4", partnerAfter: "1" });
-  expect(c.simulateContract).toHaveBeenCalledWith(
-    expect.objectContaining({
-      address: FLOWSTATE_COUNCIL,
-      account: wallet,
-      args: [
-        [
-          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(4) },
-          { recipient: GOODCASH_RECIPIENT, amount: BigInt(1) },
-        ],
-      ],
-    }),
-  );
+  expect(prepared).toMatchObject({ after: "5" });
+  const call = expect.objectContaining({
+    address: FLOWSTATE_COUNCIL,
+    account: wallet,
+    args: [[{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) }]],
+  });
+  expect(c.simulateContract).toHaveBeenCalledWith(call);
+  expect(c.estimateContractGas).toHaveBeenCalledWith(call);
   expect(c.getTransaction).not.toHaveBeenCalled();
 });
-it("votes for GoodBuildIt only when GoodCash is no longer a recipient", async () => {
-  const c = client();
-  const original = c.readContract.getMockImplementation()!;
-  c.readContract.mockImplementation(async (args) =>
-    args.functionName === "recipients" &&
-    (args as unknown as { args: [string] }).args[0] === GOODCASH_RECIPIENT
-      ? ["0x0000000000000000000000000000000000000000", BigInt(0)]
-      : original(args),
-  );
-  const prepared = await prepareFlowstateVote(
-    c as unknown as PublicClient,
-    wallet,
-    BigInt(3),
-  );
-  expect(prepared).toMatchObject({ partnerActive: false, after: "5", partnerAfter: null });
-});
-it("confirms a split vote and refuses one whose second entry isn't GoodCash", async () => {
+it("confirms a previously submitted split vote and rejects an unexpected second recipient", async () => {
   const hash = ("0x" + "a".repeat(64)) as `0x${string}`;
   const split = (second: `0x${string}`) =>
     encodeFunctionData({
@@ -121,7 +106,7 @@ it("confirms a split vote and refuses one whose second entry isn't GoodCash", as
   const c = client();
   c.getTransaction.mockResolvedValue({
     ...(await c.getTransaction()),
-    input: split(GOODCASH_RECIPIENT),
+    input: split(legacyGoodCash),
   } as never);
   expect(
     await confirmFlowstateVote(c as unknown as PublicClient, wallet, hash),

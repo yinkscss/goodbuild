@@ -98,8 +98,9 @@ After the failed savings-goals run. Plan: [BUILDER_RELIABILITY_PLAN.md](BUILDER_
 ## Live values in every app: one shared refresh and a refresh button (20 Nov 2026, D159, branch `claude/vigilant-cerf-4ogmnl`)
 Generated apps now update by themselves after a confirmed transaction, a saved-data write, a wallet switch and the tab coming back, and contract reads also on one slow shared timer per tab (15 s, 60 s when idle, none when hidden, jittered), so other people's changes show without a reload. Saved data never polls on the timer. New: `src/lib/goodbuild/live.ts` (GoodBuild-owned), `RefreshButton` (`src/components/ui/refresh-button.tsx`), `useRead` keeps the old value while `refreshing`. A build rule in the prompt, and a check that notes (never blocks) reads in `useEffect`, page reloads and a missing refresh button: watch the worker log for `! live values:`. Untouched `hooks.ts`/`chain.ts` upgrade on the next turn. No migration. **UNVERIFIED** with a real model, on a real phone, in MiniPay, and the RPC load with many tabs.
 
-## One-tap vote split with GoodCash (20 Nov 2026, D158, branch `claude/nice-brown-jb0s8r`)
-Every vote button (invite step 3, /hackathon, the vote list, the free-credits card) now splits all of the person's available FlowState points 50/50 between GoodBuildIt and partner GoodCash in one transaction with one wallet confirmation. It falls back to GoodBuildIt only if GoodCash stops being a recipient or the ballot has no room for both. Someone who voted earlier but has points left gets them split on the next tap. Credits, invites and ambassador earnings still depend on GoodBuildIt support only. No migration. **UNVERIFIED** against live Celo/FlowState: after the deploy, vote once and check both projects' totals on FlowState.
+## One-tap FlowState vote for GoodBuildIt (4 Dec 2026, D199)
+
+The invite, hackathon, project approval, and free-credits flows use the same vote dialog. It gives 100% of the wallet's available FlowState points to GoodBuildIt in one vote transaction. Previously allocated points stay on the ballot, and the app can confirm a pending transaction sent by the earlier split flow. No migration is required.
 
 ## Kadpoly hackathon (23 Nov 2026, D167, branch `claude/kadpoly-hackathon-version-625135`)
 A third hackathon, for Kaduna Polytechnic: `/hackathon/kadpoly` and in-app `/home/hackathon/kadpoly`.

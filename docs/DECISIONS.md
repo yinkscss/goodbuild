@@ -1922,7 +1922,7 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Credits code:** deploy-grant.ts only *reads* whether a person has bought credits. Nothing moves between credits and gas, and the test that bans importing credits code in this folder still passes.
 - **Not done / UNVERIFIED:** a live mainnet deploy through this path (needs the owner's funded gas wallet, `deploy/install-gas-key.sh` and migration 0032 applied); whether Magic email wallets show the topped-up balance in time (it waits up to 20 s for the transfer to land); the estimate against real multi-contract deploys.
 
-### D158. The one-tap vote splits all available points 50/50 with our partner GoodCash (20 Nov 2026; extends D155)
+### D158. The one-tap vote splits all available points 50/50 with our partner GoodCash (20 Nov 2026; extends D155; allocation superseded by D199)
 - Decided by: the owner (step 3 of the invite flow, and every vote button, should also vote for partner GoodCash in the same one click, using all of the person's votes; 50/50 picked over 60/40; "everywhere" picked over invite-only). Built by Claude.
 - **GoodCash's recipient:** `0xafdeebb89cda1669361117ea2eae3411f1228cb6`. Read from FlowState's public `/api/flow-council/applications/public` for this council (project 194, Accepted). The same response gives GoodBuildIt's address as the one already pinned, and the council's `recipients()` on Celo returned GoodCash as active (43 votes) on 20 Nov 2026. `maxVotingSpread` was 0 (no limit).
 - **The vote:** one `vote()` transaction with two entries, `[GoodBuildIt, GoodCash]`, so one wallet confirmation. Of the points added, GoodCash gets half rounded down and GoodBuildIt the rest. Each entry is that project's new total (current support plus share), so other projects on the ballot are untouched (`planFlowstateSupport`). The wallet's arguments are built only from the two pinned addresses (`flowstateVoteArgs`).
@@ -2149,7 +2149,7 @@ The owner approved implementing all five parts of the first-build fix and openin
 ### D168. Anything free or given needs the FlowState vote; "votes" on projects are approvals (24 Nov 2026; confirms D125, D155)
 - **Decided by:** the owner, 24 Nov 2026.
 - **Words:** a project "vote" is an approval of a hackathon entry (D155's three-approvals rule). Voting for GoodBuild on FlowState is a separate step we call the FlowState vote.
-- **Rule:** signing up and getting anything at all (welcome credits, an invite bonus, a project approval) goes through the full steps: sign in, verify with GoodDollar, and the one-tap FlowState vote for GoodBuild (D158). The invite page `/r/CODE` runs all three. The project approval dialog already does (email, GoodDollar, FlowState).
+- **Rule:** signing up and getting anything at all (welcome credits, an invite bonus, a project approval) goes through the full steps: sign in, verify with GoodDollar, and the one-tap FlowState vote for GoodBuildIt (D199). The invite page `/r/CODE` runs all three. The project approval dialog already does (email, GoodDollar, FlowState).
 - **Tried and dropped:** a separate `/vote` page and an invite page without the vote (this branch's first version). It wasn't what was meant, so neither shipped.
 
 ### D170. One hackathon to 31 Dec: FUTMinna and Kadpoly merged into the main one (24 Nov 2026; amends D160, D161, D167)
@@ -2465,3 +2465,8 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **What:** a partner API proposed to Jara ([Calebux/jara#6](https://github.com/Calebux/jara/pull/6)) and our typed client `src/server/partners/jara.ts`. The user's own wallet pays Jara's treasury the quoted G$; Jara verifies the transfer on Celo and buys the airtime with its own provider and refund rules. GoodBuild never holds the money and never sees Jara's provider keys.
 - **Why:** the daily build's cash-out sheet offers "Buy airtime, with Jara" next to the bank cash-out (D196).
 - **Not done:** the cash-out button (behind `JARA_PARTNER`), data bundles. Docs: [PARTNERS.md](PARTNERS.md).
+
+### D199. All available FlowState points go to GoodBuildIt (4 Dec 2026; supersedes D158's allocation)
+- **Decided by:** the owner. Each new one-tap vote initiated by GoodBuild gives 100% of the wallet's available FlowState points to GoodBuildIt.
+- **On-chain:** the single recipient entry adds those points to the wallet's existing GoodBuildIt allocation. Existing allocations to other projects stay on the ballot and count against voting power and spread.
+- **Confirmation:** pending split transactions submitted through the previous flow can still be confirmed. Existing settled GoodBuildIt support still qualifies for the usual credit and referral flows.
