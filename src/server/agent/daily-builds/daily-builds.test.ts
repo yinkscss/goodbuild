@@ -1,14 +1,14 @@
 // @vitest-environment node
 import type { Abi } from "viem";
-import { afterAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { parseManifest, planManifest } from "@/lib/deploy/manifest";
 
 import { formatFlowResults, type Flow } from "../acceptance";
 import { checkContracts } from "../checks";
 import { runContractTests } from "../contract-tests";
-import { gameCheckScript, menuIssues, probeReport } from "../game-check";
-import { closeRunCheckBrowser, runCheck } from "../run-check";
+import { gameCheckScript, menuIssues, probeReport, styleOf } from "../game-check";
+import { runCheck } from "../run-check";
 import { typeCheck } from "../type-check";
 
 import { launchPilotBrowser, PILOT_CHAIN_ID, pollBrowser } from "./browser-fixture";
@@ -50,11 +50,14 @@ contract ClassPollTest is Test {
 }
 `;
 
-describe("daily-build pilot", { timeout: 180_000 }, () => {
-  afterAll(() => closeRunCheckBrowser());
-
-  it("lists the two products and limits slot edits to their own files", () => {
-    expect(DAILY_BUILDS.map(({ id, day }) => [id, day])).toEqual([["class-poll", 3], ["brick-breaker", 4]]);
+describe("daily-build pipeline", { timeout: 180_000 }, () => {
+  it("lists every scheduled game and limits slot edits to their own files", () => {
+    expect(DAILY_BUILDS.filter(({ kind }) => kind === "game").map(({ id, day }) => [id, day])).toEqual([
+      ["catch-and-dodge", 2], ["brick-breaker", 4], ["cave-flyer", 6], ["four-in-a-row", 8],
+      ["memory-pairs", 10], ["lane-racer", 12], ["snake", 14], ["platform-hop", 16],
+      ["stack-tower", 18], ["higher-or-lower", 20], ["maze-escape", 22], ["word-scramble", 24],
+      ["quick-quiz", 26], ["chess", 28],
+    ]);
     for (const build of DAILY_BUILDS) {
       expect(dailyBuildById(build.id)).toBe(build);
       expect(build.slots.length).toBeGreaterThanOrEqual(3);
@@ -87,7 +90,7 @@ describe("daily-build pilot", { timeout: 180_000 }, () => {
     expect(result.results.every(({ ok }) => ok)).toBe(true);
   });
 
-  for (const build of DAILY_BUILDS) {
+  for (const build of DAILY_BUILDS.filter(({ kind, id }) => kind === "game" || id === "class-poll")) {
     it(`${build.name} passes app, mainnet contract and generated type checks`, async () => {
       const { files, app, contracts } = await buildPilot(build);
       expect(app.errors).toEqual([]);
@@ -101,21 +104,30 @@ describe("daily-build pilot", { timeout: 180_000 }, () => {
       const { files } = await buildPilot(build, true);
       if (build.kind === "game") {
         let menu = ["The start screen was never reached."];
-        const result = await runCheck(files, {
-          chainId: PILOT_CHAIN_ID,
-          initScript: gameCheckScript(1),
-          acceptance: { flows: build.acceptance },
-          beforePlay: async (page) => {
-            menu = await menuIssues(page);
-            expect((await probeReport(page))?.declared?.style).toBe("action");
-          },
-        });
-        expect(result.ran, result.note).toBe(true);
-        expect(result.issues).toEqual([]);
-        expect(menu).toEqual([]);
-        expect(result.note).toMatch(/played \d+ rounds?/);
-        expect(result.note).toContain("a score was posted and shown on the board");
-        expect(result.acceptance).toEqual(build.acceptance.map(({ name, needs }) => ({ name, needs, status: "pass" })));
+        const browser = await launchPilotBrowser();
+        try {
+          const result = await runCheck(files, {
+            browser,
+            chainId: PILOT_CHAIN_ID,
+            initScript: gameCheckScript(build.id === "brick-breaker" ? 1 : 4),
+            acceptance: { flows: build.acceptance },
+            beforePlay: async (page) => {
+              menu = await menuIssues(page);
+              const report = await probeReport(page);
+              expect(report?.declared?.controls?.length).toBeGreaterThan(0);
+              if (build.id === "brick-breaker") expect(styleOf(report)).toBe("action");
+            },
+          });
+          expect(result.ran, result.note).toBe(true);
+          expect(result.issues).toEqual([]);
+          expect(menu).toEqual([]);
+          expect(result.note).toMatch(/played \d+ rounds?/);
+          if (build.id === "brick-breaker") expect(result.note).toContain("a score was posted and shown on the board");
+          console.info(build.id, result.note);
+          expect(result.acceptance).toEqual(build.acceptance.map(({ name, needs }) => ({ name, needs, status: "pass" })));
+        } finally {
+          await browser.close();
+        }
       } else {
         const preview = await buildPilot(build);
         const browser = await launchPilotBrowser();
