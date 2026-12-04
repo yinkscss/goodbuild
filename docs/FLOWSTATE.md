@@ -26,10 +26,9 @@ Primary sources:
 
 1. Click **Vote here with your wallet** (any signed-in wallet; no email or hackathon signup needed, D126). The app checks the council, recipient, GoodDollar identity, voting rights and existing ballot; it requests no signature just to open the dialog.
 2. If necessary, click **Enable voting with this wallet**. A human-readable signature authorizes FlowState to register this exact wallet in this council. The fixed claim message includes council, chain, wallet and a short-lived timestamp. It is not a login, token approval or payment. FlowState's own eligibility service registers the voter.
-3. The visual slider selects all available points by default (normally 10); users can drag to adjust before confirming. The app supports only increases from unallocated power; it never silently takes votes away from another project. Existing supporters can confirm their current positive allocation without another transaction. An already allocated ballot is never silently reallocated.
-4. Review the project, allocation change, zero G$ transferred, and CELO network fee cap. The server simulates the exact call and checks the wallet's gas balance. It uses a gas limit with 20% headroom and explicit fee caps.
-5. Click **Confirm vote for GoodBuildIt**. The client checks the signer, switches to Celo, rechecks the ballot and fee, and requests exactly the pinned contract call. If the ballot changed or the fee increased, another review is required.
-6. The backend validates sender, target, zero native transfer value, decoded single-recipient calldata, successful receipt, three Celo confirmations and the resulting on-chain allocation. It saves `voted`, a transaction hash and confirmation time. Opening the external link still records only `visited`.
+3. One tap casts 100% of the wallet's available FlowState points for GoodBuildIt (D199). The transaction adds those points to the current GoodBuildIt allocation and preserves existing allocations to other recipients. If the wallet already supports GoodBuildIt and has no points left, the app checks that support without sending another vote.
+4. The app checks the signer, switches to Celo, and asks the server to simulate and price the GoodBuildIt vote. The server checks the gas balance and uses a gas limit with 20% headroom and explicit fee caps. The wallet requests confirmation for the pinned council call.
+5. The backend validates sender, target, zero native value, vote calldata, a successful receipt, three Celo confirmations and the resulting on-chain GoodBuildIt allocation. It saves `voted`, a transaction hash and confirmation time. Previously submitted split votes can still finish this confirmation step. Opening the external link only records `visited`.
 
 Pending hashes are kept locally by wallet, without keys or login tokens. Reopening can resume confirmation. Definite reverts clear the pending check; recovery also lets the user stop tracking a replaced/dropped transaction after an explicit explanation that tracking does not cancel it. No recovery action automatically resubmits.
 
@@ -54,7 +53,7 @@ Verified here: public metadata, deployed code hash, recipient and voter reads, s
 Targeted check:
 
 ```sh
-pnpm test -- src/lib/flowstate src/server/flowstate src/app/api/hackathon/flowstate/route.test.ts src/components/hackathon src/server/hackathon
+pnpm exec vitest run src/lib/flowstate src/server/flowstate src/app/api/hackathon/flowstate/route.test.ts src/components/hackathon src/server/hackathon
 ```
 
 ## Network fee covered by GoodBuild (D124, 18 Nov 2026)

@@ -13,12 +13,14 @@ import {
   FLOWSTATE_COUNCIL,
   FLOWSTATE_RUNTIME_HASH,
   GOODBUILDIT_RECIPIENT,
-  GOODCASH_RECIPIENT,
   planFlowstateSupport,
   type FlowstateStatus,
 } from "@/lib/flowstate/config";
 import { readGoodIdRoot } from "@/server/goodid";
 import { celoFees } from "@/server/gas-grant/grant";
+
+// Used only to confirm transactions sent by the previous split-vote flow.
+const LEGACY_GOODCASH_RECIPIENT = "0xafdeebb89cda1669361117ea2eae3411f1228cb6";
 
 export class FlowstateError extends Error {
   constructor(
@@ -29,32 +31,24 @@ export class FlowstateError extends Error {
   }
 }
 
-/**
- * A changed contract must be re-reviewed before this app will ever request a signature. Returns whether
- * GoodCash is an active recipient too (D158); if it isn't, votes go to GoodBuildIt only.
- */
-async function assertDeployment(client: PublicClient): Promise<boolean> {
+/** A changed contract must be re-reviewed before this app requests a signature. */
+async function assertDeployment(client: PublicClient): Promise<void> {
   const code = await client.getCode({ address: FLOWSTATE_COUNCIL });
   if (!code || keccak256(code) !== FLOWSTATE_RUNTIME_HASH)
     throw new FlowstateError(
       "FlowState’s voting contract has changed or could not be verified. Use the official site while we recheck it.",
       503,
     );
-  const [[recipient], [partner]] = await Promise.all(
-    [GOODBUILDIT_RECIPIENT, GOODCASH_RECIPIENT].map((address) =>
-      client.readContract({
-        address: FLOWSTATE_COUNCIL,
-        abi: FLOWSTATE_ABI,
-        functionName: "recipients",
-        args: [address],
-      }),
-    ),
-  );
+  const [recipient] = await client.readContract({
+    address: FLOWSTATE_COUNCIL,
+    abi: FLOWSTATE_ABI,
+    functionName: "recipients",
+    args: [GOODBUILDIT_RECIPIENT],
+  });
   if (recipient.toLowerCase() !== GOODBUILDIT_RECIPIENT)
     throw new FlowstateError(
       "GoodBuildIt is not an active recipient in this Flow Council.",
     );
-  return partner.toLowerCase() === GOODCASH_RECIPIENT;
 }
 
 export async function flowstateStatus(
@@ -62,7 +56,7 @@ export async function flowstateStatus(
   wallet: Address,
   blockNumber?: bigint,
 ): Promise<FlowstateStatus> {
-  const partnerActive = await assertDeployment(client);
+  await assertDeployment(client);
   const [root, voter, votes, maxSpread] = await Promise.all([
     readGoodIdRoot(client, wallet),
     client.readContract({
@@ -88,9 +82,9 @@ export async function flowstateStatus(
   ]);
   const allocated = votes.reduce((sum, vote) => sum + vote.amount, BigInt(0));
   const power = voter[1];
-  const amountFor = (recipient: string) =>
-    votes.find((v) => v.recipient.toLowerCase() === recipient)?.amount ??
-    BigInt(0);
+  const support = votes.find(
+    (vote) => vote.recipient.toLowerCase() === GOODBUILDIT_RECIPIENT,
+  )?.amount ?? BigInt(0);
   const backed = votes.filter((v) => v.amount > BigInt(0)).length;
   const spreadLeft = maxSpread > 0 ? Math.max(0, maxSpread - backed) : null;
   return {
@@ -99,9 +93,7 @@ export async function flowstateStatus(
     votingPower: String(power),
     allocated: String(allocated),
     available: String(power > allocated ? power - allocated : BigInt(0)),
-    support: String(amountFor(GOODBUILDIT_RECIPIENT)),
-    partnerSupport: String(amountFor(GOODCASH_RECIPIENT)),
-    partnerActive,
+    support: String(support),
     spreadLeft,
     spreadFull: spreadLeft === 0,
   };
@@ -141,8 +133,6 @@ export async function prepareFlowstateVote(
     ...status,
     additional: String(additional),
     after: String(plan.after),
-    /** GoodCash's new total, or null when this vote goes to GoodBuildIt only (D158). */
-    partnerAfter: plan.partnerAfter === null ? null : String(plan.partnerAfter),
     gas: String(gas),
     maxFeePerGas: String(maxFeePerGas),
     maxPriorityFeePerGas: String(maxPriorityFeePerGas),
@@ -183,7 +173,7 @@ export async function confirmFlowstateVote(
   const decoded = decodeFunctionData({ abi: FLOWSTATE_ABI, data: tx.input });
   if (decoded.functionName !== "vote" || !decoded.args)
     throw new FlowstateError("This transaction does not vote for GoodBuildIt.");
-  // GoodBuildIt alone, or GoodBuildIt then GoodCash (D158). Nothing else counts as our vote.
+  // Wallets can still resume confirmation of a split vote submitted before the rollout.
   const votes = decoded.args[0];
   const ours = votes[0];
   const partner = votes[1];
@@ -193,7 +183,7 @@ export async function confirmFlowstateVote(
     ours.recipient.toLowerCase() !== GOODBUILDIT_RECIPIENT ||
     ours.amount <= BigInt(0) ||
     (partner &&
-      (partner.recipient.toLowerCase() !== GOODCASH_RECIPIENT ||
+      (partner.recipient.toLowerCase() !== LEGACY_GOODCASH_RECIPIENT ||
         partner.amount <= BigInt(0)))
   )
     throw new FlowstateError(
