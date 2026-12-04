@@ -29,15 +29,15 @@ const DATA: DailyJson = {
     ],
   },
   products: [
-    { id: "class-poll", day: 3, kind: "app", name: "Class Poll", tagline: "Settle the class group chat in one ballot.", image: "/daily/class-poll.png", slots: [
+    { id: "class-poll", day: 3, kind: "app", name: "Class Poll", tagline: "Settle the class group chat in one ballot.", image: "/daily/class-poll.png", sentence: "A poll called {name} that asks {question} with the choices {options}, in {accent}.", slots: [
       { key: "name", label: "Poll name", default: "Class Poll" },
       { key: "question", label: "Question", default: "Where should we hold Saturday’s group read?" },
-      { key: "choices", label: "Three choices", default: "Main library, Faculty common room, Central courtyard" },
+      { key: "options", label: "Three choices", default: "Main library · Faculty common room · Central courtyard" },
       { key: "accent", label: "Accent colour", default: "#20604b" },
     ] },
-    { id: "brick-breaker", day: 4, kind: "game", name: "After the Bell", tagline: "Clear the desk before the next paper lands.", image: "/daily/brick-breaker.png", slots: [
+    { id: "brick-breaker", day: 4, kind: "game", name: "After the Bell", tagline: "Clear the desk before the next paper lands.", image: "/daily/brick-breaker.png", sentence: "A brick breaker called {name} where you break {papers}, in {accent}.", slots: [
       { key: "name", label: "Game name", default: "After the Bell" },
-      { key: "bricks", label: "What to break", default: "Exam papers" },
+      { key: "papers", label: "What to break", default: "Exam papers" },
       { key: "accent", label: "Accent colour", default: "#f6a65f" },
     ] },
   ],

@@ -2,10 +2,11 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Lock, Sparkles, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Lock, Trophy } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
+import { MakeItYours } from "./make-it-yours";
 import { StreakDots } from "./streak-dots";
 import { gd, naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
 import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
@@ -131,22 +132,9 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
           ) : (
             <>
               <p className="eyebrow mt-6">Make it yours</p>
-              <div className="mt-2 grid gap-2.5">
-                {product.slots.map((s) => (
-                  <label key={s.key} className="grid gap-1">
-                    <span className="text-xs font-medium text-grey-600">{s.label}</span>
-                    <input
-                      id={`slot-${s.key}`}
-                      value={values[s.key] ?? ""}
-                      maxLength={200}
-                      onChange={(e) => setValues((v) => ({ ...v, [s.key]: e.target.value }))}
-                      className="rounded-[14px] bg-violet-soft px-3.5 py-2.5 text-[15px] font-medium text-violet shadow-[inset_0_-2px_0_var(--color-violet-mist)] outline-none focus-visible:shadow-focus"
-                    />
-                  </label>
-                ))}
-              </div>
+              <MakeItYours sentence={product.sentence} slots={product.slots} values={values} onChange={(key, v) => setValues((cur) => ({ ...cur, [key]: v }))} />
               <p className="mt-3 flex items-center gap-2 text-xs text-grey-600">
-                <Sparkles className="size-3.5 text-violet" /> Change any highlighted part. The AI makes that change for you.
+                <span className="size-2 rounded-full bg-pink motion-safe:animate-pulse" aria-hidden /> Tap a highlighted part to change it. The AI makes that change for you.
               </p>
             </>
           )}

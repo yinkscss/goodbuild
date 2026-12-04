@@ -22,6 +22,8 @@ export interface DailyProductJson {
   name: string;
   tagline: string;
   slots: Array<{ key: string; label: string; default: string }>;
+  /** The fill-in sentence, `{key}` per slot. */
+  sentence: string;
   image: string | null;
 }
 

@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { DAILY_BUILDS } from "@/server/agent/daily-builds";
 
+import { sentenceFor } from "./sentences";
+
 /** What the browser may see of a product: never its files. */
 export interface DailyProductCard {
   id: string;
@@ -11,6 +13,8 @@ export interface DailyProductCard {
   name: string;
   tagline: string;
   slots: Array<{ key: string; label: string; default: string }>;
+  /** The fill-in sentence, `{key}` per slot. */
+  sentence: string;
   /** A screenshot of the finished product, when one is in public/daily. */
   image: string | null;
 }
@@ -27,6 +31,7 @@ export function dailyCatalog(): DailyProductCard[] {
         name: b.name,
         tagline: b.tagline,
         slots: b.slots.map((s) => ({ key: s.key, label: s.label, default: s.default })),
+        sentence: sentenceFor(b),
         image: existsSync(file) ? `/daily/${b.id}.png` : null,
       };
     });
