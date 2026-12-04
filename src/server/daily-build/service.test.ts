@@ -114,6 +114,8 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     // Not edited: the name they were shown.
     const ra = await startDay(db, a, { day: 3, changes: { name: shown(ca) } }, { readIdentity: identity(a.root), env: ENV, now: day(0) });
     expect(ra.name).toBe(shown(ca));
+    // Their own project now holds that name, and a reload still shows it (it only skips other people's names).
+    expect(shown(await dailyCatalogFor(db, a.id))).toBe(ra.name);
     expect(ra.contractName).toMatch(/^[A-Z][A-Za-z]+[0-9a-f]{4}$/);
     expect(ra.contractName).not.toBe("ClassPoll");
     const [pa] = await db.select().from(projects).where(eq(projects.id, ra.projectId));

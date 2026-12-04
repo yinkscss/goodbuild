@@ -64,13 +64,13 @@ export function assembleProduct(build: DailyBuild, chainId = CHAIN_ID): Record<s
 }
 
 /** The words the builder gets when a person changed some highlighted parts: what to change, and the only files it may touch. */
-export function changePrompt(build: DailyBuild, changes: Record<string, string>, slotFiles: Record<string, string> = {}): string | null {
+export function changePrompt(build: DailyBuild, changes: Record<string, string>, slotFiles: Record<string, string> = {}, name = build.name): string | null {
   // The name is applied in code before the first version is saved (D202), so it never needs the builder.
   const changed = build.slots.filter((s) => s.key !== NAME_SLOT && typeof changes[s.key] === "string" && changes[s.key].trim() && changes[s.key].trim() !== s.default);
   if (!changed.length) return null;
   const files = [...new Set(changed.flatMap((s) => s.files.map((f) => slotFiles[f] ?? f)))];
   return [
-    `This is "${build.name}", day ${build.day} of GoodBuild's 28-day build. The product is finished and tested: keep everything else exactly as it is.`,
+    `This is "${name}", day ${build.day} of GoodBuild's 28-day build. The product is finished and tested: keep everything else exactly as it is.`,
     `Make only these changes, editing only ${files.join(", ")}:`,
     ...changed.map((s) => `- ${s.label}: "${changes[s.key].trim().slice(0, 200)}". ${s.prompt}`),
   ].join("\n");
@@ -181,7 +181,7 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   await checkpoint(db, { projectId: project.id, files: mine.files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
   await db.insert(messages).values({ projectId: project.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
 
-  const prompt = changePrompt(build, input.changes, mine.slotFiles);
+  const prompt = changePrompt(build, input.changes, mine.slotFiles, chosen.name);
   let jobId: string | null = null;
   let note: string | null = null;
   if (prompt && deps.startEdit) {

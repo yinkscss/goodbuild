@@ -106,6 +106,16 @@ function renameLiteral(files: Record<string, string>, from: string, to: string):
   return Object.fromEntries(Object.entries(files).map(([p, text]) => [p, p.endsWith(".sol") || !text.includes(literal) ? text : text.split(literal).join(next)]));
 }
 
+/**
+ * The NFT products pass their token's name to `CampusCredential("Studio Night Ticket", "STUDIO", ...)`. That is what
+ * wallets and explorers show, so it becomes the person's app name, plain ASCII because Solidity strings must be.
+ */
+function nameTokens(files: Record<string, string>, name: string): Record<string, string> {
+  const ascii = name.normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/[^A-Za-z0-9 '&.,!?:+-]/g, "").replace(/\s+/g, " ").trim().slice(0, 32) || "Daily build";
+  const call = /(\bCampusCredential\()"[^"\n]*"/g;
+  return Object.fromEntries(Object.entries(files).map(([p, text]) => [p, p.endsWith(".sol") && !p.startsWith("contracts/goodbuild/") ? text.replace(call, `$1${JSON.stringify(ascii)}`) : text]));
+}
+
 export interface Personalised {
   files: Record<string, string>;
   /** The product's slot files, at their new paths. */
@@ -119,7 +129,7 @@ export interface Personalised {
  * `files` is the assembled product (starter, kits, template, then the product's own).
  */
 export function personalise(build: Pick<DailyBuild, "name" | "slots">, files: Record<string, string>, chosen: Pick<GeneratedName, "name" | "contractName">): Personalised {
-  let next = renameLiteral(files, build.name, chosen.name);
+  let next = nameTokens(renameLiteral(files, build.name, chosen.name), chosen.name);
   const roots = manifestContracts(next);
   let contract: Personalised["contract"] = null;
   // One deployed contract per daily product (D197); the others a manifest could name are left as they are.

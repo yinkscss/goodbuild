@@ -64,6 +64,16 @@ contract ClassPollTest is Test { ClassPoll f; }`;
     expect(Object.keys(p.files)).not.toContain("contracts/ClassPoll.sol");
   });
 
+  it("gives an NFT product's token the person's name, as plain ASCII", () => {
+    const build = dailyBuildById("event-tickets")!;
+    const p = personalise(build, assembleProduct(build), nameParts("Lantern Gig", "person-1", 5));
+    const sol = p.files[`contracts/${p.contract!.to}.sol`];
+    expect(sol).toContain('CampusCredential("Lantern Gig", "STUDIO"');
+    expect(sol).not.toContain("Studio Night Ticket");
+    const accented = personalise(build, assembleProduct(build), nameParts("Ẹ̀kọ́ Night", "person-1", 5));
+    expect(accented.files[`contracts/${accented.contract!.to}.sol`]).toMatch(/CampusCredential\("[ -~]+", "STUDIO"/);
+  });
+
   it("leaves a game, which has no contract, with only its name changed", () => {
     const build = dailyBuildById("catch-and-dodge")!;
     const files = assembleProduct(build);

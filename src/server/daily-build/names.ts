@@ -183,7 +183,8 @@ export function nameCandidate(input: NameInput, attempt = 0): GeneratedName {
     const adjective = pick(r, ADJECTIVES);
     const shape = attempt >= 4 ? 2 : r() < 0.6 ? 0 : 1;
     name = shape === 0 ? `${flavour} ${kind}` : shape === 1 ? `${adjective} ${kind}` : `${adjective} ${flavour} ${kind}`;
-    if (name.length <= GENERATED_MAX) break;
+    const words = name.split(" ");
+    if (name.length <= GENERATED_MAX && new Set(words).size === words.length) break;
   }
   return nameParts(name, input.seed, input.day);
 }

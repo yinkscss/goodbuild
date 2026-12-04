@@ -53,6 +53,13 @@ describe("daily name generator", () => {
     }
   });
 
+  it("never repeats a word in a name", () => {
+    for (let i = 0; i < 4000; i++) {
+      const words = nameCandidate({ seed: `s${i}`, day: 17, productId: "marketplace" }, i % 12).name.split(" ");
+      expect(new Set(words).size).toBe(words.length);
+    }
+  });
+
   it("covers every product and every word is plain, capitalised ASCII", () => {
     for (const build of DAILY_BUILDS) expect(KINDS[build.id], build.id).toBeDefined();
     for (const w of [...FLAVOURS, ...ADJECTIVES, ...Object.values(KINDS).flat()]) expect(w).toMatch(/^[A-Z][a-z]+$/);

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 import type { Db } from "@/server/db/client";
@@ -13,14 +13,19 @@ import { cleanName, nameCandidates, nameParts, pickName, type GeneratedName, typ
  * Which names are already in use (D202): project names and published-app addresses. Looks at every candidate for every
  * product in one pass, so the day page costs two queries however many products it lists.
  */
-async function takenAmong(db: Db, candidates: GeneratedName[]): Promise<Set<string>> {
+async function takenAmong(db: Db, userId: string, candidates: GeneratedName[]): Promise<Set<string>> {
   const names = [...new Set(candidates.map((c) => c.name.toLowerCase()))];
   const slugs = [...new Set(candidates.map((c) => c.slug))];
   const taken = new Set<string>();
   if (!names.length) return taken;
   const [byName, bySlug] = await Promise.all([
-    db.select({ name: projects.name }).from(projects).where(inArray(sql`lower(${projects.name})`, names)),
-    db.select({ slug: publications.slug }).from(publications).where(inArray(publications.slug, slugs)),
+    // Never the person's own projects: a name they already hold is theirs, so a reload must keep showing it.
+    db.select({ name: projects.name }).from(projects).where(and(inArray(sql`lower(${projects.name})`, names), ne(projects.ownerId, userId))),
+    db
+      .select({ slug: publications.slug })
+      .from(publications)
+      .innerJoin(projects, eq(projects.id, publications.projectId))
+      .where(and(inArray(publications.slug, slugs), ne(projects.ownerId, userId))),
   ]);
   for (const r of byName) taken.add(r.name.toLowerCase());
   for (const r of bySlug) taken.add(r.slug);
@@ -32,7 +37,7 @@ const inputFor = (seed: string, build: Pick<DailyBuild, "id" | "day" | "name">):
 /** The generated name for each product, for one person, with names already taken skipped. Same person, same day: same name. */
 export async function generatedNames(db: Db, userId: string, builds: Array<Pick<DailyBuild, "id" | "day" | "name">>): Promise<Map<string, GeneratedName>> {
   const inputs = builds.map((b) => ({ build: b, input: inputFor(userId, b) }));
-  const taken = await takenAmong(db, inputs.flatMap(({ input }) => nameCandidates(input)));
+  const taken = await takenAmong(db, userId, inputs.flatMap(({ input }) => nameCandidates(input)));
   return new Map(inputs.map(({ build, input }) => [build.id, pickName(input, taken)]));
 }
 

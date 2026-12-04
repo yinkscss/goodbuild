@@ -216,7 +216,7 @@ function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut,
       <p className="eyebrow mt-3">Day streak</p>
       <h2 className="display mt-3 text-[26px] leading-[.95] font-extrabold text-violet-ink">Day {product.day} is live</h2>
       <p className="mx-auto mt-2 max-w-[34ch] text-sm text-grey-600">
-        {product.name} is on Celo. Share the link so friends can {product.kind === "game" ? "play" : "use it"}. The next day opens tomorrow.
+        {result.name || product.name} is on Celo. Share the link so friends can {product.kind === "game" ? "play" : "use it"}. The next day opens tomorrow.
       </p>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
