@@ -12,6 +12,8 @@ import { getCredits } from "@/server/credits";
 import { availableMicro } from "@/server/credits/available";
 import { getDb } from "@/server/db/client";
 import { loadProjects, loadSession } from "@/server/home-data";
+import { dailyBuildEnabled } from "@/server/daily-build/rules";
+import { dailyStatus } from "@/server/daily-build/service";
 
 import { NAV, type NavKey } from "@/components/home/nav";
 
@@ -35,7 +37,9 @@ async function SidebarRecent() {
 async function TopBar({ active }: { active: NavKey }) {
   const session = await loadSession();
   const credits = await getCredits(session.user.id);
-  return <HomeTopBar active={active} balanceGd={credits.balanceGd} usdPerGd={credits.usdPerGd} balanceMicro={await availableMicro(await getDb(), session.user.id, credits.balanceMicro)} />;
+  // D197: the streak on the picture's ring and in the menu, only while the 28-day build is on.
+  const daily = dailyBuildEnabled() ? await dailyStatus(await getDb(), session.user.id).catch(() => null) : null;
+  return <HomeTopBar active={active} daily={daily ? { streak: daily.streak } : null} balanceGd={credits.balanceGd} usdPerGd={credits.usdPerGd} balanceMicro={await availableMicro(await getDb(), session.user.id, credits.balanceMicro)} />;
 }
 
 /**
@@ -57,7 +61,7 @@ export function AppShell({ active, newBuild, children, width = "max-w-[920px]" }
           )}
         </div>
         <nav aria-label="App" className="mt-7 space-y-0.5 text-sm">
-          {NAV.map((item) => {
+          {NAV.filter((item) => item.key !== "daily" || dailyBuildEnabled()).map((item) => {
             const current = item.key === active;
             return (
               <Link

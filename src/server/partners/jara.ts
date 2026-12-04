@@ -109,3 +109,6 @@ export function airtimeStatus(id: string, fetchImpl?: typeof fetch): Promise<Jar
 export function isFinal(status: JaraOrderStatus): boolean {
   return status === "done" || status === "refunded" || status === "expired";
 }
+
+/** The airtime option shows only when switched on (D197): JARA_PARTNER=on. */
+export const jaraEnabled = (env: Record<string, string | undefined> = process.env) => env.JARA_PARTNER?.trim() === "on";

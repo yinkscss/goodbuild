@@ -1,0 +1,183 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { getAddress, keccak256, type Address, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/test-backends";
+import type { Db } from "@/server/db/client";
+import { dailyCompletions, dailyRewards } from "@/server/db/daily-build-schema";
+import { appSettings } from "@/server/db/settings-schema";
+import { projects, users, versions } from "@/server/db/schema";
+
+vi.mock("server-only", () => ({}));
+
+import type { Completion } from "./contract";
+import { assembleProduct, changePrompt, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
+import type { RewardChain } from "./payout";
+
+const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
+const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
+const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
+const day = (n: number) => new Date(Date.UTC(2026, 11, 7 + n, 13, 0, 0)); // after GoodDollar's day starts at noon UTC
+
+describe.each(testBackends())("daily build on $name", (backend) => {
+  let database: TestDatabase;
+  let db: Db;
+  beforeAll(async () => {
+    database = await backend.open();
+    db = database.db;
+    await database.migrate(MIGRATIONS);
+  }, 120_000);
+  afterAll(async () => {
+    await database?.close();
+  });
+
+  async function newUser() {
+    const wallet = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+    const [u] = await db.insert(users).values({ wallet }).returning({ id: users.id, wallet: users.wallet });
+    return { ...u, root: getAddress(`0x${randomUUID().replaceAll("-", "").padEnd(40, "1").slice(0, 40)}`) };
+  }
+  const identity = (root: Address | null) => async () => ({ root, expiresAt: null });
+  const gameTx = (projectDay: number): DailyTx => ({ to: DAILY, day: projectDay, creationCode: "0x", salt: keccak256("0x01"), predicted: null, contractName: null, plan: null });
+  const completion = (wallet: string, d: number, at: Date, more: Partial<Completion> = {}) => async (): Promise<Completion> => ({ account: getAddress(wallet), day: d, deployed: null, blockNumber: BigInt(10), at, pending: false, ...more });
+
+  /** Start day N for a user and complete it on Celo with a game-style (no contract) transaction. */
+  async function finishDay(u: Awaited<ReturnType<typeof newUser>>, n: number, now: Date) {
+    const { projectId } = await startDay(db, u, { day: n, changes: {} }, { readIdentity: identity(u.root), env: ENV, now });
+    const tx = hash();
+    const r = await completeDay(db, u, { projectId, txHash: tx }, { readIdentity: identity(u.root), readCompletion: completion(u.wallet, n, now), prepare: async () => gameTx(n), env: ENV, now });
+    return { projectId, tx, ...r };
+  }
+
+  it("is off until DAILY_BUILD=on", async () => {
+    const u = await newUser();
+    await expect(startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: {}, now: day(0) })).rejects.toMatchObject({ code: "off" });
+    expect((await dailyStatus(db, u.id, day(0), {})).enabled).toBe(false);
+  });
+
+  it("is only for GoodDollar-verified people", async () => {
+    const u = await newUser();
+    await expect(startDay(db, u, { day: 1, changes: {} }, { readIdentity: identity(null), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "not_verified" });
+  });
+
+  it("starts the next product as a mainnet project holding the finished product, no AI call when nothing changed", async () => {
+    const build = productForDay(3)!;
+    const u = await newUser();
+    // Skip ahead: pretend days 1 and 2 are done so day 3 is next.
+    await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+    for (const [d, n] of [[1, -2], [2, -1]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(n).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: d });
+    const startEdit = vi.fn();
+    const r = await startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0), startEdit });
+    expect(startEdit).not.toHaveBeenCalled();
+    const [p] = await db.select().from(projects).where(eq(projects.id, r.projectId));
+    expect(p).toMatchObject({ chainId: 42220, templateId: `daily:${build.id}`, currentVersion: 1, name: build.name });
+    const [v] = await db.select().from(versions).where(eq(versions.projectId, r.projectId));
+    expect(v.files).toEqual(assembleProduct(build));
+    await expect(startDay(db, u, { day: 5, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "wrong_day" });
+  });
+
+  it("asks the builder to edit only the changed parts' files", () => {
+    const build = productForDay(3)!;
+    const slot = build.slots[0];
+    expect(changePrompt(build, {})).toBeNull();
+    expect(changePrompt(build, { [slot.key]: slot.default })).toBeNull();
+    const prompt = changePrompt(build, { [slot.key]: "Hostel Ballot" })!;
+    expect(prompt).toContain("Hostel Ballot");
+    expect(prompt).toContain(`editing only ${slot.files.join(", ")}`);
+  });
+
+  it("counts a day only from the person's own completion on Celo, once a day, and builds a streak", async () => {
+    const u = await newUser();
+    await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+    // Day 1 is not in the registry until the apps land: use what exists by faking the next day.
+    const n = productForDay(1) ? 1 : 3;
+    if (n === 3) for (const [d, k] of [[1, -3], [2, -2]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(k).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: 1 });
+    const { projectId } = await startDay(db, u, { day: n, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) });
+    const base = { readIdentity: identity(u.root), prepare: async () => gameTx(n), env: ENV, now: day(0) };
+    await expect(completeDay(db, u, { projectId, txHash: hash() }, { ...base, readCompletion: async () => "pending" })).rejects.toMatchObject({ code: "pending" });
+    await expect(completeDay(db, u, { projectId, txHash: hash() }, { ...base, readCompletion: completion("0x000000000000000000000000000000000000beef", n, day(0)) })).rejects.toMatchObject({ code: "no_completion" });
+    await expect(completeDay(db, u, { projectId, txHash: hash() }, { ...base, readCompletion: completion(u.wallet, n, day(-1)) })).rejects.toMatchObject({ code: "wrong_day" });
+    const tx = hash();
+    const r = await completeDay(db, u, { projectId, txHash: tx }, { ...base, readCompletion: completion(u.wallet, n, day(0)) });
+    expect(r.naira).toBe(250);
+    await expect(completeDay(db, u, { projectId, txHash: tx }, { ...base, readCompletion: completion(u.wallet, n, day(0)) })).rejects.toMatchObject({ code: "tx_used" });
+    const s = await dailyStatus(db, u.id, day(0), ENV);
+    expect(s).toMatchObject({ doneToday: true, streak: 1, verified: true });
+  });
+
+  it("refuses a completion that deployed something other than this product's compiled contract", async () => {
+    const u = await newUser();
+    await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+    for (const [d, k] of [[1, -3], [2, -2]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(k).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: 1 });
+    const { projectId } = await startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) });
+    const expected = getAddress("0x00000000000000000000000000000000000c0de1");
+    const prepare = async (): Promise<DailyTx> => ({ ...gameTx(3), predicted: expected });
+    await expect(completeDay(db, u, { projectId, txHash: hash() }, { readIdentity: identity(u.root), prepare, readCompletion: completion(u.wallet, 3, day(0), { deployed: getAddress("0x00000000000000000000000000000000000bad01") }), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "mismatch" });
+  });
+
+  it("prepares a no-contract product as a plain completion, and refuses before the contract is set", async () => {
+    const u = await newUser();
+    const [p] = await db.insert(projects).values({ ownerId: u.id, name: "x", templateId: "daily:brick-breaker", chainId: 42220 }).returning();
+    const build = productForDay(4);
+    if (build?.contract === undefined && build) {
+      const tx = await prepareDay(db, u, p.id, { prepareDeploy: async () => { throw new Error("not called"); }, env: ENV });
+      expect(tx).toMatchObject({ to: DAILY, day: 4, creationCode: "0x", predicted: null });
+    }
+    await expect(prepareDay(db, u, p.id, { prepareDeploy: async () => { throw new Error("x"); }, env: { DAILY_BUILD: "on" } })).rejects.toMatchObject({ code: "no_contract" });
+  });
+
+  describe("payouts", () => {
+    const signer = privateKeyToAccount(generatePrivateKey());
+    const chain = (): RewardChain & { sent: Hex[] } => {
+      const sent: Hex[] = [];
+      return {
+        sent,
+        pendingNonce: async () => 7,
+        fees: async () => ({ maxFeePerGas: BigInt(25e9), maxPriorityFeePerGas: BigInt(1e9) }),
+        broadcast: async (raw) => {
+          sent.push(raw);
+          return keccak256(raw);
+        },
+        status: async () => "success",
+      };
+    };
+    const rewardSigner = { address: signer.address, signTransaction: (tx: Parameters<typeof signer.signTransaction>[0]) => signer.signTransaction(tx) };
+
+    async function counted() {
+      const u = await newUser();
+      await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+      for (const [d, k] of [[1, -3], [2, -2]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(k).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: 1 });
+      return (await finishDay(u, 3, day(0))).completion;
+    }
+
+    it("pays nothing while the daily_rewards switch is off, and records why", async () => {
+      const c = await counted();
+      const r = await payDay(db, c.id, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: ENV });
+      expect(r).toMatchObject({ status: "skipped", reason: "rewards_off" });
+    });
+
+    it("pays the day's naira in G$ less the UBI, once, from the rewards wallet", async () => {
+      await db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });
+      const c = await counted();
+      const ch = chain();
+      const r = await payDay(db, c.id, { signer: rewardSigner, chain: ch, price: async () => 0.153, env: ENV });
+      expect(r).toMatchObject({ status: "confirmed", amountGd: 1508 });
+      // A retry is the same row and the same transaction, never a second payment.
+      const again = await payDay(db, c.id, { signer: rewardSigner, chain: ch, price: async () => 0.153, env: ENV });
+      expect(again.status).toBe("confirmed");
+      expect(ch.sent).toHaveLength(1);
+      const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ naira: 250, nonce: 7, status: "confirmed" });
+    });
+
+    it("skips with no price, no key, or over the day cap", async () => {
+      expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => null, env: ENV })).reason).toBe("no_price");
+      expect((await payDay(db, (await counted()).id, { signer: null, chain: chain(), price: async () => 0.153, env: ENV })).reason).toBe("no_rewards_key");
+      expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: { ...ENV, DAILY_DAY_CAP_GD: "10" } })).reason).toBe("day_cap");
+    });
+  });
+});

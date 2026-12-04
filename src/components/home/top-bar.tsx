@@ -22,11 +22,11 @@ export function NetworkBadge({ chainId: expected = DEFAULT_EXPECTED_CHAIN_ID }: 
 }
 
 /** Home top bar: on a phone, menu, logo and your picture (D195); from `lg` up, credits pill, network badge, account pill. */
-export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null, active }: { balanceGd: number | null; usdPerGd: number | null; balanceMicro?: number | null; active?: NavKey }) {
+export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null, active, daily = null }: { balanceGd: number | null; usdPerGd: number | null; balanceMicro?: number | null; active?: NavKey; daily?: { streak: number } | null }) {
   const signedIn = Boolean(useAuth().user);
   return (
     <>
-      <MobileTopBar active={active} balanceMicro={balanceMicro} />
+      <MobileTopBar active={active} balanceMicro={balanceMicro} daily={daily} />
       <div className="hidden items-center justify-end gap-3 lg:flex">
         <CreditsPill balanceGd={balanceGd} usdPerGd={usdPerGd} balanceMicro={balanceMicro} />
         {signedIn && <AddCredits className="!px-4 !py-2" />}

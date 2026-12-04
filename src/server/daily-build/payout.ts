@@ -1,0 +1,76 @@
+import "server-only";
+
+import { readFileSync } from "node:fs";
+import { createPublicClient, encodeFunctionData, http, parseAbi, type Address, type Hex, type PublicClient } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { celo } from "viem/chains";
+
+/**
+ * The rewards wallet (D196): 0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47. Its key is a file mounted read-only into the
+ * web container, like the gas wallet's (`/opt/goodbuild-secrets/rewards_wallet_key` on the server, mounted at
+ * /run/secrets). Never in process.env. No file means no payouts.
+ */
+export const DEFAULT_REWARDS_KEY_FILE = "/run/secrets/rewards_wallet_key";
+const ERC20 = parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]);
+
+export interface RewardSigner {
+  address: Address;
+  signTransaction(tx: Parameters<ReturnType<typeof privateKeyToAccount>["signTransaction"]>[0]): Promise<Hex>;
+}
+
+export interface RewardChain {
+  pendingNonce(address: Address): Promise<number>;
+  fees(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
+  broadcast(raw: Hex): Promise<Hex>;
+  /** "success" | "reverted" once mined, null while not mined (or not found). */
+  status(hash: Hex): Promise<"success" | "reverted" | null>;
+}
+
+let cached: RewardSigner | null | undefined;
+export function loadRewardSigner(path = process.env.REWARDS_WALLET_KEY_FILE || DEFAULT_REWARDS_KEY_FILE): RewardSigner | null {
+  if (cached !== undefined) return cached;
+  try {
+    const key = readFileSync(path, "utf8").trim();
+    if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("not a 0x key");
+    const account = privateKeyToAccount(key as Hex);
+    cached = { address: account.address, signTransaction: (tx) => account.signTransaction(tx) };
+  } catch {
+    cached = null;
+  }
+  return cached;
+}
+
+export function viemRewardChain(client: PublicClient = createPublicClient({ chain: celo, transport: http(process.env.CELO_RPC_URL || undefined) }) as PublicClient): RewardChain {
+  return {
+    pendingNonce: (address) => client.getTransactionCount({ address, blockTag: "pending" }),
+    fees: async () => {
+      const f = await client.estimateFeesPerGas();
+      return { maxFeePerGas: f.maxFeePerGas ?? BigInt(0), maxPriorityFeePerGas: f.maxPriorityFeePerGas ?? BigInt(0) };
+    },
+    broadcast: (raw) => client.sendRawTransaction({ serializedTransaction: raw }),
+    status: async (hash) => {
+      try {
+        const r = await client.getTransactionReceipt({ hash });
+        return r.status === "success" ? "success" : "reverted";
+      } catch {
+        return null;
+      }
+    },
+  };
+}
+
+/** A signed G$ transfer from the rewards wallet. Signed before anything is saved or sent. */
+export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, input: { token: Address; to: Address; amountWei: bigint; nonce: number }): Promise<Hex> {
+  const fees = await chain.fees();
+  return signer.signTransaction({
+    type: "eip1559",
+    chainId: celo.id,
+    to: input.token,
+    data: encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [input.to, input.amountWei] }),
+    nonce: input.nonce,
+    gas: BigInt(120_000),
+    maxFeePerGas: (fees.maxFeePerGas * BigInt(12)) / BigInt(10),
+    maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
+    value: BigInt(0),
+  });
+}
