@@ -10,6 +10,7 @@ import {
   Check,
   ChevronRight,
   Coins,
+  Flame,
   Copy,
   ExternalLink,
   House,
@@ -59,7 +60,7 @@ function Avatar({ address, className }: { address: string | null | undefined; cl
  * Signed-in top bar on a phone (D195): menu on the left, logo in the middle, your picture on the right.
  * The menu opens a side drawer; the picture opens a sheet with the wallet, credits and sign out.
  */
-export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey; balanceMicro?: number | null }) {
+export function MobileTopBar({ active, balanceMicro = null, daily = null }: { active?: NavKey; balanceMicro?: number | null; daily?: { streak: number } | null }) {
   const auth = useAuth();
   const { openConnect } = useSendGate();
   const { isWrongNetwork } = useWallet();
@@ -95,9 +96,10 @@ export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey;
             aria-label={`Your profile and wallet ${address ?? ""}`.trim()}
             className="relative grid size-11 place-items-center rounded-full outline-none focus-visible:shadow-focus"
           >
-            <span className="absolute inset-0 rounded-full ring-2 ring-violet-mist" aria-hidden />
+            {daily ? <StreakRing streak={daily.streak} /> : <span className="absolute inset-0 rounded-full ring-2 ring-violet-mist" aria-hidden />}
             <Avatar address={address} className="size-9" />
             {wrong && <span className="absolute right-0 bottom-0 size-3 rounded-full bg-warning ring-2 ring-canvas" aria-label="Wrong network" />}
+            {!wrong && daily && daily.streak > 0 && <span className="absolute -right-1 -bottom-0.5 grid h-[18px] min-w-5 place-items-center rounded-full bg-ink px-1 text-[10px] font-bold text-canvas ring-2 ring-canvas">{daily.streak}</span>}
           </button>
         ) : (
           <button
@@ -116,6 +118,7 @@ export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey;
         onOpenChange={setMenu}
         active={active}
         balanceMicro={balanceMicro}
+        daily={daily}
         address={address}
         onProfile={() => {
           setMenu(false);
@@ -134,6 +137,7 @@ function MenuDrawer({
   onOpenChange,
   active,
   balanceMicro,
+  daily,
   address,
   onProfile,
 }: {
@@ -141,6 +145,7 @@ function MenuDrawer({
   onOpenChange: (v: boolean) => void;
   active?: NavKey;
   balanceMicro: number | null;
+  daily: { streak: number } | null;
   address: string | null;
   onProfile: () => void;
 }) {
@@ -160,6 +165,7 @@ function MenuDrawer({
       >
         <Icon className="size-5 shrink-0 text-violet" />
         {p.label}
+        {p.key === "daily" && daily && daily.streak > 0 && <span className="ml-auto rounded-full bg-ink px-2 py-0.5 text-[11px] font-bold text-canvas">{daily.streak}</span>}
         {p.key === "credits" && balanceMicro !== null && (
           <span className="ml-auto text-xs font-medium text-grey-600">{formatCreditsShort(Math.max(0, balanceMicro))}</span>
         )}
@@ -190,7 +196,7 @@ function MenuDrawer({
             </Link>
           </Button>
           <nav aria-label="Menu" className="mt-4 grid gap-0.5 overflow-y-auto">
-            {FIRST.map(row)}
+            {(daily ? [FIRST[0], { key: "daily" as const, label: "28-day build", href: "/home/daily", icon: Flame }, ...FIRST.slice(1)] : FIRST).map(row)}
             <div className="mx-3 my-2 h-px bg-hairline" />
             {REST.map(row)}
           </nav>
@@ -317,5 +323,16 @@ function SheetLink({ href, label, meta, onClick }: { href: string; label: string
         <ChevronRight className="size-4 text-grey-400" />
       </span>
     </Link>
+  );
+}
+
+/** The picture's ring fills as the 28 days go (D197). */
+function StreakRing({ streak }: { streak: number }) {
+  const c = 2 * Math.PI * 20;
+  return (
+    <svg className="absolute inset-0 size-11 -rotate-90" viewBox="0 0 44 44" aria-hidden>
+      <circle cx="22" cy="22" r="20" fill="none" strokeWidth="2.5" className="stroke-violet-mist" />
+      <circle cx="22" cy="22" r="20" fill="none" strokeWidth="2.5" strokeLinecap="round" className="stroke-violet" strokeDasharray={c} strokeDashoffset={c * (1 - Math.min(28, streak) / 28)} />
+    </svg>
   );
 }
