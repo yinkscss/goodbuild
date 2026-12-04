@@ -68,6 +68,8 @@ export function useDailyRun() {
   const [result, setResult] = React.useState<RunResult | null>(null);
   const [running, setRunning] = React.useState(false);
   const project = React.useRef<string | null>(null);
+  /** The address the server made for this person's name (D202). */
+  const slug = React.useRef<string | null>(null);
 
   const mark = (key: RunStep["key"], state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, ...(detail ? { detail } : {}) } : x)));
 
@@ -83,9 +85,10 @@ export function useDailyRun() {
         let projectId = project.current;
         let jobId: string | null = null;
         if (!projectId) {
-          const started = await post<{ projectId: string; jobId: string | null; note: string | null }>("/api/daily/start", { day: input.day, changes: input.changes });
+          const started = await post<{ projectId: string; jobId: string | null; note: string | null; slug?: string }>("/api/daily/start", { day: input.day, changes: input.changes });
           if (!started.ok) throw new Error(started.json.message ?? "We couldn't start today's build.");
           projectId = started.json.projectId;
+          slug.current = started.json.slug ?? null;
           project.current = projectId;
           jobId = started.json.jobId;
           if (started.json.note) mark("edit", "skipped", started.json.note);
@@ -138,7 +141,9 @@ export function useDailyRun() {
 
         // 5. Publish, so there is a link to share. A failure here never undoes the day.
         let url: string | null = null;
-        const pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
+        let pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slug.current ?? slugFor(input.name), confirmed: true });
+        // Someone else already holds that address: try once more with a random ending.
+        if (!pub.ok && slug.current) pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
         if (pub.ok && pub.json.url) url = pub.json.url;
         setResult({ projectId, streak: done.streak, naira: done.naira, url, reward: done.reward });
         project.current = null;

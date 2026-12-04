@@ -18,6 +18,9 @@ import { deployments } from "@/server/db/deploy-schema";
 import { messages, projects, users } from "@/server/db/schema";
 import type { DeployPlan } from "@/server/deploy/service";
 
+import { NAME_SLOT } from "./names";
+import { chooseName } from "./naming";
+import { personalise } from "./rename";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
 import { signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { dailyBuildEnabled, dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd, type DailySettings } from "./rules";
@@ -61,10 +64,11 @@ export function assembleProduct(build: DailyBuild, chainId = CHAIN_ID): Record<s
 }
 
 /** The words the builder gets when a person changed some highlighted parts: what to change, and the only files it may touch. */
-export function changePrompt(build: DailyBuild, changes: Record<string, string>): string | null {
-  const changed = build.slots.filter((s) => typeof changes[s.key] === "string" && changes[s.key].trim() && changes[s.key].trim() !== s.default);
+export function changePrompt(build: DailyBuild, changes: Record<string, string>, slotFiles: Record<string, string> = {}): string | null {
+  // The name is applied in code before the first version is saved (D202), so it never needs the builder.
+  const changed = build.slots.filter((s) => s.key !== NAME_SLOT && typeof changes[s.key] === "string" && changes[s.key].trim() && changes[s.key].trim() !== s.default);
   if (!changed.length) return null;
-  const files = [...new Set(changed.flatMap((s) => s.files))];
+  const files = [...new Set(changed.flatMap((s) => s.files.map((f) => slotFiles[f] ?? f)))];
   return [
     `This is "${build.name}", day ${build.day} of GoodBuild's 28-day build. The product is finished and tested: keep everything else exactly as it is.`,
     `Make only these changes, editing only ${files.join(", ")}:`,
@@ -166,14 +170,18 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   const build = productForDay(input.day);
   if (!build) throw new DailyError("not_found", "That day isn't ready yet. Check back soon.");
 
+  // Each person's own name for the day, and the contract renamed to match, so nobody ships the same name twice (D202).
+  const chosen = await chooseName(db, user.id, build, input.changes[NAME_SLOT]);
+  const mine = personalise(build, assembleProduct(build), chosen);
+
   const [project] = await db
     .insert(projects)
-    .values({ ownerId: user.id, name: build.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
+    .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
     .returning();
-  await checkpoint(db, { projectId: project.id, files: assembleProduct(build), summary: `Day ${build.day}: ${build.name}, as designed` });
-  await db.insert(messages).values({ projectId: project.id, role: "system", content: `Day ${build.day} of the 28-day build: ${build.name}. ${build.tagline}`, status: "done" });
+  await checkpoint(db, { projectId: project.id, files: mine.files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
+  await db.insert(messages).values({ projectId: project.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
 
-  const prompt = changePrompt(build, input.changes);
+  const prompt = changePrompt(build, input.changes, mine.slotFiles);
   let jobId: string | null = null;
   let note: string | null = null;
   if (prompt && deps.startEdit) {
@@ -181,7 +189,7 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
     if ("jobId" in r) jobId = r.jobId;
     else note = r.refused;
   }
-  return { projectId: project.id, jobId, note };
+  return { projectId: project.id, jobId, note, name: chosen.name, slug: chosen.slug, contractName: mine.contract?.to ?? null };
 }
 
 // ---------------------------------------------------------------- prepare the one transaction

@@ -15,6 +15,8 @@ import { projects, users, versions } from "@/server/db/schema";
 vi.mock("server-only", () => ({}));
 
 import type { Completion } from "./contract";
+import { personalise } from "./rename";
+import { dailyCatalogFor } from "./catalog";
 import { assembleProduct, changePrompt, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
 
@@ -22,6 +24,9 @@ const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
 const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
 const day = (n: number) => new Date(Date.UTC(2026, 11, 7 + n, 13, 0, 0)); // after GoodDollar's day starts at noon UTC
+
+/** The name startDay chose, as the rename sees it. */
+const chooseExpected = (r: { name: string; slug: string; contractName: string | null }) => ({ name: r.name, contractName: r.contractName! });
 
 describe.each(testBackends())("daily build on $name", (backend) => {
   let database: TestDatabase;
@@ -73,20 +78,59 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     const r = await startDay(db, u, { day: 3, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0), startEdit });
     expect(startEdit).not.toHaveBeenCalled();
     const [p] = await db.select().from(projects).where(eq(projects.id, r.projectId));
-    expect(p).toMatchObject({ chainId: 42220, templateId: `daily:${build.id}`, currentVersion: 1, name: build.name });
+    expect(p).toMatchObject({ chainId: 42220, templateId: `daily:${build.id}`, currentVersion: 1 });
+    expect(p.name).not.toBe(build.name);
+    expect(p.name).toBe(r.name);
     const [v] = await db.select().from(versions).where(eq(versions.projectId, r.projectId));
-    expect(v.files).toEqual(assembleProduct(build));
+    expect(v.files).toEqual(personalise(build, assembleProduct(build), chooseExpected(r)).files);
     await expect(startDay(db, u, { day: 5, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "wrong_day" });
   });
 
   it("asks the builder to edit only the changed parts' files", () => {
     const build = productForDay(3)!;
-    const slot = build.slots[0];
+    const slot = build.slots.find((x) => x.key === "question")!;
     expect(changePrompt(build, {})).toBeNull();
     expect(changePrompt(build, { [slot.key]: slot.default })).toBeNull();
     const prompt = changePrompt(build, { [slot.key]: "Hostel Ballot" })!;
     expect(prompt).toContain("Hostel Ballot");
     expect(prompt).toContain(`editing only ${slot.files.join(", ")}`);
+    // The name is applied in code, never by the builder (D202).
+    expect(changePrompt(build, { name: "Lantern Poll" })).toBeNull();
+  });
+
+  it("gives each person their own name, contract, slug and project name for the same product (D202)", async () => {
+    const build = productForDay(3)!;
+    const [a, b] = [await newUser(), await newUser()];
+    for (const u of [a, b]) {
+      await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+      for (const [d, k] of [[1, -3], [2, -2]] as const) await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: day(k).toISOString().slice(0, 10), day: d, wallet: u.wallet, txHash: hash(), streak: d });
+    }
+    const [ca, cb] = [await dailyCatalogFor(db, a.id), await dailyCatalogFor(db, b.id)];
+    const shown = (cards: typeof ca) => cards.find((c) => c.id === build.id)!.slots.find((s) => s.key === "name")!.default;
+    expect(shown(ca)).not.toBe(build.name);
+    expect(shown(ca)).not.toBe(shown(cb));
+    expect(shown(await dailyCatalogFor(db, a.id))).toBe(shown(ca));
+
+    // Not edited: the name they were shown.
+    const ra = await startDay(db, a, { day: 3, changes: { name: shown(ca) } }, { readIdentity: identity(a.root), env: ENV, now: day(0) });
+    expect(ra.name).toBe(shown(ca));
+    expect(ra.contractName).toMatch(/^[A-Z][A-Za-z]+[0-9a-f]{4}$/);
+    expect(ra.contractName).not.toBe("ClassPoll");
+    const [pa] = await db.select().from(projects).where(eq(projects.id, ra.projectId));
+    expect(pa.name).toBe(ra.name);
+    const [va] = await db.select().from(versions).where(eq(versions.projectId, ra.projectId));
+    const files = va.files as Record<string, string>;
+    expect(JSON.parse(files["contracts/deploy.json"]).contracts[0].name).toBe(ra.contractName);
+    expect(files[`contracts/${ra.contractName}.sol`]).toContain(`contract ${ra.contractName} {`);
+    expect(files["src/poll/copy.ts"]).toContain(JSON.stringify(ra.name));
+    expect(Object.keys(files)).not.toContain("contracts/ClassPoll.sol");
+
+    // Edited: their words, with their own suffix on the contract.
+    const rb = await startDay(db, b, { day: 3, changes: { name: "Saturday Group Read" } }, { readIdentity: identity(b.root), env: ENV, now: day(0) });
+    expect(rb.name).toBe("Saturday Group Read");
+    expect(rb.contractName).toMatch(/^SaturdayGroupRead[0-9a-f]{4}$/);
+    expect(rb.slug).toMatch(/^saturday-group-read-[0-9a-f]{4}$/);
+    expect(rb.contractName?.slice(-4)).not.toBe(ra.contractName?.slice(-4));
   });
 
   it("counts a day only from the person's own completion on Celo, once a day, and builds a streak", async () => {
