@@ -250,7 +250,7 @@ describe("published maze generator", () => {
     const randomFile = mazeEscape.files["src/play/random.ts"];
     const random = loadGenerated("random.ts", randomFile, { "../game/probe": { checkSeed: () => undefined } });
     const { generateMaze } = loadGenerated<{ generateMaze(n: number, rng: () => number): boolean[] }>(
-      "maze.tsx", mazeEscape.files["src/play/engine.tsx"], { react: {}, "./random": random, "./identity": {} },
+      "maze.tsx", mazeEscape.files["src/play/engine.tsx"], { react: {}, "./fx": {}, "./random": random, "./identity": {} },
     );
     for (const n of [7, 9, 11]) {
       const unique = new Set<string>();
