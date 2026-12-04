@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
 
 /**
- * Home's streak card (D197, D204): the first thing on Home. The streak, today's product and one button. Mount it only
+ * Home's streak card (D197, D205): the first thing on Home. The streak, today's product and one button. Mount it only
  * while the 28-day build is on; it shows a same-height skeleton while it loads so nothing jumps, and nothing if the
  * feature turns out to be off.
  */

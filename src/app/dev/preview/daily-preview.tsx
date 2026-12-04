@@ -61,7 +61,7 @@ const STATES: Record<string, DailyJson> = {
   fresh: dataFor({ streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
 };
 
-/** D197, D204: the 28-day build screens for design review, with example data and no database. */
+/** D197, D205: the 28-day build screens for design review, with example data and no database. */
 export function DailyPreview({ state }: { state: string }) {
   const data = STATES[state] ?? STATES.path;
   const reward = { projectId: "00000000-0000-0000-0000-000000000000", streak: 3, naira: 350, url: "https://class-poll-7k2q.goodbuildit.xyz", reward: { status: "confirmed" as const, amountGd: 2161 } };

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-daily";
 
 /**
- * The 28-day build's main page (D204): the streak and earnings, one big card for today, and a small strip of days.
+ * The 28-day build's main page (D205): the streak and earnings, one big card for today, and a small strip of days.
  * Everything here is `min-w-0` and wraps instead of scrolling sideways, so it fits a 360 px phone.
  */
 export function StreakView({ data, onOpenDay, onCashOut }: { data: DailyJson; onOpenDay: (day: number) => void; onCashOut: () => void }) {
