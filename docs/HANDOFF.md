@@ -103,6 +103,10 @@ After the failed savings-goals run. Plan: [BUILDER_RELIABILITY_PLAN.md](BUILDER_
 ## Live values in every app: one shared refresh and a refresh button (20 Nov 2026, D159, branch `claude/vigilant-cerf-4ogmnl`)
 Generated apps now update by themselves after a confirmed transaction, a saved-data write, a wallet switch and the tab coming back, and contract reads also on one slow shared timer per tab (15 s, 60 s when idle, none when hidden, jittered), so other people's changes show without a reload. Saved data never polls on the timer. New: `src/lib/goodbuild/live.ts` (GoodBuild-owned), `RefreshButton` (`src/components/ui/refresh-button.tsx`), `useRead` keeps the old value while `refreshing`. A build rule in the prompt, and a check that notes (never blocks) reads in `useEffect`, page reloads and a missing refresh button: watch the worker log for `! live values:`. Untouched `hooks.ts`/`chain.ts` upgrade on the next turn. No migration. **UNVERIFIED** with a real model, on a real phone, in MiniPay, and the RPC load with many tabs.
 
+## Unique names for the 28-day build (4 Dec 2026, D202, branch `claude/daily-unique-names`)
+
+Each person now gets their own app name, contract name (for example `LanternPoll7f3a`) and address for every daily product, from curated Nigerian-campus word lists that keep the product's kind. The day page shows it as the name part of the sentence (still editable); starting the day saves the product under it and renames the deployed contract everywhere (`src/server/daily-build/names.ts`, `rename.ts`, `naming.ts`). No migration. Tests: `names.test.ts`, `rename.test.ts` (compiles and tests renamed products), `service.test.ts`.
+
 ## One-tap FlowState vote for GoodBuildIt (4 Dec 2026, D199)
 
 The invite, hackathon, project approval, and free-credits flows use the same vote dialog. It gives 100% of the wallet's available FlowState points to GoodBuildIt in one vote transaction. Previously allocated points stay on the ballot, and the app can confirm a pending transaction sent by the earlier split flow. No migration is required.
