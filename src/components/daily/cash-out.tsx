@@ -9,6 +9,8 @@ import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "luc
 import { useAuth } from "@/lib/auth/context";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
 import { cn } from "@/lib/utils";
+import { AirtimeView, useAirtime } from "./airtime";
+import { BTN, CARD, Problem } from "./sheet-ui";
 import { naira } from "./use-daily";
 
 /**
@@ -31,6 +33,10 @@ export interface Summary {
   balanceNaira: number | null;
   cashable: number;
   minNaira: number;
+  /** Naira per G$ (for the airtime price estimate), or null when the price isn't available. */
+  ngnPerGd: number | null;
+  /** The server has Jara's key and airtime isn't switched off (D203). Decided at runtime. */
+  airtime: boolean;
 }
 export type Step = "sending" | "converting" | "paid" | "refunded" | "failed";
 export type CashOutState =
@@ -50,14 +56,13 @@ export interface CashOutHandlers {
   onCashOut: () => void;
   onRetry: () => void;
   onClose: () => void;
+  onAirtime: () => void;
 }
 
-const BTN = "inline-flex w-full items-center justify-between gap-3 rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none transition-opacity focus-visible:shadow-focus disabled:opacity-40";
-const CARD = "rounded-[20px] bg-surface p-4 shadow-card";
 const bankLabel = (a: Pick<Account, "institutionName" | "last4">) => `${a.institutionName} ••${a.last4}`;
 
 /** The sheet's content for one state. Pure, so the dev preview and tests render every state. */
-export function CashOutView({ state, h, jara }: { state: CashOutState; h: CashOutHandlers; jara: boolean }) {
+export function CashOutView({ state, h, airtime }: { state: CashOutState; h: CashOutHandlers; airtime: boolean }) {
   return (
     <div className="grid gap-3">
       {state.kind === "loading" && (
@@ -95,14 +100,15 @@ export function CashOutView({ state, h, jara }: { state: CashOutState; h: CashOu
 
       {state.kind === "progress" && <Progress s={state} h={h} />}
 
-      {jara && state.kind !== "progress" && (
-        <a href="https://usejara.xyz" target="_blank" rel="noreferrer" className={cn(CARD, "flex items-center gap-3 text-sm")}>
+      {airtime && state.kind !== "progress" && state.kind !== "loading" && (
+        <button type="button" onClick={h.onAirtime} className={cn(CARD, "flex w-full items-center gap-3 text-left text-sm outline-none focus-visible:shadow-focus")}>
           <Smartphone className="size-5 text-violet" />
-          <span>
-            <b className="block">Buy airtime instead</b>
-            <span className="text-xs text-grey-600">Any network, paid in G$, with Jara</span>
+          <span className="flex-1">
+            <b className="block">Buy airtime</b>
+            <span className="text-xs text-grey-600">Any network, paid with your G$</span>
           </span>
-        </a>
+          <ArrowRight className="size-4 text-violet" />
+        </button>
       )}
     </div>
   );
@@ -268,20 +274,6 @@ function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h:
   );
 }
 
-function Problem({ text, retry }: { text: string; retry?: () => void }) {
-  return (
-    <p role="alert" className="flex items-start gap-2 rounded-[14px] bg-surface p-3 text-sm shadow-card">
-      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
-      <span className="flex-1">{text}</span>
-      {retry && (
-        <button type="button" onClick={retry} className="shrink-0 text-sm font-semibold text-violet">
-          Try again
-        </button>
-      )}
-    </p>
-  );
-}
-
 interface Started {
   id: string;
   naira: number;
@@ -296,12 +288,26 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
   const auth = useAuth();
   const [state, setState] = React.useState<CashOutState>({ kind: "loading" });
   const summaryRef = React.useRef<Summary | null>(null);
-  const jara = process.env.NEXT_PUBLIC_JARA_PARTNER === "on";
+  const [summary, setSummary] = React.useState<Summary | null>(null);
+  const air = useAirtime({ balanceGd: summary?.balanceGd ?? null, ngnPerGd: summary?.ngnPerGd ?? null, onClose: () => onOpenChange(false) });
+
+  const { running, reset, resume } = air;
+  React.useEffect(() => {
+    // A closed sheet starts fresh, unless an airtime order is still on its way.
+    if (open && !running) reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the sheet opens: finishing an order must not wipe its receipt
+  }, [open]);
+  const wantsResume = open && summary?.airtime === true;
+  React.useEffect(() => {
+    if (wantsResume) void resume();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resume only needs to run when the sheet opens with airtime on
+  }, [wantsResume]);
 
   const load = React.useCallback(async () => {
     setState({ kind: "loading" });
     const res = await fetch("/api/cashout/summary", { credentials: "same-origin" });
     const s = res.ok ? await json<Summary>(res) : null;
+    setSummary(s);
     if (!s || !s.open) return setState({ kind: "closed" });
     summaryRef.current = s;
     if (!s.account) return showBanks();
@@ -392,6 +398,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     onCashOut: () => void cashOut(),
     onRetry: () => void load(),
     onClose: () => onOpenChange(false),
+    onAirtime: air.open,
   };
 
   return (
@@ -404,8 +411,8 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
           className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-[480px] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
         >
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
-          <D.Title className="eyebrow mb-3 px-1">Cash out to your bank</D.Title>
-          <CashOutView state={state} h={h} jara={jara} />
+          <D.Title className="eyebrow mb-3 px-1">{air.state ? "Buy airtime" : "Cash out to your bank"}</D.Title>
+          {air.state ? <AirtimeView state={air.state} h={air.h} /> : <CashOutView state={state} h={h} airtime={summary?.airtime ?? false} />}
         </D.Content>
       </D.Portal>
     </D.Root>

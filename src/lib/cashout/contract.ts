@@ -51,6 +51,7 @@ export const ERC20_ABI = parseAbi([
   "function allowance(address owner, address spender) view returns (uint256)",
   "function balanceOf(address a) view returns (uint256)",
   "function nonces(address owner) view returns (uint256)",
+  "function transfer(address to, uint256 amount) returns (bool)",
 ]);
 
 export const BROKER_ABI = parseAbi([

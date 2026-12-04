@@ -6,7 +6,7 @@ import { CashOutView, type CashOutHandlers, type CashOutState, type Summary } fr
 
 /** Example data only, for design review: GTBank ••7890 for "Ada Obi", 52,000 G$ worth ₦7,980. */
 const ACCOUNT = { institution: "GTBINGLA", institutionName: "GTBank", last4: "7890", accountName: "ADA OBI" };
-const SUMMARY: Summary = { open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000 };
+const SUMMARY: Summary = { open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000, ngnPerGd: 0.1535, airtime: true };
 const BANKS = [
   { code: "ABNGNGLA", name: "Access Bank" },
   { code: "GTBINGLA", name: "GTBank" },
@@ -30,7 +30,7 @@ const STATES: Record<string, CashOutState> = {
 };
 
 const noop = () => {};
-const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop };
+const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop, onAirtime: noop };
 
 /** One-tap cash out (D201): ?cashout=add-bank | bad-account | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed | loading. */
 export function CashOutPreview({ state }: { state: string }) {
@@ -39,7 +39,7 @@ export function CashOutPreview({ state }: { state: string }) {
       <div className="w-full max-w-[480px] rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-7 shadow-pop sm:rounded-[28px]">
         <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
         <p className="eyebrow mb-3 px-1">Cash out to your bank</p>
-        <CashOutView state={STATES[state] ?? STATES.ready} h={H} jara />
+        <CashOutView state={STATES[state] ?? STATES.ready} h={H} airtime />
         <p className="mt-3 text-center text-[11px] text-grey-400">Example data for design review.</p>
       </div>
     </main>

@@ -8,8 +8,12 @@ import { paycrestEnabled } from "@/server/cashout/paycrest";
 import { getDb } from "@/server/db/client";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
+import { jaraEnabled } from "@/server/partners/jara";
 
-/** What the cash-out sheet shows before the tap (D201): the saved bank, the G$ in naira and the amount one tap sends. */
+/**
+ * What the cash-out sheet shows before the tap (D201): the saved bank, the G$ in naira and the amount one tap sends.
+ * `airtime` says whether to offer airtime for G$ (D203); it is decided here at runtime, not baked into the build.
+ */
 export async function GET() {
   try {
     const session = await requireSession();
@@ -23,7 +27,7 @@ export async function GET() {
     const gd = balance === null ? null : Number(balance / BigInt(10) ** BigInt(14)) / 10_000;
     const value = gd !== null && price ? Math.floor(gd * price) : null;
     return NextResponse.json(
-      { open, account, balanceGd: gd, balanceNaira: value, cashable: value === null ? 0 : cashableNaira(value), minNaira: s.cashOutMinNaira },
+      { open, account, balanceGd: gd, balanceNaira: value, ngnPerGd: price, airtime: jaraEnabled(), cashable: value === null ? 0 : cashableNaira(value), minNaira: s.cashOutMinNaira },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {
