@@ -313,3 +313,6 @@ The hackathon vote's network fee is paid from the gas wallet. The web app reads 
 ### Ambassador program
 Run migration `0034_ambassador_payouts`. Configure `AMBASSADOR_START` (ISO UTC launch timestamp). `ADMIN_WALLETS` controls `/home/referrals/admin` and is also the set of wallets payments are confirmed from, so pay from an admin wallet (`AMBASSADOR_PAYOUT_WALLETS` is an optional override, no longer needed). Rewards are fixed at 5,000 G$ and request minimum is 25,000 G$. Manually transfer the exact requested G$ to the frozen request wallet only after marking Processing. Record the transaction hash and wait 30 blocks before confirmation. Review overdue requests daily; target is 24 hours after submission. Never return a Processing request to review until both mined and pending transfers have been reconciled. Historical referrals earn no G$. Program balances are database liabilities, while completed payments are verified G$ transfers on Celo.
 
+
+## Rewards wallet (D196, 4 Dec 2026)
+Address `0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47` on Celo. Key created on the server at `/opt/goodbuild-secrets/rewards_wallet_key` (uid 1000, mode 0400), the same pattern as the gas wallet. Nothing reads it yet. The offsite backup does not include `/opt/goodbuild-secrets`: keep an offline copy of this key.

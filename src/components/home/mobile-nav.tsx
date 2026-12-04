@@ -1,0 +1,321 @@
+"use client";
+
+import * as React from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Dialog as D } from "radix-ui";
+import {
+  ArrowLeftRight,
+  Boxes,
+  Check,
+  ChevronRight,
+  Coins,
+  Copy,
+  ExternalLink,
+  House,
+  LayoutGrid,
+  LogOut,
+  Settings,
+  Trophy,
+  UserPlus,
+  X,
+} from "lucide-react";
+
+import { DEFAULT_EXPECTED_CHAIN_ID } from "@/components/auth/wallet-button";
+import { useSendGate } from "@/components/auth/send-gate";
+import { Logo } from "@/components/brand/logo";
+import { Button } from "@/components/ui/button";
+import { useAuth, useWallet } from "@/lib/auth/context";
+import { avatarFor } from "@/lib/avatar";
+import { formatCreditsShort } from "@/lib/credits-math";
+import { chainName, explorerAddressUrl, shortAddress } from "@/lib/format";
+import { NETWORKS } from "@/config/networks";
+import { cn } from "@/lib/utils";
+import type { NavKey } from "./nav";
+
+type Place = { key: NavKey; label: string; href: string; icon: React.ComponentType<{ className?: string }> };
+
+/** The phone menu (D195): the places people come back for first, then the rest of the sidebar. */
+const FIRST: Place[] = [
+  { key: "home", label: "Home", href: "/home", icon: House },
+  { key: "hackathon", label: "Hackathon", href: "/home/hackathon", icon: Trophy },
+  { key: "referrals", label: "Referrals", href: "/home/referrals", icon: UserPlus },
+];
+const REST: Place[] = [
+  { key: "templates", label: "Templates", href: "/templates", icon: LayoutGrid },
+  { key: "deployments", label: "Deployments", href: "/deployments", icon: Boxes },
+  { key: "credits", label: "Credits", href: "/credits", icon: Coins },
+  { key: "settings", label: "Settings", href: "/settings", icon: Settings },
+];
+
+function Avatar({ address, className }: { address: string | null | undefined; className?: string }) {
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- small static files; next/image adds nothing here
+    <img src={avatarFor(address)} alt="" width={80} height={80} className={cn("rounded-full bg-violet-mist object-cover", className)} />
+  );
+}
+
+/**
+ * Signed-in top bar on a phone (D195): menu on the left, logo in the middle, your picture on the right.
+ * The menu opens a side drawer; the picture opens a sheet with the wallet, credits and sign out.
+ */
+export function MobileTopBar({ active, balanceMicro = null }: { active?: NavKey; balanceMicro?: number | null }) {
+  const auth = useAuth();
+  const { openConnect } = useSendGate();
+  const { isWrongNetwork } = useWallet();
+  const [menu, setMenu] = React.useState(false);
+  const [profile, setProfile] = React.useState(false);
+  const address = auth.user?.wallet ?? null;
+  const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
+
+  return (
+    <div className="grid grid-cols-[48px_1fr_auto] items-center lg:hidden">
+      <button
+        type="button"
+        onClick={() => setMenu(true)}
+        aria-label="Open menu"
+        className="grid size-11 place-items-center rounded-full outline-none hover:bg-tint focus-visible:shadow-focus"
+      >
+        <span className="grid gap-[5px]" aria-hidden>
+          <span className="block h-0.5 w-5 rounded bg-ink" />
+          <span className="block h-0.5 w-3.5 rounded bg-ink" />
+          <span className="block h-0.5 w-5 rounded bg-ink" />
+        </span>
+      </button>
+      <div className="justify-self-center">
+        <Logo href="/home" />
+      </div>
+      <div className="justify-self-end">
+        {!auth.ready ? (
+          <span className="block size-10 rounded-full bg-surface shadow-card" aria-hidden />
+        ) : auth.user ? (
+          <button
+            type="button"
+            onClick={() => setProfile(true)}
+            aria-label={`Your profile and wallet ${address ?? ""}`.trim()}
+            className="relative grid size-11 place-items-center rounded-full outline-none focus-visible:shadow-focus"
+          >
+            <span className="absolute inset-0 rounded-full ring-2 ring-violet-mist" aria-hidden />
+            <Avatar address={address} className="size-9" />
+            {wrong && <span className="absolute right-0 bottom-0 size-3 rounded-full bg-warning ring-2 ring-canvas" aria-label="Wrong network" />}
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={openConnect}
+            className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-canvas outline-none focus-visible:shadow-focus"
+          >
+            <span className="size-1.5 rounded-full bg-pink" aria-hidden />
+            Connect
+          </button>
+        )}
+      </div>
+
+      <MenuDrawer
+        open={menu}
+        onOpenChange={setMenu}
+        active={active}
+        balanceMicro={balanceMicro}
+        address={address}
+        onProfile={() => {
+          setMenu(false);
+          setProfile(true);
+        }}
+      />
+      {auth.user && <ProfileSheet open={profile} onOpenChange={setProfile} balanceMicro={balanceMicro} />}
+    </div>
+  );
+}
+
+const OVERLAY = "fixed inset-0 z-50 bg-violet-ink/30 backdrop-blur-[2px] data-[state=open]:animate-[gb-fade_.2s_ease-out]";
+
+function MenuDrawer({
+  open,
+  onOpenChange,
+  active,
+  balanceMicro,
+  address,
+  onProfile,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  active?: NavKey;
+  balanceMicro: number | null;
+  address: string | null;
+  onProfile: () => void;
+}) {
+  const row = (p: Place) => {
+    const current = p.key === active;
+    const Icon = p.icon;
+    return (
+      <Link
+        key={p.key}
+        href={p.href}
+        onClick={() => onOpenChange(false)}
+        aria-current={current ? "page" : undefined}
+        className={cn(
+          "flex items-center gap-3 rounded-[14px] px-3 py-3 text-[15px] font-medium outline-none focus-visible:shadow-focus",
+          current ? "bg-surface shadow-card" : "hover:bg-tint",
+        )}
+      >
+        <Icon className="size-5 shrink-0 text-violet" />
+        {p.label}
+        {p.key === "credits" && balanceMicro !== null && (
+          <span className="ml-auto text-xs font-medium text-grey-600">{formatCreditsShort(Math.max(0, balanceMicro))}</span>
+        )}
+      </Link>
+    );
+  };
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      <D.Portal>
+        <D.Overlay className={OVERLAY} />
+        <D.Content
+          className="fixed inset-y-0 left-0 z-50 flex w-[86%] max-w-[340px] flex-col rounded-r-[28px] bg-canvas px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1.25rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-left_.25s_cubic-bezier(.2,.8,.2,1)]"
+          aria-describedby={undefined}
+        >
+          <div className="flex items-center justify-between px-1 pt-2">
+            <D.Title asChild>
+              <div>
+                <Logo href="/home" />
+              </div>
+            </D.Title>
+            <D.Close className="grid size-10 place-items-center rounded-full outline-none hover:bg-tint focus-visible:shadow-focus" aria-label="Close menu">
+              <X className="size-5" />
+            </D.Close>
+          </div>
+          <Button variant="primary" className="mt-5 w-full" asChild>
+            <Link href="/home" onClick={() => onOpenChange(false)}>
+              + New build
+            </Link>
+          </Button>
+          <nav aria-label="Menu" className="mt-4 grid gap-0.5 overflow-y-auto">
+            {FIRST.map(row)}
+            <div className="mx-3 my-2 h-px bg-hairline" />
+            {REST.map(row)}
+          </nav>
+          {address && (
+            <button
+              type="button"
+              onClick={onProfile}
+              className="mt-auto flex items-center gap-3 rounded-[20px] bg-surface p-3 text-left shadow-card outline-none focus-visible:shadow-focus"
+            >
+              <Avatar address={address} className="size-9" />
+              <span className="min-w-0">
+                <span className="block font-mono text-xs">{shortAddress(address)}</span>
+                <span className="block text-[11px] text-grey-600">Your wallet</span>
+              </span>
+              <ChevronRight className="ml-auto size-4 text-grey-400" />
+            </button>
+          )}
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function ProfileSheet({ open, onOpenChange, balanceMicro }: { open: boolean; onOpenChange: (v: boolean) => void; balanceMicro: number | null }) {
+  const auth = useAuth();
+  const router = useRouter();
+  const { wallet, isWrongNetwork, switchChain } = useWallet();
+  const [copied, setCopied] = React.useState(false);
+  if (!auth.user) return null;
+  const address = auth.user.wallet;
+  const chainId = wallet?.chainId ?? DEFAULT_EXPECTED_CHAIN_ID;
+  const explorer = explorerAddressUrl(chainId, address);
+  const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
+  const kind = auth.user.walletKind === "embedded" ? "Email wallet" : "Wallet";
+
+  return (
+    <D.Root open={open} onOpenChange={onOpenChange}>
+      <D.Portal>
+        <D.Overlay className={OVERLAY} />
+        <D.Content
+          className="fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)]"
+          aria-describedby={undefined}
+        >
+          <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
+          <div className="flex flex-col items-center gap-1.5 text-center">
+            <Avatar address={address} className="size-[88px] shadow-[0_0_0_4px_#fff,0_0_0_6px_#FF85D9]" />
+            <D.Title className="mt-2 text-[17px] font-semibold">{kind}</D.Title>
+            <span className="inline-flex items-center gap-1.5 text-xs text-grey-600">
+              <span className={cn("size-2 rounded-full", wrong ? "bg-warning" : "bg-success")} aria-hidden />
+              {chainName(chainId)}
+            </span>
+            <div className="mt-1.5 flex items-center gap-2 rounded-full bg-surface py-1.5 pr-1.5 pl-3.5 shadow-card">
+              <code className="font-mono text-xs">{shortAddress(address, 6, 4)}</code>
+              <button
+                type="button"
+                onClick={() =>
+                  void navigator.clipboard
+                    ?.writeText(address)
+                    .then(() => {
+                      setCopied(true);
+                      setTimeout(() => setCopied(false), 1500);
+                    })
+                    .catch(() => {})
+                }
+                className="inline-flex items-center gap-1 rounded-full bg-tint px-3 py-1.5 text-xs font-semibold text-violet outline-none focus-visible:shadow-focus"
+              >
+                {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
+                {copied ? "Copied" : "Copy"}
+              </button>
+            </div>
+          </div>
+
+          {wrong && (
+            <button
+              type="button"
+              onClick={() => void switchChain(DEFAULT_EXPECTED_CHAIN_ID)}
+              className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-warning/10 py-3 text-sm font-semibold text-warning outline-none focus-visible:shadow-focus"
+            >
+              <ArrowLeftRight className="size-4" /> Switch to {NETWORKS.celo.label}
+            </button>
+          )}
+
+          <div className="mt-4 overflow-hidden rounded-[20px] bg-surface shadow-card">
+            <SheetLink href="/credits" onClick={() => onOpenChange(false)} label="Credits and top-up" meta={balanceMicro === null ? undefined : formatCreditsShort(Math.max(0, balanceMicro))} />
+            <SheetLink href="/home/referrals" onClick={() => onOpenChange(false)} label="Referrals" />
+            <SheetLink href="/home/hackathon" onClick={() => onOpenChange(false)} label="Hackathon" />
+            {explorer && (
+              <a href={explorer} target="_blank" rel="noreferrer" className="flex items-center justify-between border-t border-hairline px-4 py-3.5 text-sm font-medium">
+                View on explorer <ExternalLink className="size-4 text-grey-400" />
+              </a>
+            )}
+          </div>
+          <div className="mt-3 overflow-hidden rounded-[20px] bg-surface shadow-card">
+            {auth.exportKey && (
+              <button type="button" onClick={() => void auth.exportKey?.()} className="flex w-full px-4 py-3.5 text-left text-sm font-medium">
+                Export private key
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={async () => {
+                await auth.signOut();
+                onOpenChange(false);
+                router.push("/");
+                router.refresh();
+              }}
+              className={cn("flex w-full items-center gap-2 px-4 py-3.5 text-left text-sm font-medium text-danger", auth.exportKey && "border-t border-hairline")}
+            >
+              <LogOut className="size-4" /> Sign out
+            </button>
+          </div>
+        </D.Content>
+      </D.Portal>
+    </D.Root>
+  );
+}
+
+function SheetLink({ href, label, meta, onClick }: { href: string; label: string; meta?: string; onClick: () => void }) {
+  return (
+    <Link href={href} onClick={onClick} className="flex items-center justify-between border-hairline px-4 py-3.5 text-sm font-medium [&+&]:border-t">
+      {label}
+      <span className="flex items-center gap-1.5 text-xs text-grey-600">
+        {meta}
+        <ChevronRight className="size-4 text-grey-400" />
+      </span>
+    </Link>
+  );
+}

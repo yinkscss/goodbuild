@@ -2430,3 +2430,21 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Never blocks credits:** no contract set, under 0.005 CELO, a refusal or any error skips the check-in and the refill goes on. Cost: one extra wallet confirmation per refill for people with CELO.
 - **Also:** the welcome claim checks in after the FlowState vote (that is when onboarding is counted). The refill button shows "Confirm in your wallet to add your credits…" during the check-in. The contract has no gate and no purpose beyond making the claim the person's own transaction: say so plainly when asking the organizers to register it.
 - **Not done:** deploy and registration. Owner steps: `node scripts/compile-credits.mjs`, `scripts/deploy-claims.mjs --send` (Sepolia first), set `CLAIMS_CONTRACT_42220`, redeploy web, ask the S5 organizers to register the address. Not tested on a real chain.
+
+### D195. Phone header: menu, logo, your picture (3 Dec 2026)
+- **Decided by:** the owner (3 Dec 2026), from the mock at https://claude.ai/artifact/X3KCWVJSszB4PB7jLUArQD. The layout is from a competitor screenshot; the look stays D12.
+- **What:** below `lg` the signed-in top bar is a menu button, the centred logo and the person's picture (`MobileTopBar` in `src/components/home/mobile-nav.tsx`). The menu is a left drawer: + New build, Home, Hackathon, Referrals, then Templates, Deployments, Credits (with the balance), Settings, and the wallet at the bottom. The picture opens a bottom sheet: address with copy, network (with Switch to Celo when wrong), credits, referrals, hackathon, explorer, export key, sign out. The desktop sidebar and top bar are unchanged.
+- **Pictures:** 8 illustrated avatars in `public/avatars/`, made with Codex image generation; `avatarFor(address)` picks a stable one per wallet. `avatar-1` redraws a downloaded third-party illustration: check its source before launch. Choosing your own picture is not built yet.
+- **Prompt box on phones:** attach, Enhance and the network toggle move behind one + that opens a sheet. Templates stays in the row.
+- **Supersedes part of D184:** the credits chip leaves the phone header; the balance is in the drawer and the sheet.
+- **Not verified:** on a real phone.
+
+### D196. The daily build: 28 finished products, one tap a day, G$ rewards (3–4 Dec 2026)
+- **Decided by:** the owner (3–4 Dec 2026). Plan: [DAILY_BUILD_PLAN.md](DAILY_BUILD_PLAN.md). The header (D195) ships first.
+- **Products:** 14 games and 14 apps, built new for this (the existing templates are not reused), designed to a high bar, written with Codex (gpt-6.2-sol) and reviewed here. A pilot of 2 comes first. Highlighted parts are prompts the AI edits inside that part's files; the usual checks run, and if they fail the unedited product deploys so the day still counts.
+- **Joining:** only GoodDollar face-verified people, through the existing sign-up steps (D168).
+- **One tap a day:** the edit, the deploy and the day's on-chain check-in from the person's own wallet, then the reward. Mainnet only; the per-account mainnet switch must be on for everyone in the program.
+- **Rewards:** shown and paid in G$, worth ₦250 on day 1, +₦50 a day, ₦500 a day from day 6, counting the person's UBI claim, topped up from the rewards wallet `0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47` (key on the server in `/opt/goodbuild-secrets/rewards_wallet_key`). A small CELO gas top-up with the first payout. Replaces PR #215's credit chests and levels; its UBI-claim and check-in plumbing is reused.
+- **Cash out:** to a Nigerian bank through Paycrest, from the person's own wallet (G$ swapped to USDC, sent to Paycrest's order address). GoodBuild never holds the money. Threshold ₦1,000. Not GoodCash: it asks for its own face check. People can also spend G$ on airtime through Jara (partner, API to be confirmed).
+- **Showcase:** daily builds get their own showcase, with Share and Add to showcase after each build.
+- **Partners:** GoodDrops sign-in (their Magic key) and Log in with Delulu; integration docs for both once built.

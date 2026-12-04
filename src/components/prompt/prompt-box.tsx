@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { ChevronDown, ImagePlus, LayoutTemplate, Sparkles, X } from "lucide-react";
+import { ChevronDown, ImagePlus, LayoutTemplate, Plus, Sparkles, X } from "lucide-react";
+import { Dialog as D } from "radix-ui";
 
 import { ActionButton, Button } from "@/components/ui/button";
 import {
@@ -108,6 +109,7 @@ export function PromptBox({
   const [attachError, setAttachError] = React.useState<string | null>(null);
   const [pending, setPending] = React.useState(false);
   const [enhancing, setEnhancing] = React.useState(false);
+  const [moreOpen, setMoreOpen] = React.useState(false);
 
   const sendable = canSubmitPrompt(value, disabled || pending);
 
@@ -286,6 +288,51 @@ export function PromptBox({
       <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-hairline pt-4">
         <div className="flex flex-wrap items-center gap-2">
           <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={onPickFile} tabIndex={-1} />
+          {/* D195: on a phone, attach, enhance and the network sit behind one + so the box stays calm. */}
+          <D.Root open={moreOpen} onOpenChange={setMoreOpen}>
+            <D.Trigger asChild>
+              <Button type="button" variant="quiet" size="icon" aria-label="More: attach, enhance, network" className="sm:hidden">
+                <Plus />
+              </Button>
+            </D.Trigger>
+            <D.Portal>
+              <D.Overlay className="fixed inset-0 z-50 bg-violet-ink/30 data-[state=open]:animate-[gb-fade_.2s_ease-out]" />
+              <D.Content
+                aria-describedby={undefined}
+                className="fixed inset-x-0 bottom-0 z-50 rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)]"
+              >
+                <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
+                <D.Title className="eyebrow px-1">Add to your prompt</D.Title>
+                <div className="mt-3 overflow-hidden rounded-[20px] bg-surface shadow-card">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      fileRef.current?.click();
+                    }}
+                    className="flex w-full items-center gap-3 px-4 py-3.5 text-left text-sm font-medium"
+                  >
+                    <ImagePlus className="size-4 text-violet" /> Attach an image or sketch
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!onEnhance || !value.trim() || enhancing}
+                    onClick={() => {
+                      setMoreOpen(false);
+                      void enhance();
+                    }}
+                    className="flex w-full items-center gap-3 border-t border-hairline px-4 py-3.5 text-left text-sm font-medium disabled:opacity-40"
+                  >
+                    <Sparkles className="size-4 text-violet" /> {onEnhance ? "Enhance my prompt" : "Enhance (sign in first)"}
+                  </button>
+                </div>
+                <p className="eyebrow mt-5 px-1">Network</p>
+                <div className="mt-2 flex">
+                  <NetworkToggle value={network} onChange={setNetwork} mainnetEnabled={mainnetEnabled} />
+                </div>
+              </D.Content>
+            </D.Portal>
+          </D.Root>
           <Button
             type="button"
             variant="quiet"
@@ -293,6 +340,7 @@ export function PromptBox({
             onClick={() => fileRef.current?.click()}
             aria-label="Attach an image or sketch"
             title="Attach an image or sketch"
+            className="max-sm:hidden"
           >
             <ImagePlus />
           </Button>
@@ -358,12 +406,15 @@ export function PromptBox({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <NetworkToggle value={network} onChange={setNetwork} mainnetEnabled={mainnetEnabled} />
+          <div className="max-sm:hidden">
+            <NetworkToggle value={network} onChange={setNetwork} mainnetEnabled={mainnetEnabled} />
+          </div>
 
           <Button
             type="button"
             variant="ghost"
             size="sm"
+            className="max-sm:hidden"
             onClick={enhance}
             disabled={!onEnhance || !value.trim() || enhancing}
             title={onEnhance ? "Rewrite this prompt with more detail" : "Enhance is available once you're signed in"}

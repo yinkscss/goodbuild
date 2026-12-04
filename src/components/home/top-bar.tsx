@@ -1,10 +1,10 @@
 "use client";
 
 import { DEFAULT_EXPECTED_CHAIN_ID, WalletButton } from "@/components/auth/wallet-button";
-import { Logo } from "@/components/brand/logo";
 import { AddCredits } from "@/components/credits/add-credits";
-import { CreditsChip } from "@/components/credits/credits-chip";
 import { CreditsPill } from "@/components/home/credits-pill";
+import { MobileTopBar } from "@/components/home/mobile-nav";
+import type { NavKey } from "@/components/home/nav";
 import { useAuth, useWallet } from "@/lib/auth/context";
 import { chainName } from "@/lib/format";
 
@@ -21,22 +21,18 @@ export function NetworkBadge({ chainId: expected = DEFAULT_EXPECTED_CHAIN_ID }: 
   );
 }
 
-/** Home top bar (mockup b): credits pill, network badge, account pill. */
-export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null }: { balanceGd: number | null; usdPerGd: number | null; balanceMicro?: number | null }) {
+/** Home top bar: on a phone, menu, logo and your picture (D195); from `lg` up, credits pill, network badge, account pill. */
+export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null, active }: { balanceGd: number | null; usdPerGd: number | null; balanceMicro?: number | null; active?: NavKey }) {
   const signedIn = Boolean(useAuth().user);
   return (
-    <div className="flex items-center justify-between gap-3 lg:justify-end">
-      <div className="lg:hidden">
-        <Logo href="/home" />
-      </div>
-      <div className="flex items-center gap-2 sm:gap-3">
-        <CreditsPill balanceGd={balanceGd} usdPerGd={usdPerGd} balanceMicro={balanceMicro} className="hidden sm:flex" />
-        {signedIn && <AddCredits className="hidden sm:inline-flex !px-4 !py-2" />}
-        {/* D184: on a phone the credits and adding more stay one tap away. */}
-        {signedIn && <CreditsChip balanceMicro={balanceMicro} className="sm:hidden" />}
+    <>
+      <MobileTopBar active={active} balanceMicro={balanceMicro} />
+      <div className="hidden items-center justify-end gap-3 lg:flex">
+        <CreditsPill balanceGd={balanceGd} usdPerGd={usdPerGd} balanceMicro={balanceMicro} />
+        {signedIn && <AddCredits className="!px-4 !py-2" />}
         <NetworkBadge />
         <WalletButton showNetwork={false} />
       </div>
-    </div>
+    </>
   );
 }
