@@ -10,6 +10,9 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Owner steps:** on the server, `cd /opt/goodbuild/deploy && CASHOUT_ADMIN=0xf0449277E30CC9063147bfB9Ecdf036BF9d41531 ./launch-cashout.sh`, then `--send`. It sets `CASHOUT_CONTRACT_42220` and restarts web. Needs `PAYCREST_API_KEY` and `PAYCREST_API_SECRET`.
 - Preview every state: `/dev/preview?cashout=ready` (and `add-bank`, `confirm`, `short`, `wallet`, `converting`, `paid`, `refunded`).
 
+## Daily games v2 (4 Dec 2026, D200, branch `claude/daily-games-v2`)
+- All 14 games rebuilt on one immersive shell with per-game art, sound, haptics and Easy/Medium/Hard for Four and chess. Tests: `daily-builds.test.ts`, `game-rules.test.ts` (perft). Screens: `DAILY_SCREENS=1 DAILY_SCREENS_DIR=... vitest run screens.test.ts`. Not played by a human on a real phone yet.
+
 ## The 28-day build, live behind switches (4 Dec 2026, D197, branch `claude/daily-build`)
 - `GoodBuildDaily` contract (tested on a local EVM, **not deployed**), daily completions and G$ payouts (`src/server/daily-build/`), `/home/daily`, Home card, `/showcase`, Paycrest cash out. Migration `0038_daily_build`.
 - **Off until:** `DAILY_BUILD=on` (pages and flow), `daily_rewards` app setting `on` (payouts), `PAYCREST_API_KEY`/`PAYCREST_API_SECRET` set (cash out).
@@ -105,6 +108,10 @@ After the failed savings-goals run. Plan: [BUILDER_RELIABILITY_PLAN.md](BUILDER_
 
 ## Live values in every app: one shared refresh and a refresh button (20 Nov 2026, D159, branch `claude/vigilant-cerf-4ogmnl`)
 Generated apps now update by themselves after a confirmed transaction, a saved-data write, a wallet switch and the tab coming back, and contract reads also on one slow shared timer per tab (15 s, 60 s when idle, none when hidden, jittered), so other people's changes show without a reload. Saved data never polls on the timer. New: `src/lib/goodbuild/live.ts` (GoodBuild-owned), `RefreshButton` (`src/components/ui/refresh-button.tsx`), `useRead` keeps the old value while `refreshing`. A build rule in the prompt, and a check that notes (never blocks) reads in `useEffect`, page reloads and a missing refresh button: watch the worker log for `! live values:`. Untouched `hooks.ts`/`chain.ts` upgrade on the next turn. No migration. **UNVERIFIED** with a real model, on a real phone, in MiniPay, and the RPC load with many tabs.
+
+## Unique names for the 28-day build (4 Dec 2026, D202, branch `claude/daily-unique-names`)
+
+Each person now gets their own app name, contract name (for example `LanternPoll7f3a`) and address for every daily product, from curated Nigerian-campus word lists that keep the product's kind. The day page shows it as the name part of the sentence (still editable); starting the day saves the product under it and renames the deployed contract everywhere (`src/server/daily-build/names.ts`, `rename.ts`, `naming.ts`). No migration. Tests: `names.test.ts`, `rename.test.ts` (compiles and tests renamed products), `service.test.ts`.
 
 ## One-tap FlowState vote for GoodBuildIt (4 Dec 2026, D199)
 

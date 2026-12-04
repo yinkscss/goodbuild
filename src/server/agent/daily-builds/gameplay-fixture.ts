@@ -106,14 +106,14 @@ export async function steerWithTouch(page: Page, id: string) {
   const snake = id === "snake";
   const lift = id === "cave-flyer";
   const canvas = page.locator("canvas[data-game-canvas]");
-  const target = snake ? page.getByRole("button", { name: "Up", exact: true }) : canvas;
-  const box = await target.boundingBox();
+  // The snake turns toward a touch: one near the top of the plot turns it up.
+  const box = await canvas.boundingBox();
   if (!box) throw new Error(id + " has no touch control in view");
   await expect.poll(async () => Boolean((await probeReport(page))?.at)).toBe(true);
   const start = (await probeReport(page))!.at!;
   const cdp = await page.context().newCDPSession(page);
   const x = box.x + box.width * (snake || lift ? 0.5 : 0.76);
-  const y = box.y + box.height * 0.5;
+  const y = box.y + box.height * (snake ? 0.15 : 0.5);
   try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
     await expect.poll(async () => {

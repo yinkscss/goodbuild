@@ -20,7 +20,9 @@ const abi = parseAbi([
 type PageHook = (page: Page) => Promise<void>;
 
 export function launchPilotBrowser() {
-  return chromium.launch({ headless: true });
+  // PILOT_CHROMIUM points at a local Chromium when Playwright's pinned build isn't installed.
+  const executablePath = process.env.PILOT_CHROMIUM || undefined;
+  return chromium.launch({ headless: true, executablePath, args: executablePath ? ["--single-process", "--no-zygote"] : [] });
 }
 
 /** Keep GoodBuild's publication, sandbox routing and probes. Customize only the test context/page. */

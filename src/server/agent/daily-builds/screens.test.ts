@@ -13,7 +13,7 @@ import { POLL_QUESTION } from "./class-poll";
 import { DAILY_BUILDS } from "./index";
 import { sampleFrames, scoreInGame, steerWithTouch } from "./gameplay-fixture";
 
-const OUTPUT = "/private/tmp/claude-501/daily-screens";
+const OUTPUT = process.env.DAILY_SCREENS_DIR ?? "/private/tmp/claude-501/daily-screens";
 const PHONE = { width: 390, height: 844 };
 const DESKTOP = { width: 1280, height: 800 };
 
@@ -50,9 +50,7 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
         if (build.kind === "game") {
           await ready.click();
           await page.getByRole("button", { name: "Pause", exact: true }).waitFor();
-          if (build.id === "brick-breaker") {
-            await scoreInGame(page, build.id);
-          } else if (build.id === "stack-tower") {
+          if (build.id === "stack-tower") {
             // The first crate is already moving. Wait through the release debounce, then drop.
             await page.waitForTimeout(220);
             await scoreInGame(page, build.id);
@@ -66,6 +64,9 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
             }).toBeGreaterThan(openingSeconds);
           }
           await save(page, build.id + "-390-playing");
+          await page.setViewportSize(DESKTOP);
+          await save(page, build.id + "-1280-playing");
+          await page.setViewportSize(PHONE);
           const activeRound = (await probeReport(page))?.rounds.length;
           const pace = await sampleFrames(page);
           const sampled = (await probeReport(page))?.rounds;
@@ -75,7 +76,7 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
           console.info(build.id + " frame sample", pace);
           expect(pace.fps, build.id + " phone frame sample").toBeGreaterThanOrEqual(58);
 
-          if (build.id !== "brick-breaker") {
+          {
             if (await page.locator("canvas[data-game-canvas]").count() && build.id !== "stack-tower") {
               await scoreInGame(page, build.id);
               if (build.id === "snake") await steerWithTouch(page, build.id);
@@ -88,6 +89,9 @@ describe.skipIf(!process.env.DAILY_SCREENS)("daily-build screenshots", { timeout
             await pickBrowserWallet(page);
             await page.getByText("You're on the board!", { exact: true }).waitFor({ timeout: 5_000 });
             await page.getByRole("listitem").filter({ hasText: "Screen reviewer" }).waitFor();
+            await save(page, build.id + "-390-over");
+            await page.setViewportSize(DESKTOP);
+            await save(page, build.id + "-1280-over");
           }
         } else {
           await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
