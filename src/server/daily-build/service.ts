@@ -229,10 +229,12 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   const asks = asksFor(build, applied.needsAi, input.changes);
   let aiMs = 0;
   let pendingUsage: UsageEvent[] = [];
+  let aiValues: Record<string, string> = {};
   if (asks.length) {
     const tAi = performance.now();
     if (deps.model) {
       const { values, usage } = await rewriteValues(deps.model, asks);
+      aiValues = values;
       for (const ask of asks) {
         const next = values[ask.key] !== undefined ? applyValue(build, files, mine.slotFiles, ask.key, values[ask.key]) : null;
         if (next) {
@@ -254,8 +256,10 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
     const result = check ? await check(files).catch(() => null) : null;
     if (result?.ran && result.issues.length) {
       // Edited code that doesn't check: ship the name and colour only.
+      // The colour as it was applied: what the person typed, or the AI's hex when what they typed wasn't one.
       const colour = outcomes.find((o) => o.key === "accent" && o.how !== "kept");
-      files = colour ? (applyValue(build, named, mine.slotFiles, "accent", input.changes.accent) ?? named) : named;
+      const hex = colour?.how === "ai" ? aiValues.accent : input.changes.accent;
+      files = colour && hex ? (applyValue(build, named, mine.slotFiles, "accent", hex) ?? named) : named;
       for (const o of outcomes) if (o.key !== "accent" && o.how !== "kept") Object.assign(o, { how: "kept", note: "didn't pass the check" });
       note = "One of your changes didn't pass the check, so that part stays as designed.";
     }

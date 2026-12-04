@@ -119,6 +119,14 @@ describe("the fast path: no AI for what code can do", () => {
     expect(files["src/styles.css"]).not.toContain("#7a2559");
     expect(r.note).toMatch(/didn't pass the check/);
   });
+
+  it("keeps the AI's colour when the check sends the text back to the design", async () => {
+    const r = await startDay(db, user, { day: 1, changes: { heading: "Edited again", accent: "deep teal" } }, { readIdentity: identity, env: ENV, now: NOW, model: model('{"accent": "#1f6f5c"}'), check: async () => ({ ran: true, issues: [{ file: "src/product/copy.ts", message: "boom" }] }) });
+    const files = await loadFiles(db, r.projectId);
+    expect(files["src/product/copy.ts"]).not.toContain("Edited again");
+    expect(files["src/styles.css"]).not.toContain("#7a2559");
+    expect(r.edits.find((e) => e.key === "accent")?.how).toBe("ai");
+  });
 });
 
 describe("the owner-review gate for GoodBuild's own daily products (D206)", { timeout: 180_000 }, () => {
