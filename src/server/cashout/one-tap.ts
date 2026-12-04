@@ -58,7 +58,7 @@ export async function nairaPerUsdc(usdc: number, deps: { fetch?: Fetch } = {}): 
   const res = await (deps.fetch ?? fetch)(`${PAYCREST_V1}/rates/USDC/${Math.max(1, Math.ceil(usdc))}/NGN?network=celo`, { signal: AbortSignal.timeout(10_000) });
   const json = (await res.json().catch(() => null)) as { data?: string | number } | null;
   const rate = Number(json?.data);
-  if (!res.ok || !(rate > 100 && rate < 100_000)) throw new CashOutError("paycrest", "We couldn't get today's naira rate. Try again in a minute.");
+  if (!res.ok || !(rate > 100 && rate < 100_000)) throw new CashOutError("provider", "We couldn't get today's naira rate. Try again in a minute.");
   return rate;
 }
 
@@ -106,14 +106,14 @@ async function swapLimits(reader: ChainReader, usdcOut: bigint) {
   try {
     usdm = await reader.usdmForUsdc(usdcOut);
   } catch {
-    throw new CashOutError("paycrest", "Cash out is busy right now. Try a smaller amount, or try again later.");
+    throw new CashOutError("provider", "Cash out is busy right now. Try a smaller amount, or try again later.");
   }
   const usdmMax = (usdm * (BPS + USDM_BUFFER_BPS)) / BPS;
   let gd: bigint;
   try {
     gd = await reader.gdForUsdm(usdmMax);
   } catch {
-    throw new CashOutError("paycrest", "GoodDollar's exchange isn't taking G$ right now. Try again later.");
+    throw new CashOutError("provider", "GoodDollar's exchange isn't taking G$ right now. Try again later.");
   }
   return { usdmMax, maxGdIn: (gd * (BPS + GD_BUFFER_BPS)) / BPS };
 }

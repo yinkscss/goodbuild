@@ -362,7 +362,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       setState({ kind: "progress", step: "sending", amount, account, txHash: hash });
       const receipt = await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 });
       if (receipt.status !== "success") throw new Plain("That didn't go through. Nothing left your wallet.");
-      await fetch("/api/cashout/paycrest", { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ paycrestId: c.id, txHash: hash }) });
+      await fetch("/api/cashout/order", { method: "PATCH", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ orderId: c.id, txHash: hash }) });
       setState({ kind: "progress", step: "converting", amount, account, txHash: hash });
       await follow(c.id, amount, account, hash);
     } catch (e) {
