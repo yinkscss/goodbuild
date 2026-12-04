@@ -13,17 +13,9 @@ import { availableMicro } from "@/server/credits/available";
 import { getDb } from "@/server/db/client";
 import { loadProjects, loadSession } from "@/server/home-data";
 
-export type NavKey = "home" | "templates" | "hackathon" | "deployments" | "referrals" | "credits" | "settings";
+import { NAV, type NavKey } from "@/components/home/nav";
 
-const NAV: { key: NavKey; label: string; href: string }[] = [
-  { key: "home", label: "Home", href: "/home" },
-  { key: "templates", label: "Templates", href: "/templates" },
-  { key: "hackathon", label: "Hackathon", href: "/home/hackathon" },
-  { key: "deployments", label: "Deployments", href: "/deployments" },
-  { key: "referrals", label: "Referrals", href: "/home/referrals" },
-  { key: "credits", label: "Credits", href: "/credits" },
-  { key: "settings", label: "Settings", href: "/settings" },
-];
+export type { NavKey };
 
 const ITEM = "flex items-center justify-between rounded-[12px] px-3 py-2 outline-none focus-visible:shadow-focus";
 
@@ -40,10 +32,10 @@ async function SidebarRecent() {
   return <RecentBuilds projects={"error" in result ? [] : result.projects} />;
 }
 
-async function TopBar() {
+async function TopBar({ active }: { active: NavKey }) {
   const session = await loadSession();
   const credits = await getCredits(session.user.id);
-  return <HomeTopBar balanceGd={credits.balanceGd} usdPerGd={credits.usdPerGd} balanceMicro={await availableMicro(await getDb(), session.user.id, credits.balanceMicro)} />;
+  return <HomeTopBar active={active} balanceGd={credits.balanceGd} usdPerGd={credits.usdPerGd} balanceMicro={await availableMicro(await getDb(), session.user.id, credits.balanceMicro)} />;
 }
 
 /**
@@ -95,7 +87,7 @@ export function AppShell({ active, newBuild, children, width = "max-w-[920px]" }
 
       <main className="flex min-w-0 flex-1 flex-col px-4 py-5 sm:px-6 lg:pr-6 lg:pl-0">
         <Suspense fallback={<div className="h-11" />}>
-          <TopBar />
+          <TopBar active={active} />
         </Suspense>
         <div className={cn("mx-auto mt-10 w-full lg:mt-16", width)}>{children}</div>
       </main>

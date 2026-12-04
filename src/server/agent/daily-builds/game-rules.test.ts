@@ -1,0 +1,202 @@
+// @vitest-environment node
+import { runInThisContext } from "node:vm";
+import { transformSync } from "esbuild";
+import { describe, expect, it } from "vitest";
+
+import { chess } from "./chess";
+import { fourInARow } from "./four-in-a-row";
+import { GAME_BUILDS } from "./games";
+import { mazeEscape } from "./maze-escape";
+
+type Promotion = "q" | "r" | "b" | "n";
+type Move = { from: number; to: number; promotion?: Promotion; enPassant?: true; castle?: "king" | "queen" };
+type Position = { board: string[]; turn: "w" | "b"; rights: string; ep: number; half: number; ply: number };
+type Chess = {
+  initial(): Position;
+  fromFen(fen: string): Position;
+  indexOfSquare(square: string): number;
+  legalMoves(g: Position): Move[];
+  apply(g: Position, move: Move): Position;
+  inCheck(g: Position): boolean;
+  outcome(g: Position, moves: Move[], times: number): string;
+  computerMoves(g: Position, depth: number): Generator<void, Move | undefined>;
+};
+
+function loadGenerated<T>(path: string, source: string, dependencies: Record<string, unknown> = {}): T {
+  const { code } = transformSync(source, { format: "cjs", loader: path.endsWith(".tsx") ? "tsx" : "ts" });
+  const load = runInThisContext("(function(module, require) {\n" + code + "\n})", { filename: path });
+  const generated = { exports: {} };
+  load(generated, (id: string) => {
+    if (!Object.hasOwn(dependencies, id)) throw new Error("Unexpected generated import " + id);
+    return dependencies[id];
+  });
+  return generated.exports as T;
+}
+
+const rules = loadGenerated<Chess>("rules.ts", chess.files["src/play/rules.ts"]);
+const { initial, fromFen, indexOfSquare: at, legalMoves, apply, inCheck, outcome, computerMoves } = rules;
+function computerMove(g: Position, depth: number): Move {
+  const search = computerMoves(g, depth);
+  let part = search.next();
+  while (!part.done) part = search.next();
+  expect(part.value).toBeDefined();
+  return part.value!;
+}
+function perft(g: Position, depth: number): number {
+  if (!depth) return 1;
+  return legalMoves(g).reduce((sum, move) => sum + perft(apply(g, move), depth - 1), 0);
+}
+function move(g: Position, from: string, to: string) {
+  const found = legalMoves(g).find((m) => m.from === at(from) && m.to === at(to));
+  expect(found, from + " to " + to).toBeDefined();
+  return found!;
+}
+
+describe("published chess move generator", () => {
+  it("matches reference node counts from the start and the Kiwipete position", () => {
+    const kiwipete = fromFen("r3k2r/p1ppqpb1/bn2pnp1/3PN3/1p2P3/2N2Q1p/PPPBBPPP/R3K2R w KQkq - 0 1");
+    expect([1, 2, 3, 4].map((depth) => perft(initial(), depth))).toEqual([20, 400, 8902, 197281]);
+    expect([1, 2, 3].map((depth) => perft(kiwipete, depth))).toEqual([48, 2039, 97862]);
+  });
+
+  it("moves the rook on both castles and forbids castling through attack", () => {
+    const clear = fromFen("r3k2r/8/8/8/8/8/8/R3K2R w KQkq - 0 1");
+    const kingside = apply(clear, move(clear, "e1", "g1"));
+    expect(kingside.board[at("f1")]).toBe("R");
+    expect(kingside.rights).toBe("kq");
+    const queenside = apply(clear, move(clear, "e1", "c1"));
+    expect(queenside.board[at("d1")]).toBe("R");
+    const attacked = fromFen("r3kr1r/8/8/8/8/8/8/R3K2R w KQ - 0 1");
+    expect(legalMoves(attacked).filter((m) => m.castle).map((m) => m.castle)).toEqual(["queen"]);
+  });
+
+  it("permits en passant immediately, removes the passed pawn, and respects pins", () => {
+    const ready = fromFen("4k3/8/8/3pP3/8/8/8/4K3 w - d6 0 2");
+    const capture = move(ready, "e5", "d6");
+    expect(capture.enPassant).toBe(true);
+    const next = apply(ready, capture);
+    expect(next.board[at("d5")]).toBe("");
+    expect(next.board[at("d6")]).toBe("P");
+    expect(next.ep).toBe(-1);
+    const pinned = fromFen("4r1k1/8/8/3pP3/8/8/8/4K3 w - d6 0 2");
+    expect(legalMoves(pinned).some((m) => m.enPassant)).toBe(false);
+  });
+
+  it("allows all four promotions for either colour, including an underpromotion capture", () => {
+    const white = fromFen("1r2k3/P7/8/8/8/8/8/4K3 w - - 0 1");
+    const choices = legalMoves(white).filter((m) => m.from === at("a7") && m.to === at("b8"));
+    expect(choices.map((m) => m.promotion)).toEqual(["q", "r", "b", "n"]);
+    expect(apply(white, choices[3]).board[at("b8")]).toBe("N");
+    const black = fromFen("4k3/8/8/8/8/8/p7/4K3 b - - 0 1");
+    expect(legalMoves(black).filter((m) => m.from === at("a2")).map((m) => m.promotion)).toEqual(["q", "r", "b", "n"]);
+  });
+
+  it("distinguishes checkmate, stalemate, and automatic draws", () => {
+    const mate = fromFen("7k/6Q1/5K2/8/8/8/8/8 b - - 150 80");
+    const stale = fromFen("7k/5Q2/6K1/8/8/8/8/8 b - - 0 1");
+    expect(inCheck(mate)).toBe(true);
+    expect(inCheck(stale)).toBe(false);
+    expect(outcome(mate, legalMoves(mate), 1)).toBe("White wins by checkmate.");
+    expect(outcome(stale, legalMoves(stale), 1)).toBe("Draw by stalemate.");
+    const bare = fromFen("7k/8/8/8/8/8/8/K7 w - - 0 1");
+    expect(outcome(bare, legalMoves(bare), 1)).toBe("Draw by insufficient material.");
+    const half = fromFen("r3k3/8/8/8/8/8/8/R3K3 w - - 150 80");
+    expect(outcome(half, legalMoves(half), 1)).toBe("Draw by the 75-move rule.");
+    expect(outcome(initial(), legalMoves(initial()), 5)).toBe("Draw by fivefold repetition.");
+  });
+
+  it("finds an immediate mate and sees the recapture behind poisoned material", () => {
+    const finish = fromFen("8/8/8/8/8/5k2/4q3/7K b - - 0 1");
+    const matingMove = computerMove(finish, 2);
+    const mated = apply(finish, matingMove);
+    expect(outcome(mated, legalMoves(mated), 1)).toBe("Black wins by checkmate.");
+    const trap = fromFen("4k3/8/3q4/8/3R4/8/8/3RK3 b - - 0 1");
+    expect(legalMoves(trap)).toContainEqual(computerMove(trap, 2));
+    expect(computerMove(trap, 2)).not.toEqual(move(trap, "d6", "d4"));
+  });
+  it("yields while searching a busy third ply, and returns a legal move", () => {
+    const busy = fromFen("r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 2 10");
+    const search = computerMoves(busy, 3);
+    let yields = 0;
+    let part = search.next();
+    while (!part.done) { yields++; part = search.next(); }
+    expect(yields).toBeGreaterThan(20);
+    expect(legalMoves(busy)).toContainEqual(part.value);
+  });
+
+});
+
+describe("published four-in-a-row opponent", () => {
+  it("takes its win, blocks a rival win, and prefers the centre on a blank board", () => {
+    const { rivalMove } = loadGenerated<{ rivalMove(b: number[][], depth: number): number }>(
+      "four.tsx", fourInARow.files["src/play/engine.tsx"] + "\nexport { rivalMove };", { react: {}, "./identity": {} },
+    );
+    const board = [[], [], [], [2, 2, 2], [], [], []];
+    expect(rivalMove(board, 3)).toBe(3);
+    expect(rivalMove([[], [], [1, 1, 1], [], [], [], []], 3)).toBe(2);
+    expect(rivalMove([[], [], [], [], [], [], []], 3)).toBe(3);
+    expect(board[3]).toEqual([2, 2, 2]);
+  });
+});
+
+describe("published maze generator", () => {
+  it("carves connected, non-cyclic layouts with a reachable exit across sizes and seeds", () => {
+    const randomFile = mazeEscape.files["src/play/random.ts"];
+    const random = loadGenerated("random.ts", randomFile, { "../game/probe": { checkSeed: () => undefined } });
+    const { generateMaze } = loadGenerated<{ generateMaze(n: number, rng: () => number): boolean[] }>(
+      "maze.tsx", mazeEscape.files["src/play/engine.tsx"], { react: {}, "./random": random, "./identity": {} },
+    );
+    for (const n of [7, 9, 11]) {
+      const unique = new Set<string>();
+      for (let seed = 1; seed <= 24; seed++) {
+        let state = seed;
+        const map = generateMaze(n, () => {
+          state = (Math.imul(1664525, state) + 1013904223) >>> 0;
+          return state / 4294967296;
+        });
+        unique.add(map.map(Number).join(""));
+        const seen = new Set([n + 1]);
+        const queue = [n + 1];
+        let edges = 0;
+        for (const p of queue) {
+          for (const next of [p - 1, p + 1, p - n, p + n]) {
+            if (map[next]) continue;
+            edges++;
+            if (!seen.has(next)) { seen.add(next); queue.push(next); }
+          }
+        }
+        expect(seen.has((n - 2) * n + n - 2)).toBe(true);
+        expect(seen.size).toBe(map.filter((wall) => !wall).length);
+        expect(edges / 2).toBe(seen.size - 1);
+      }
+      expect(unique.size).toBeGreaterThan(5);
+    }
+  });
+});
+
+function luminance(hex: string) {
+  const rgb = [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16) / 255)
+    .map((n) => n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+
+function contrast(a: string, b: string) {
+  const left = luminance(a), right = luminance(b);
+  return (Math.max(left, right) + 0.05) / (Math.min(left, right) + 0.05);
+}
+
+describe("daily game contrast", () => {
+  for (const game of GAME_BUILDS) {
+    it(game.name + " has 4.5:1 contrast for its main text and button", () => {
+      const css = game.files["src/styles.css"];
+      const colors = new Map(Array.from(css.matchAll(/--([a-z-]+): (#[0-9a-f]{6});/g), ([, key, value]) => [key, value]));
+      const paper = colors.get("paper")!;
+      const ink = colors.get("ink")!;
+      const accent = colors.get("signal")!;
+      const muted = colors.get("muted") ?? "#455d58";
+      for (const [fg, bg] of [[ink, paper], [muted, paper], [ink, accent]]) {
+        expect(contrast(fg, bg), game.id + " " + fg + " against " + bg).toBeGreaterThanOrEqual(4.5);
+      }
+    });
+  }
+});
