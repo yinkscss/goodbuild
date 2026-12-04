@@ -55,7 +55,7 @@ about half the phone, art was flat rectangles on one tile pattern, and feedback 
 ## Computer modes
 
 - Four by the Veranda: negamax with alpha-beta, centre-first ordering, window heuristic. Easy = depth 2
-  with 30% random slips, Medium = depth 5, Hard = iterative deepening to at least depth 8 within ~400 ms.
+  with 40% random slips, Medium = depth 5, Hard = iterative deepening to at least depth 8 within ~400 ms.
 - Checkmate at the Quad: keep the perft-verified move generator; add piece-square tables, quiescence on
   captures, MVV-LVA plus killer ordering, iterative deepening with a wall-clock budget inside the
   yielding generator. Easy = depth 1 with noise, Medium = up to depth 3 / 500 ms, Hard = up to depth 5 / 1 s.

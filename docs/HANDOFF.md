@@ -2,6 +2,9 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Daily games v2 (4 Dec 2026, D200, branch `claude/daily-games-v2`)
+- All 14 games rebuilt on one immersive shell with per-game art, sound, haptics and Easy/Medium/Hard for Four and chess. Tests: `daily-builds.test.ts`, `game-rules.test.ts` (perft). Screens: `DAILY_SCREENS=1 DAILY_SCREENS_DIR=... vitest run screens.test.ts`. Not played by a human on a real phone yet.
+
 ## The 28-day build, live behind switches (4 Dec 2026, D197, branch `claude/daily-build`)
 - `GoodBuildDaily` contract (tested on a local EVM, **not deployed**), daily completions and G$ payouts (`src/server/daily-build/`), `/home/daily`, Home card, `/showcase`, Paycrest cash out. Migration `0038_daily_build`.
 - **Off until:** `DAILY_BUILD=on` (pages and flow), `daily_rewards` app setting `on` (payouts), `PAYCREST_API_KEY`/`PAYCREST_API_SECRET` set (cash out).

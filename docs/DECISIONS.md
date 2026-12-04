@@ -2470,3 +2470,11 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Decided by:** the owner. Each new one-tap vote initiated by GoodBuild gives 100% of the wallet's available FlowState points to GoodBuildIt.
 - **On-chain:** the single recipient entry adds those points to the wallet's existing GoodBuildIt allocation. Existing allocations to other projects stay on the ballot and count against voting power and spread.
 - **Confirmation:** pending split transactions submitted through the previous flow can still be confirmed. Existing settled GoodBuildIt support still qualifies for the usual credit and referral flows.
+
+### D200. Daily games v2: one immersive shell, a distinct world per game, real computer opponents (4 Dec 2026)
+- **Decided by:** the owner asked for the 14 daily games to be properly fixed and "10x better"; the design is mine.
+- **What:** all 14 games share a full-screen shell (`game-runtime.ts`, `shell-chrome.ts`, `shell-css.ts`, `shell-fx.ts`): play area fills the phone, HUD overlaid, a designed title screen with a big Play, leaderboard behind a sheet, pause, game-over with confetti and the board. `src/play/fx.ts` gives particles, shake, WebAudio sound and a music loop per game, mute, and `navigator.vibrate` haptics, all off or reduced under `prefers-reduced-motion`. Each game has its own art direction drawn in code and Nigerian campus copy. Plan: `src/server/agent/daily-builds/GAMES_V2_PLAN.md`.
+- **Computer modes:** Four by the Veranda uses negamax with alpha-beta and iterative deepening (Easy depth 2 with 40% random slips, Medium depth 5, Hard to depth 9 to 10 in about 450 ms). Checkmate at the Quad keeps the perft-verified move generator (start 20/400/8902/197281, Kiwipete 48/2039/97862, positions 3 to 5) and adds quiescence, piece-square tables, MVV-LVA and killer ordering, iterative deepening with a clock budget (Easy depth 1 with noise, Medium about 500 ms, Hard about 1 s), plus automatic threefold, 50-move, stalemate and insufficient-material draws.
+- **Quiz:** facts re-checked against their sources; the Oluwasanmi line no longer claims he was the "second" vice-chancellor. Questions now have a 15-second clock that only runs while the round is on screen.
+- **Unchanged:** the app products, `DailyBuild` fields, slots (an accent slot on every game) and the game-check contract.
+
