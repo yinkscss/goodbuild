@@ -6,6 +6,7 @@ import userEvent from "@testing-library/user-event";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/components/auth/send-gate", () => ({ useSendGate: () => ({ openConnect: vi.fn() }) }));
 
+import { StartDayButton } from "@/components/daily/streak-view";
 import { NameGate, useNameGuard } from "@/components/daily/name-gate";
 import { ProfileSheet } from "@/components/home/mobile-nav";
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
@@ -220,5 +221,24 @@ describe("the name question on the 28-day build", () => {
     await userEvent.click(screen.getByRole("button", { name: "Build today" }));
     expect(onBuild).toHaveBeenCalledTimes(1);
     expect(screen.queryByText("What should we call you?")).toBeNull();
+  });
+
+  it("also asks before \"Start day N\" opens the day page (D205)", async () => {
+    const onStart = vi.fn();
+    render(
+      <Session start={base}>
+        <NameGate>
+          <StartDayButton day={3} onStart={onStart} />
+        </NameGate>
+      </Session>,
+    );
+    await screen.findByText("What should we call you?");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByText("What should we call you?")).toBeNull());
+    await userEvent.click(screen.getByRole("button", { name: /Start day 3/ }));
+    expect(onStart).not.toHaveBeenCalled();
+    await userEvent.type(await screen.findByLabelText("Your name"), "Tobi");
+    await userEvent.click(screen.getByRole("button", { name: /Start my streak/ }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
   });
 });

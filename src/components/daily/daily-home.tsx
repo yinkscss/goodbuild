@@ -2,26 +2,16 @@
 
 import * as React from "react";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Lock, Trophy } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trophy } from "lucide-react";
 
-import { useAuth } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
-import { StreakDots } from "./streak-dots";
-import { gd, naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
+import { StreakView } from "./streak-view";
+import { naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
 import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
 
-/** "Day 4, Tobi" (D204): the name they gave, never their email or wallet. */
-export function greeting(name: string | null, day: number | null): string {
-  if (!name) return "28-day build";
-  return day ? `Day ${day}, ${name}` : `Well done, ${name}`;
-}
-
-const CHESTS: Record<number, string> = { 7: "Day 7", 14: "Day 14", 21: "Day 21", 28: "Finish" };
-
-/** The 28-day build (D196, D197): the path, a day with its highlighted parts, the one-tap run and the reward. */
 type HomeProps = { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult; onboard?: boolean } };
 
 /** The 28-day build (D196, D197), behind the "What should we call you?" question (D204). */
@@ -52,76 +42,11 @@ function DailyPath({ initial, preview }: HomeProps) {
   const product = open ? data.products.find((p) => p.day === open) : undefined;
   if (open && product) return <DayView product={product} data={data} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
 
-  const done = data.status.completed.map((c) => c.day);
   return (
     <>
-      <PathHeader data={data} onCashOut={() => setCashOut(true)} />
-      <ol className="mt-6 grid gap-2.5 sm:grid-cols-2">
-        {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => {
-          const p = data.products.find((x) => x.day === day);
-          const isDone = done.includes(day);
-          const isNext = data.status.nextDay === day;
-          return (
-            <li key={day} className="min-w-0">
-              <button
-                type="button"
-                onClick={() => p && setOpen(day)}
-                disabled={!p}
-                className={cn(
-                  "flex w-full items-center gap-3 rounded-[18px] p-3 text-left outline-none focus-visible:shadow-focus",
-                  isNext ? "bg-surface shadow-card ring-2 ring-violet" : p ? "bg-surface shadow-card" : "border border-dashed border-ink/20",
-                )}
-              >
-                <span className={cn("grid size-10 shrink-0 place-items-center rounded-[12px] font-display text-[13px]", isDone ? "bg-violet text-white" : "bg-tint text-violet")}>{isDone ? <Check className="size-4" /> : day}</span>
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-semibold">{p?.name ?? "Coming soon"}</span>
-                  <span className="block truncate text-xs text-grey-600">{p?.tagline ?? "Being built now"}</span>
-                </span>
-                <span className="ml-auto flex shrink-0 gap-1">
-                  {p && <span className={cn("rounded-full px-2 py-0.5 text-[11px] font-semibold", p.kind === "game" ? "bg-pink/20 text-violet-ink" : "bg-tint text-violet")}>{p.kind === "game" ? "Game" : "App"}</span>}
-                  {isNext && !data.status.doneToday && <span className="rounded-full bg-tint px-2 py-0.5 text-[11px] font-semibold text-violet">Today</span>}
-                  {!isNext && CHESTS[day] && !isDone && <span className="rounded-full bg-ink px-2 py-0.5 text-[11px] font-semibold text-canvas">{CHESTS[day]}</span>}
-                  {!p && <Lock className="size-3.5 text-grey-400" aria-hidden />}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ol>
-      <StreakDots className="sr-only" done={done} today={data.status.nextDay} />
+      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} />
       <CashOutSheet open={cashOut} onOpenChange={setCashOut} minNaira={data.status.cashOutMinNaira} />
     </>
-  );
-}
-
-function PathHeader({ data, onCashOut }: { data: DailyJson; onCashOut: () => void }) {
-  const { status } = data;
-  const name = useAuth().user?.displayName ?? null;
-  const done = status.completed.map((c) => c.day);
-  return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
-      <div className="rounded-card bg-surface p-6 shadow-card">
-        <p className="eyebrow break-words">{greeting(name, status.doneToday ? null : status.nextDay)}</p>
-        <h1 className="display mt-2 text-[28px] leading-[.95] font-extrabold text-violet-ink sm:text-[40px]">14 games. 14 apps. One a day.</h1>
-        <p className="mt-3 max-w-[60ch] text-sm text-grey-600">Each one is already built. Change the highlighted parts and tap once: it goes live on Celo from your own wallet, and you earn G$ worth {naira(status.todayNaira)} today.</p>
-        <StreakDots className="mt-5" done={done} today={status.doneToday ? null : status.nextDay} />
-        {!status.verified && <p className="mt-4 rounded-[14px] bg-tint px-3 py-2.5 text-[13px] text-violet">The 28-day build is for GoodDollar-verified people. Do your face check first, then come back.</p>}
-      </div>
-      <div className="grid gap-4">
-        <div className="rounded-card bg-surface p-5 shadow-card">
-          <p className="eyebrow">Day streak</p>
-          <p className="mt-1 flex items-baseline gap-2">
-            <span className="display text-[44px] leading-none text-violet">{status.streak}</span>
-            <span className="text-sm text-grey-600">{status.doneToday ? "built today" : "days"}</span>
-          </p>
-        </div>
-        <button type="button" onClick={onCashOut} className="rounded-card bg-surface p-5 text-left shadow-card outline-none focus-visible:shadow-focus">
-          <p className="eyebrow">Your G$ from building</p>
-          <p className="mt-1 display text-[28px] leading-none text-violet">{gd(status.earnedGd)}</p>
-          <p className="mt-2 text-xs text-grey-600">Cash out to your bank from {naira(status.cashOutMinNaira)}.</p>
-        </button>
-      </div>
-    </div>
   );
 }
 
@@ -139,7 +64,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
   return (
     <div>
       <button type="button" onClick={onBack} className="inline-flex items-center gap-2 rounded-full bg-surface px-3.5 py-2 text-sm font-medium shadow-card outline-none focus-visible:shadow-focus">
-        <ArrowLeft className="size-4" /> The 28 days
+        <ArrowLeft className="size-4" /> Back
       </button>
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="rounded-card bg-surface p-6 shadow-card">
@@ -279,7 +204,7 @@ function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut,
         <span className="block text-xs text-grey-600">From {naira(minNaira)}, straight from your own wallet.</span>
       </button>
       <button type="button" onClick={onBack} className="mt-3 px-3 py-3 text-sm font-semibold text-violet">
-        Back to the 28 days
+        Back
       </button>
       <CashOutSheet open={cashOutOpen} onOpenChange={(v) => (v ? onCashOut() : closeCashOut())} minNaira={minNaira} />
     </div>
