@@ -11,7 +11,7 @@ import type { AuthApi } from "@/lib/auth/types";
 import { cn } from "@/lib/utils";
 
 const wallet = { address: "0x7a3f9b21e44d0c6a58f2e9d17b3a0c8e5f21c91e" as const, kind: "embedded" as const, label: "Email wallet" };
-const auth: AuthApi = { ...unconfiguredAuth, configured: true, ready: true, user: { id: "u1", wallet: wallet.address, walletKind: "embedded", verified: true }, wallet: { ...wallet, chainId: 42220 } };
+const auth: AuthApi = { ...unconfiguredAuth, configured: true, ready: true, user: { id: "u1", wallet: wallet.address, walletKind: "embedded", verified: true, displayName: "Tobi" }, wallet: { ...wallet, chainId: 42220 } };
 
 /** Example data only (marked as such): all 28 products with names and taglines as long as the real ones. */
 const NAMES = [
