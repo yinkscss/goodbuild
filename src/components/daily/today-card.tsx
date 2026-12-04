@@ -3,48 +3,40 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
-import { StreakDots } from "./streak-dots";
-import { naira, useDaily, type DailyJson } from "./use-daily";
+import { cn } from "@/lib/utils";
+import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
 
 /**
- * Home's "Today's build" card (D197): the next product, the streak and one button. Shows nothing until the feature is
- * on, so it is safe on every Home.
+ * Home's streak card (D197, D204): the first thing on Home. The streak, today's product and one button. Mount it only
+ * while the 28-day build is on; it shows a same-height skeleton while it loads so nothing jumps, and nothing if the
+ * feature turns out to be off.
  */
-export function TodayBuildCard({ initial }: { initial?: DailyJson } = {}) {
-  const { data: live } = useDaily(!initial);
+export function TodayBuildCard({ initial, className }: { initial?: DailyJson; className?: string } = {}) {
+  const { data: live, error } = useDaily(!initial);
   const data = live ?? initial ?? null;
-  if (!data?.status.enabled) return null;
+  if (!data) return error ? null : <div className={cn("skeleton h-[176px] rounded-card motion-reduce:animate-none", className)} />;
+  if (!data.status.enabled) return null;
   const { status, products } = data;
   const next = products.find((p) => p.day === status.nextDay) ?? null;
-  const done = status.completed.map((c) => c.day);
 
   return (
-    <section aria-label="Today's build" className="mt-8 grid gap-3.5 rounded-card bg-surface p-5 shadow-card sm:p-6">
-      <div className="flex items-center justify-between gap-3">
-        <p className="eyebrow">28-day build{status.nextDay ? ` · Day ${status.nextDay}` : ""}</p>
-        {status.streak > 0 && <span className="rounded-full bg-ink px-2.5 py-0.5 text-[11px] font-bold text-canvas">{status.streak}-day streak</span>}
-      </div>
-      <StreakDots done={done} today={status.doneToday ? null : status.nextDay} />
-      {!status.verified ? (
-        <p className="text-sm text-grey-600">The 28-day build is for GoodDollar-verified people. Do your face check, then come back to build a finished app or game every day and earn G$.</p>
-      ) : status.doneToday ? (
-        <p className="text-sm text-grey-600">Today&apos;s build is live. Day {status.nextDay ?? 28} opens tomorrow.</p>
-      ) : status.nextDay === null ? (
-        <p className="text-sm text-grey-600">You finished all 28 days.</p>
-      ) : (
-        <div>
-          <h3 className="text-base font-semibold">{next ? next.name : "Coming soon"}</h3>
-          <p className="mt-0.5 text-[13px] text-grey-600">
-            {next ? `A ${next.kind}, already built. Change the highlighted parts, then build it.` : "This day's product isn't ready yet."} Worth about {naira(status.todayNaira)} in G$.
+    <section aria-label="Your streak" className={cn("grid min-w-0 gap-4 rounded-card bg-surface p-5 shadow-card", className)}>
+      <div className="flex min-w-0 items-center gap-4">
+        <p className="display shrink-0 text-[56px] leading-none text-violet">{status.streak}</p>
+        <div className="min-w-0">
+          <p className="eyebrow">Day streak</p>
+          <p className="mt-1 truncate text-sm font-semibold">
+            {!status.verified ? "Do your face check to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${status.nextDay} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${status.nextDay} · ${next.name}` : `Day ${status.nextDay}`}
           </p>
+          {status.verified && status.nextDay !== null && !status.doneToday && <p className="mt-0.5 truncate text-xs text-grey-600">Worth about {naira(status.todayNaira)} in G$</p>}
         </div>
-      )}
+      </div>
       <Link
         href="/home/daily"
-        className="inline-flex w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus"
+        className="inline-flex min-h-12 w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none focus-visible:shadow-focus"
       >
-        {status.doneToday || !status.verified ? "Open the 28 days" : "Build today"}
-        <span className="grid size-8 place-items-center rounded-full bg-pink text-violet-ink" aria-hidden>
+        {status.verified && status.nextDay !== null && !status.doneToday ? `Start day ${status.nextDay}` : "Open your streak"}
+        <span className="grid size-10 place-items-center rounded-full bg-pink text-violet-ink" aria-hidden>
           <ArrowRight className="size-4" />
         </span>
       </Link>

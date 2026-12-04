@@ -10,15 +10,20 @@ import { getCredits, needsStartCredits } from "@/server/credits";
 import { gameTemplateStarters } from "@/server/agent/game-templates";
 import { freePolicy } from "@/server/credits/free-grants";
 import { loadProjects, loadSession } from "@/server/home-data";
+import { dailyBuildEnabled } from "@/server/daily-build/rules";
 
 export const metadata = { title: "Home · GoodBuild" };
 
 /** Logged-in home (design/app/b-home.html). */
 export default function HomePage() {
+  const daily = dailyBuildEnabled();
   return (
     <HomePromptProvider>
       <AppShell active="home" newBuild={<NewBuildButton />}>
-        <Greeting />
+        {daily && <TodayBuildCard />}
+        <div className={daily ? "mt-8" : undefined}>
+          <Greeting />
+        </div>
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">
           What are we
           <br />
@@ -27,7 +32,6 @@ export default function HomePage() {
         <Suspense fallback={<div className="skeleton mt-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
           <Prompt />
         </Suspense>
-        <TodayBuildCard />
 
         <div className="mt-12 flex items-end justify-between">
           <h2 className="display text-[20px] font-bold">Your projects</h2>

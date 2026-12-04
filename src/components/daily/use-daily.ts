@@ -30,7 +30,14 @@ export interface DailyProductJson {
 export interface DailyJson {
   status: DailyStatusJson;
   products: DailyProductJson[];
+  /** What the G$ earned so far is worth in naira at the live price; null when the price is unavailable. */
+  earnedNaira?: number | null;
+  /** When the next GoodDollar day (and so the next build) opens, ISO. */
+  nextOpensAt?: string;
 }
+
+/** "1:00 PM" in the person's own time zone. */
+export const timeOf = (iso: string | undefined) => (iso ? new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : "tomorrow");
 
 /** The 28-day build for the signed-in person (GET /api/daily). Null while loading, or when signed out. */
 export function useDaily(enabled = true) {

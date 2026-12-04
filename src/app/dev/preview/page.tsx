@@ -19,7 +19,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
  * One-tap cash out (D201): ?cashout=add-bank | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed.
  * Airtime for G$ (D203): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
- * 28-day build (D197): ?daily=path | day | reward | home | showcase.
+ * 28-day build (D197, D204): ?daily=home | home-done | path | done | deep | fresh | unverified | finished | day | reward.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
 export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">) {
