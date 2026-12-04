@@ -274,6 +274,13 @@
       "when": 1796342360714,
       "tag": "0038_daily_build",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796345034329,
+      "tag": "0039_one_tap_cashout",
+      "breakpoints": true
     }
   ]
 }
