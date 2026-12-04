@@ -52,6 +52,7 @@ export const unconfiguredAuth: AuthApi = {
   signInWithConnectedWallet: async () => {},
   reset: () => {},
   signOut: async () => {},
+  updateProfile: () => {},
   switchChain: async () => {},
   ensureWallet: async () => {
     throw new Error("No wallet is connected.");

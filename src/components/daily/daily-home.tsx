@@ -4,17 +4,36 @@ import * as React from "react";
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Lock, Trophy } from "lucide-react";
 
+import { useAuth } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
+import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
 import { StreakDots } from "./streak-dots";
 import { gd, naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
 import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
 
+/** "Day 4, Tobi" (D204): the name they gave, never their email or wallet. */
+export function greeting(name: string | null, day: number | null): string {
+  if (!name) return "28-day build";
+  return day ? `Day ${day}, ${name}` : `Well done, ${name}`;
+}
+
 const CHESTS: Record<number, string> = { 7: "Day 7", 14: "Day 14", 21: "Day 21", 28: "Finish" };
 
 /** The 28-day build (D196, D197): the path, a day with its highlighted parts, the one-tap run and the reward. */
-export function DailyHome({ initial, preview }: { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult } }) {
+type HomeProps = { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult; onboard?: boolean } };
+
+/** The 28-day build (D196, D197), behind the "What should we call you?" question (D204). */
+export function DailyHome(props: HomeProps) {
+  return (
+    <NameGate forceOpen={props.preview?.onboard}>
+      <DailyPath {...props} />
+    </NameGate>
+  );
+}
+
+function DailyPath({ initial, preview }: HomeProps) {
   const { data: live, reload } = useDaily(!initial);
   const data = live ?? initial ?? null;
   const [open, setOpen] = React.useState<number | null>(preview?.open ?? null);
@@ -43,7 +62,7 @@ export function DailyHome({ initial, preview }: { initial?: DailyJson | null; pr
           const isDone = done.includes(day);
           const isNext = data.status.nextDay === day;
           return (
-            <li key={day}>
+            <li key={day} className="min-w-0">
               <button
                 type="button"
                 onClick={() => p && setOpen(day)}
@@ -77,11 +96,12 @@ export function DailyHome({ initial, preview }: { initial?: DailyJson | null; pr
 
 function PathHeader({ data, onCashOut }: { data: DailyJson; onCashOut: () => void }) {
   const { status } = data;
+  const name = useAuth().user?.displayName ?? null;
   const done = status.completed.map((c) => c.day);
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)]">
       <div className="rounded-card bg-surface p-6 shadow-card">
-        <p className="eyebrow">28-day build</p>
+        <p className="eyebrow break-words">{greeting(name, status.doneToday ? null : status.nextDay)}</p>
         <h1 className="display mt-2 text-[28px] leading-[.95] font-extrabold text-violet-ink sm:text-[40px]">14 games. 14 apps. One a day.</h1>
         <p className="mt-3 max-w-[60ch] text-sm text-grey-600">Each one is already built. Change the highlighted parts and tap once: it goes live on Celo from your own wallet, and you earn G$ worth {naira(status.todayNaira)} today.</p>
         <StreakDots className="mt-5" done={done} today={status.doneToday ? null : status.nextDay} />
@@ -108,6 +128,7 @@ function PathHeader({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
 function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
   const [values, setValues] = React.useState<Record<string, string>>(() => Object.fromEntries(product.slots.map((s) => [s.key, s.default])));
   const run = useDailyRun();
+  const guard = useNameGuard();
   const isToday = data.status.nextDay === product.day && !data.status.doneToday;
   const builtOn = data.status.completed.find((c) => c.day === product.day);
   const blocked = !data.status.verified ? "Do your GoodDollar face check first." : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
@@ -145,7 +166,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
           <button
             type="button"
             disabled={Boolean(blocked) || run.running}
-            onClick={() => void run.run({ day: product.day, name: values.name ?? product.name, changes: values })}
+            onClick={() => guard(() => void run.run({ day: product.day, name: values.name ?? product.name, changes: values }))}
             className="mt-3 inline-flex w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45"
           >
             {run.running ? "Building…" : run.error ? "Try again" : blocked ?? "Build today"}

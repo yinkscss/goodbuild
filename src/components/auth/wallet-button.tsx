@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, Check, ChevronDown, Copy, ExternalLink, KeyRound, Loader2, LogOut, Trophy, UserPlus, Wallet } from "lucide-react";
+import { ArrowLeftRight, Check, ChevronDown, Copy, ExternalLink, KeyRound, Loader2, LogOut, Pencil, Trophy, UserPlus, Wallet } from "lucide-react";
 
 import { useSendGate } from "@/components/auth/send-gate";
+import { ProfileEditorDialog } from "@/components/profile/profile-editor";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -20,6 +21,7 @@ import {
 import { NETWORKS } from "@/config/networks";
 import { useAuth, useWallet } from "@/lib/auth/context";
 import { chainName, explorerAddressUrl, shortAddress } from "@/lib/format";
+import { avatarOf } from "@/lib/profile";
 import { useMainnetAllowed } from "@/lib/use-mainnet-allowed";
 import { cn } from "@/lib/utils";
 
@@ -113,6 +115,7 @@ function AccountMenu({
   const router = useRouter();
   const { wallet: browserWallet, switchChain } = useWallet();
   const [copied, setCopied] = React.useState(false);
+  const [editProfile, setEditProfile] = React.useState(false);
   const mainnetAllowed = useMainnetAllowed();
   if (!auth.user) return null;
   // The session is the source of truth; the browser wallet may be disconnected or locked.
@@ -128,6 +131,7 @@ function AccountMenu({
   const mainnet = mainnetAllowed || wallet.chainId === NETWORKS.celo.chainId || expectedChainId === NETWORKS.celo.chainId;
 
   return (
+    <>
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
@@ -138,11 +142,8 @@ function AccountMenu({
           )}
           aria-label={`Account ${wallet.address}`}
         >
-          <span
-            className="size-7 rounded-full"
-            style={{ background: "conic-gradient(#592E81, #FF85D9, #E2D2F0, #592E81)" }}
-            aria-hidden
-          />
+          {/* eslint-disable-next-line @next/next/no-img-element -- small static file */}
+          <img src={avatarOf(auth.user)} alt="" width={28} height={28} className="size-7 rounded-full bg-violet-mist object-cover" />
           {!compact && (
             <>
               <span className="size-1.5 rounded-full bg-pink" aria-hidden />
@@ -158,7 +159,11 @@ function AccountMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel>{wallet.kind === "embedded" ? "Email wallet" : wallet.label}</DropdownMenuLabel>
+        <DropdownMenuLabel>{auth.user.displayName ?? (wallet.kind === "embedded" ? "Email wallet" : wallet.label)}</DropdownMenuLabel>
+        <DropdownMenuItem onSelect={() => setEditProfile(true)}>
+          <Pencil className="mt-0.5 size-4 text-grey-600" />
+          Edit profile
+        </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={(e) => {
             e.preventDefault();
@@ -239,5 +244,7 @@ function AccountMenu({
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
+    <ProfileEditorDialog open={editProfile} onOpenChange={setEditProfile} />
+    </>
   );
 }

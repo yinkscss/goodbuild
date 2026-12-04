@@ -12,7 +12,7 @@ const wallet = { address: "0x7a3f9b21e44d0c6a58f2e9d17b3a0c8e5f21c91e" as const,
 const auth: AuthApi = { ...unconfiguredAuth, configured: true, ready: true, user: { id: "u1", wallet: wallet.address, walletKind: "embedded", verified: true }, wallet: { ...wallet, chainId: 42220 } };
 
 /** Example data only (marked as such): the two pilot products, three days done. */
-const DATA: DailyJson = {
+export const DATA: DailyJson = {
   status: {
     enabled: true,
     verified: true,

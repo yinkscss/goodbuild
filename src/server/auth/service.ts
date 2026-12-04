@@ -126,6 +126,8 @@ export function publicUser(user: User) {
     wallet: user.wallet,
     walletKind: user.walletKind as WalletKind,
     verified: Boolean(user.verifiedAt),
+    displayName: user.displayName,
+    avatar: user.avatar,
   };
 }
 export type PublicUser = ReturnType<typeof publicUser>;

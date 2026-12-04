@@ -281,6 +281,13 @@
       "when": 1796345034329,
       "tag": "0039_one_tap_cashout",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796411675474,
+      "tag": "0040_profile_name_avatar",
+      "breakpoints": true
     }
   ]
 }

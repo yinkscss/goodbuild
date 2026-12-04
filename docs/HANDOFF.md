@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Your name and picture, and the name question before the 28-day build (4 Dec 2026, D204, branch `claude/profile-name-avatar`)
+- Migration `0040_profile_name_avatar` (two nullable columns on `users`; run `pnpm db:migrate` on deploy). `GET/PATCH /api/me/profile`, `src/lib/profile.ts` (rules and schema), `src/components/profile/*` (picker, editor dialog, save hook), `src/components/daily/name-gate.tsx` (the question), edits in `mobile-nav.tsx` `ProfileSheet` and `wallet-button.tsx`. `AuthApi.updateProfile` is new: any test double of `AuthApi` needs it.
+- Preview every state: `/dev/preview?header=profile-named` (also `profile-unnamed`, `profile-edit-name`, `profile-picker`, `profile-save-fails`, `named`) and `/dev/preview?onboard=arrive` (also `day`, `named`, `fails`). The preview fakes the PATCH, so it saves with no database.
+
 ## Airtime for G$ in the cash-out sheet (4 Dec 2026, D203, branch `claude/jara-airtime-flow`)
 - "Buy airtime" step in `src/components/daily/airtime.tsx`, routes `/api/airtime/{quote,confirm,status}`, runtime switch `airtime` in `/api/cashout/summary` (needs `JARA_PARTNER_KEY`; `JARA_PARTNER=off` hides it). No migration. Tested with a mocked Jara and a fake wallet; **not run against Jara's real API or a real purchase**. Setup: docs/PARTNERS.md. Preview: `/dev/preview?airtime=form|done|refunded|...`.
 
