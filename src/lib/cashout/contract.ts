@@ -61,11 +61,14 @@ export const QUOTER_ABI = parseAbi([
   "function quoteExactOutputSingle((address tokenIn, address tokenOut, uint256 amount, uint24 fee, uint160 sqrtPriceLimitX96) params) returns (uint256 amountIn, uint160 sqrtPriceX96After, uint32 initializedTicksCrossed, uint256 gasEstimate)",
 ]);
 
-/** The deployed GoodBuildCashout, or null until `deploy/launch-cashout.sh` sets it. */
+/**
+ * The deployed GoodBuildCashout, or null until `deploy/launch-cashout.sh` sets it. Server only, read at runtime (not a
+ * NEXT_PUBLIC_ variable, which Next would bake in at build time): the browser gets the address from /api/cashout/start.
+ */
 export function cashoutContract(env: Record<string, string | undefined> = process.env): Address | null {
-  const a = (env.NEXT_PUBLIC_CASHOUT_CONTRACT_42220 ?? env.CASHOUT_CONTRACT_42220)?.trim();
+  const a = env.CASHOUT_CONTRACT_42220?.trim();
   return a && /^0x[0-9a-fA-F]{40}$/.test(a) ? (a as Address) : null;
 }
 
-/** The order reference the contract emits: ties a CashedOut event to one Paycrest order. */
+/** No permit: the wallet already allowed GoodBuildCashout to pull its G$. */
 export const ZERO_PERMIT = { value: BigInt(0), deadline: BigInt(0), v: 0, r: `0x${"0".repeat(64)}`, s: `0x${"0".repeat(64)}` } as const;
