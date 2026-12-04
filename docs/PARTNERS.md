@@ -2,12 +2,12 @@
 
 ## Jara: airtime for G$ (D198)
 Jara (https://usejara.xyz, code https://github.com/Calebux/jara) buys Nigerian airtime with G$. Its partner API is
-proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc: `docs/partner-airtime.md`, read on branch `goodbuild-partner-airtime`; the PR was still open when D202 was written).
+proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc: `docs/partner-airtime.md`, read on branch `goodbuild-partner-airtime`; the PR was still open when D203 was written).
 
 - **Our client:** `src/server/partners/jara.ts` (`quoteAirtime`, `confirmAirtime`, `airtimeStatus`, `isFinal`), tests in `jara.test.ts`.
 - **Flow:** quote (phone, naira, the user's wallet) → the user's own wallet sends exactly `gdWei` G$ to `payTo` → confirm with the tx hash → poll status until `done` or `refunded`. GoodBuild never holds the money; Jara refunds a failed purchase to the paying wallet.
 - **Env (server only, read at runtime):** `JARA_PARTNER_KEY` (Jara sends it privately; they store only its SHA-256 hash in their `PARTNER_KEYS`), `JARA_BASE_URL` (default `https://usejara.xyz`), optional `JARA_PARTNER=off` to hide airtime while keeping the key.
-- **In the app (D202):** the cash-out sheet's "Buy airtime" step and `/api/airtime/{quote,confirm,status}`. Code: `src/components/daily/airtime.tsx`, `src/app/api/airtime/`, `src/lib/airtime.ts`. Preview every state: `/dev/preview?airtime=form|other|not-enough|paying|wallet|sending|done|refunding|refunded|expired|failed`.
+- **In the app (D203):** the cash-out sheet's "Buy airtime" step and `/api/airtime/{quote,confirm,status}`. Code: `src/components/daily/airtime.tsx`, `src/app/api/airtime/`, `src/lib/airtime.ts`. Preview every state: `/dev/preview?airtime=form|other|not-enough|paying|wallet|sending|done|refunding|refunded|expired|failed`.
 
 ### Setup steps (turn airtime on)
 1. Jara merges #6, sets `PARTNER_KEYS=goodbuild:<sha256 of our key>` on their server and restarts.

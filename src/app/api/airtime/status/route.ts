@@ -4,7 +4,7 @@ import { errorResponse, requireSession } from "@/server/auth/http";
 import { airtimeStatus } from "@/server/partners/jara";
 import { airtimeOff, jaraFailure, ownedBy, plain, tooOften, viewOf } from "../_shared";
 
-/** Where an airtime order stands (D202). Only the wallet it was quoted for can read it. */
+/** Where an airtime order stands (D203). Only the wallet it was quoted for can read it. */
 export async function GET(request: Request) {
   try {
     const session = await requireSession();

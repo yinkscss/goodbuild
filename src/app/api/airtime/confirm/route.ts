@@ -8,7 +8,7 @@ import { airtimeOff, jaraFailure, ownedBy, plain, tooOften, viewOf } from "../_s
 const body = z.object({ id: z.string().min(1).max(100), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
 
 /**
- * The person's wallet has sent the G$: tell Jara which transaction (D202). Safe to repeat. The order must have been
+ * The person's wallet has sent the G$: tell Jara which transaction (D203). Safe to repeat. The order must have been
  * quoted for this session's wallet. 202 means the payment isn't on Celo yet: ask again in a few seconds.
  */
 export async function POST(request: Request) {

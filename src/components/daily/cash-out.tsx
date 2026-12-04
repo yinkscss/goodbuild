@@ -35,7 +35,7 @@ export interface Summary {
   minNaira: number;
   /** Naira per G$ (for the airtime price estimate), or null when the price isn't available. */
   ngnPerGd: number | null;
-  /** The server has Jara's key and airtime isn't switched off (D202). Decided at runtime. */
+  /** The server has Jara's key and airtime isn't switched off (D203). Decided at runtime. */
   airtime: boolean;
 }
 export type Step = "sending" | "converting" | "paid" | "refunded" | "failed";

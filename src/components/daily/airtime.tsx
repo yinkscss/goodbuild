@@ -13,7 +13,7 @@ import { BTN, CARD, FIELD, Problem } from "./sheet-ui";
 import { naira } from "./use-daily";
 
 /**
- * Airtime for G$, one tap after the details (D202). The tap does four things: asks the server for a price (the paying
+ * Airtime for G$, one tap after the details (D203). The tap does four things: asks the server for a price (the paying
  * wallet is the session's, never typed), sends exactly that G$ from the person's own wallet, tells the server which
  * transaction paid, then follows the order: Paying, Sending airtime, Done. GoodBuild never holds the money, and a failed
  * purchase is refunded to the same wallet.

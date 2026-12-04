@@ -12,7 +12,7 @@ import { jaraEnabled } from "@/server/partners/jara";
 
 /**
  * What the cash-out sheet shows before the tap (D201): the saved bank, the G$ in naira and the amount one tap sends.
- * `airtime` says whether to offer airtime for G$ (D202); it is decided here at runtime, not baked into the build.
+ * `airtime` says whether to offer airtime for G$ (D203); it is decided here at runtime, not baked into the build.
  */
 export async function GET() {
   try {

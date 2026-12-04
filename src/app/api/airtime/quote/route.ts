@@ -20,7 +20,7 @@ const body = z.object({
 const MAX_OVERPRICE = 1.5;
 
 /**
- * Price airtime in G$ for the signed-in person (D202). The payer is always the session's wallet, never a client value.
+ * Price airtime in G$ for the signed-in person (D203). The payer is always the session's wallet, never a client value.
  * Returns only what the wallet needs; the browser pays the G$ contract it already knows, to the `payTo` returned here.
  */
 export async function POST(request: Request) {

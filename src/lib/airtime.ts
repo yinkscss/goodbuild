@@ -1,5 +1,5 @@
 /**
- * Airtime for G$ (D198, D202). Shared by the cash-out sheet and the API routes: the networks, how a Nigerian number is
+ * Airtime for G$ (D198, D203). Shared by the cash-out sheet and the API routes: the networks, how a Nigerian number is
  * cleaned up, and which network a number most likely belongs to. Pure, no server imports.
  */
 

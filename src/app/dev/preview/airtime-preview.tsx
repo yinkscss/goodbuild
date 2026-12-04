@@ -34,7 +34,7 @@ const STATES: Record<string, AirtimeState> = {
   failed: progress({ step: "failed" }),
 };
 
-/** Airtime for G$ (D202): ?airtime=blank | form | other | other-low | bad-number | not-enough | not-enough-exact | error | paying | wallet | checking | sending | slow | done | refunding | refunded | late | failed. The form is live: type, pick chips. */
+/** Airtime for G$ (D203): ?airtime=blank | form | other | other-low | bad-number | not-enough | not-enough-exact | error | paying | wallet | checking | sending | slow | done | refunding | refunded | late | failed. The form is live: type, pick chips. */
 export function AirtimePreview({ state }: { state: string }) {
   const [s, setS] = React.useState<AirtimeState>(STATES[state] ?? STATES.form);
   const noop = () => {};

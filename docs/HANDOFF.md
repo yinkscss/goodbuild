@@ -2,7 +2,7 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
-## Airtime for G$ in the cash-out sheet (4 Dec 2026, D202, branch `claude/jara-airtime-flow`)
+## Airtime for G$ in the cash-out sheet (4 Dec 2026, D203, branch `claude/jara-airtime-flow`)
 - "Buy airtime" step in `src/components/daily/airtime.tsx`, routes `/api/airtime/{quote,confirm,status}`, runtime switch `airtime` in `/api/cashout/summary` (needs `JARA_PARTNER_KEY`; `JARA_PARTNER=off` hides it). No migration. Tested with a mocked Jara and a fake wallet; **not run against Jara's real API or a real purchase**. Setup: docs/PARTNERS.md. Preview: `/dev/preview?airtime=form|done|refunded|...`.
 
 ## One-tap cash out (4 Dec 2026, D201, branch `claude/one-tap-cashout`)
