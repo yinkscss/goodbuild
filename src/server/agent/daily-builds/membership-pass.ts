@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { entries, nft, sol } from "./app-contracts";
+import { entries, gd, nft, publisher, sol } from "./app-contracts";
 
 export const membershipPass = campusApp({
   day: 23, id: "membership-pass", name: "Workshop Pass",
@@ -22,7 +22,7 @@ export const membershipPass = campusApp({
   .ledger { align-self: stretch; margin: 0; }
 }
 `,
-  contract: "nft", contractName: "WorkshopPass",
+  contract: "nft", contractName: "WorkshopPass", manifest: [{ name: "WorkshopPass", args: { gd_: gd, owner_: publisher } }],
   solidity: sol + nft + `
 error PassRequired();
 
@@ -32,7 +32,7 @@ ${entries}
     mapping(address => uint256) public expires;
     event Renewed(address indexed holder, uint256 until);
 
-    constructor(IERC20 gd_) CampusCredential("Makerspace Workshop Pass", "MAKE", gd_, 450 ether, 2000) {}
+    constructor(IERC20 gd_, address owner_) CampusCredential("Makerspace Workshop Pass", "MAKE", gd_, 450 ether, 2000, owner_) {}
 
     function _update(address to, uint256 id, address auth) internal override returns (address) {
         address previous = super._update(to, id, auth);

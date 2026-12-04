@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { amountField, assets, entries, sol } from "./app-contracts";
+import { amountField, assets, entries, gd, publisher, sol } from "./app-contracts";
 
 export const staking = campusApp({
   day: 25, id: "staking", name: "Seven-Day Stake",
@@ -21,7 +21,7 @@ export const staking = campusApp({
   .intro { min-height: 330px; }
 }
 `,
-  contract: "staking", contractName: "CampusLockStake",
+  contract: "staking", contractName: "CampusLockStake", manifest: [{ name: "CampusLockStake", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + assets + `
 import {GoodStaking} from "./goodbuild/GoodStaking.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
@@ -30,6 +30,7 @@ error OnlyPositionController();
 error PositionStillLocked();
 error OnlyPublisherFundsRewards();
 error StakeUnavailable();
+error InvalidPublisher();
 
 contract CampusRewardPool is GoodStaking {
     constructor(IERC20 gd_) GoodStaking(gd_, gd_, 30 days, msg.sender) {}
@@ -85,9 +86,11 @@ ${entries}
     address public immutable publisher;
     mapping(address => LockedStakePosition) public positions;
 
-    constructor(IERC20 gd_) {
+    // The person's own wallet, passed in: GoodBuild's daily contract deploys this, so msg.sender would be that contract.
+    constructor(IERC20 gd_, address publisher_) {
+        if (publisher_ == address(0)) revert InvalidPublisher();
         gd = gd_;
-        publisher = msg.sender;
+        publisher = publisher_;
         pool = new CampusRewardPool(gd_);
     }
 

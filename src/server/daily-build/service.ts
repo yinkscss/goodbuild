@@ -1,10 +1,16 @@
 import "server-only";
 
+import { createHash, randomUUID } from "node:crypto";
+
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
-import { getAddress, keccak256, toHex, type Address, type Hex } from "viem";
+import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
+
+import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
-import { checkpoint } from "@/server/agent/store";
+import { checkpoint, loadFiles, recordUsage } from "@/server/agent/store";
+import type { ModelClient } from "@/server/agent/model";
+import { typeCheck, typeCheckMode } from "@/server/agent/type-check";
 import { DAILY_BUILDS, dailyBuildById } from "@/server/agent/daily-builds";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 import { templateById, templateFiles } from "@/server/agent/contract-templates";
@@ -13,14 +19,17 @@ import { starterFiles } from "@/server/agent/template";
 import { gdDayKey, gdDayStart, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { appSettings } from "@/server/db/settings-schema";
-import { dailyCompletions, dailyRewards } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { deployments } from "@/server/db/deploy-schema";
-import { messages, projects, users } from "@/server/db/schema";
+import { messages, projects, users, versions } from "@/server/db/schema";
 import type { DeployPlan } from "@/server/deploy/service";
 
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
-import { personalise } from "./rename";
+import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
+import { manifestContracts, personalise, renamePath } from "./rename";
+import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
+import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
 import { signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { dailyBuildEnabled, dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd, type DailySettings } from "./rules";
@@ -36,7 +45,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -61,19 +70,6 @@ export function assembleProduct(build: DailyBuild, chainId = CHAIN_ID): Record<s
   const template = build.contract ? templateById(build.contract) : undefined;
   if (template) Object.assign(files, templateFiles(template));
   return Object.assign(files, build.files);
-}
-
-/** The words the builder gets when a person changed some highlighted parts: what to change, and the only files it may touch. */
-export function changePrompt(build: DailyBuild, changes: Record<string, string>, slotFiles: Record<string, string> = {}, name = build.name): string | null {
-  // The name is applied in code before the first version is saved (D202), so it never needs the builder.
-  const changed = build.slots.filter((s) => s.key !== NAME_SLOT && typeof changes[s.key] === "string" && changes[s.key].trim() && changes[s.key].trim() !== s.default);
-  if (!changed.length) return null;
-  const files = [...new Set(changed.flatMap((s) => s.files.map((f) => slotFiles[f] ?? f)))];
-  return [
-    `This is "${name}", day ${build.day} of GoodBuild's 28-day build. The product is finished and tested: keep everything else exactly as it is.`,
-    `Make only these changes, editing only ${files.join(", ")}:`,
-    ...changed.map((s) => `- ${s.label}: "${changes[s.key].trim().slice(0, 200)}". ${s.prompt}`),
-  ].join("\n");
 }
 
 async function settingOn(db: Db, key: string): Promise<boolean> {
@@ -146,21 +142,51 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
 
 export interface StartDeps {
   readIdentity: (wallet: Address) => Promise<GoodIdentity>;
-  /** Queues the builder's turn for the changed parts (the normal turn pipeline). */
-  startEdit?: (projectId: string, prompt: string) => Promise<{ jobId: string } | { refused: string }>;
+  /** Rewrites a value code couldn't apply as typed (the cheap model). Absent: such a value stays as the product designed it. */
+  model?: ModelClient | null;
+  /** The fast type check for edited code. Absent: the real one where this server has it (RUN_CHECK), otherwise none. */
+  check?: (files: Record<string, string>) => Promise<{ ran: boolean; issues: Array<{ file: string; message: string }> }>;
   now?: Date;
   env?: Env;
 }
 
+export interface StartTimings {
+  /** ms per step: choosing the name, the rename and code edits, the AI rewrite, the type check, saving. */
+  name: number;
+  edits: number;
+  ai: number;
+  check: number;
+  save: number;
+  total: number;
+}
+
+const changesKeyOf = (changes: Record<string, string>) =>
+  createHash("sha256").update(JSON.stringify(Object.entries(changes).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v).sort())).digest("hex").slice(0, 32);
+
+/** The file paths a daily project's edits may touch: the product's slot files at their renamed paths, never anything under contracts/. */
+export function allowedSlotFiles(build: Pick<DailyBuild, "slots">, baseline: Record<string, string>, original: Record<string, string>): string[] {
+  const from = manifestContracts(original);
+  const to = manifestContracts(baseline);
+  const map = from.length === 1 && to.length === 1 && from[0] !== to[0] ? (p: string) => renamePath(p, from[0], to[0]) : (p: string) => p;
+  return build.slots.flatMap((s) => s.files).map(map).filter((p) => !isContractFile(p));
+}
+
 /**
- * Start today's product: a new mainnet project holding the finished product as version 1. If the person changed any
- * highlighted part, the builder's turn edits only those parts' files; if that turn fails, version 1 is still the
- * project, so the day can be shipped unedited.
+ * Start today's product: a new mainnet project holding the person's version as version 1. Their changes are applied in
+ * code (the name by `rename.ts`, colour and text by `edits.ts`): no AI call, so it takes milliseconds (D206). Only a
+ * value code can't apply as typed goes to the cheap model, for that one value, within 20 seconds; on a timeout or a
+ * failed check the product keeps its designed value and the day still ships. The server stores a hash of every file
+ * under `contracts/` here; the deploy service's review gate is waived only for source that still matches it.
+ * The same person starting the same day with the same changes gets the same project back, so a retry never makes a second one.
  */
 export async function startDay(db: Db, user: { id: string; wallet: string }, input: { day: number; changes: Record<string, string> }, deps: StartDeps) {
+  const t0 = performance.now();
   const env = deps.env ?? process.env;
   const now = deps.now ?? new Date();
   if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
+  // The streak starts only once the person has told us what to call them (D204); the browser asks first, this enforces it.
+  const [me] = await db.select({ name: users.displayName }).from(users).where(eq(users.id, user.id)).limit(1);
+  if (!me?.name?.trim()) throw new DailyError("name_required", "Tell us what to call you first, then start your day.");
   const root = await verifiedRoot(db, user, deps.readIdentity, now);
   void root;
   const status = await dailyStatus(db, user.id, now, env);
@@ -172,24 +198,106 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
 
   // Each person's own name for the day, and the contract renamed to match, so nobody ships the same name twice (D202).
   const chosen = await chooseName(db, user.id, build, input.changes[NAME_SLOT]);
-  const mine = personalise(build, assembleProduct(build), chosen);
+  const tName = performance.now();
+  const changesKey = changesKeyOf({ ...input.changes, [NAME_SLOT]: chosen.name });
 
-  const [project] = await db
-    .insert(projects)
-    .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
-    .returning();
-  await checkpoint(db, { projectId: project.id, files: mine.files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
-  await db.insert(messages).values({ projectId: project.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
+  // A retry of the same day with the same changes picks up the project it already made: one transaction, one project.
+  const findAgain = async (q: Db) => {
+    const [row] = await q
+      .select({ id: projects.id, name: projects.name })
+      .from(dailySources)
+      .innerJoin(projects, eq(projects.id, dailySources.projectId))
+      .where(and(eq(dailySources.userId, user.id), eq(dailySources.day, build.day), eq(dailySources.changesKey, changesKey), eq(projects.status, "draft"), sql`${projects.createdAt} > now() - interval '24 hours'`, sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
+      .orderBy(desc(projects.createdAt))
+      .limit(1);
+    return row ?? null;
+  };
+  const resume = async (again: { id: string; name: string }) => {
+    const files = await loadFiles(db, again.id);
+    return { projectId: again.id, jobId: null, note: null, name: again.name, slug: chosen.slug, contractName: manifestContracts(files)[0] ?? null, resumed: true, edits: [] as SlotOutcome[], timings: null as StartTimings | null };
+  };
+  const again = await findAgain(db);
+  if (again) return resume(again);
 
-  const prompt = changePrompt(build, input.changes, mine.slotFiles, chosen.name);
-  let jobId: string | null = null;
+  const pristine = assembleProduct(build);
+  const mine = personalise(build, pristine, chosen);
+  const named = mine.files;
+  const applied = applyDeterministic(build, named, mine.slotFiles, input.changes);
+  let files = applied.files;
+  const outcomes = [...applied.outcomes];
+  const tEdits = performance.now();
+
+  // Only what code couldn't apply goes to the AI: values only, never a file, never a contract.
   let note: string | null = null;
-  if (prompt && deps.startEdit) {
-    const r = await deps.startEdit(project.id, prompt);
-    if ("jobId" in r) jobId = r.jobId;
-    else note = r.refused;
+  const asks = asksFor(build, applied.needsAi, input.changes);
+  let aiMs = 0;
+  let pendingUsage: UsageEvent[] = [];
+  let aiValues: Record<string, string> = {};
+  if (asks.length) {
+    const tAi = performance.now();
+    if (deps.model) {
+      const { values, usage } = await rewriteValues(deps.model, asks);
+      aiValues = values;
+      for (const ask of asks) {
+        const next = values[ask.key] !== undefined ? applyValue(build, files, mine.slotFiles, ask.key, values[ask.key]) : null;
+        if (next) {
+          files = next;
+          outcomes.push({ key: ask.key, how: "ai" });
+        } else outcomes.push({ key: ask.key, how: "kept", note: "kept as designed" });
+      }
+      pendingUsage = usage;
+    } else for (const ask of asks) outcomes.push({ key: ask.key, how: "kept", note: "kept as designed" });
+    aiMs = performance.now() - tAi;
+    if (outcomes.some((o) => o.how === "kept")) note = "One of your changes didn't fit, so that part stays as designed.";
   }
-  return { projectId: project.id, jobId, note, name: chosen.name, slug: chosen.slug, contractName: mine.contract?.to ?? null };
+
+  // The fast check: only when code that runs was edited (text slots or an AI value). A name or a colour can't break types.
+  const tCheck0 = performance.now();
+  const codeEdited = outcomes.some((o) => o.how !== "kept" && o.key !== "accent");
+  if (codeEdited) {
+    const check = deps.check ?? (typeCheckMode(env as NodeJS.ProcessEnv) === "off" ? null : (f: Record<string, string>) => typeCheck(f, { timeoutMs: 15_000 }));
+    const result = check ? await check(files).catch(() => null) : null;
+    if (result?.ran && result.issues.length) {
+      // Edited code that doesn't check: ship the name and colour only.
+      // The colour as it was applied: what the person typed, or the AI's hex when what they typed wasn't one.
+      const colour = outcomes.find((o) => o.key === "accent" && o.how !== "kept");
+      const hex = colour?.how === "ai" ? aiValues.accent : input.changes.accent;
+      files = colour && hex ? (applyValue(build, named, mine.slotFiles, "accent", hex) ?? named) : named;
+      for (const o of outcomes) if (o.key !== "accent" && o.how !== "kept") Object.assign(o, { how: "kept", note: "didn't pass the check" });
+      note = "One of your changes didn't pass the check, so that part stays as designed.";
+    }
+  }
+  const tCheck = performance.now();
+
+  // One transaction, serialised per person and day: a double tap waits here and then resumes the first one's project,
+  // and a project is never left without its shipped-source row (D206).
+  const saved = await db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext(${`daily-start:${user.id}:${build.day}`}))`);
+    const raced = await findAgain(t);
+    if (raced) return { raced };
+    const [created] = await t
+      .insert(projects)
+      .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
+      .returning();
+    await checkpoint(t, { projectId: created.id, files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
+    await t.insert(dailySources).values({ projectId: created.id, userId: user.id, day: build.day, contractHash: contractHash(files), changesKey });
+    await t.insert(messages).values({ projectId: created.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
+    return { project: created };
+  });
+  if (saved.raced) return resume(saved.raced);
+  const project = saved.project!;
+  if (pendingUsage.length) await recordAiUsage(db, user.id, project.id, pendingUsage).catch(() => undefined);
+  const tEnd = performance.now();
+
+  const timings: StartTimings = { name: Math.round(tName - t0), edits: Math.round(tEdits - tName), ai: Math.round(aiMs), check: Math.round(tCheck - tCheck0), save: Math.round(tEnd - tCheck), total: Math.round(tEnd - t0) };
+  console.info("[daily-build] start", JSON.stringify({ day: build.day, product: build.id, timings, edits: outcomes.map((o) => `${o.key}:${o.how}`) }));
+  return { projectId: project.id, jobId: null, note, name: chosen.name, slug: chosen.slug, contractName: mine.contract?.to ?? null, resumed: false, edits: outcomes, timings: timings as StartTimings | null };
+}
+
+/** The cheap model's calls for the values code couldn't apply, as GoodBuild's own cost (program funded), never the person's. */
+async function recordAiUsage(db: Db, userId: string, projectId: string, usage: UsageEvent[]) {
+  for (const u of usage) await recordUsage(db, { userId, projectId, messageId: null, callId: u.callId || randomUUID(), model: u.model, inputTokens: u.inputTokens, outputTokens: u.outputTokens, cachedInputTokens: u.cachedInputTokens, funding: "platform" });
 }
 
 // ---------------------------------------------------------------- prepare the one transaction
@@ -209,6 +317,40 @@ export interface DailyTx {
   plan: DeployPlan | null;
 }
 
+/**
+ * The product's creation code with its constructor arguments. Most contracts take the G$ token (`gd_: ${GOODDOLLAR}`),
+ * and every product with an owner, publisher or founder takes that wallet (`${DEPLOYER}`) (D206). GoodBuildDaily
+ * deploys the product with CREATE2, so `msg.sender` in its constructor is the daily contract, never the person:
+ * the person's wallet has to be an argument. `${DEPLOYER}` is filled with `wallet`, the signed-in session's wallet
+ * (never a value from the request), which is also the only account whose `complete` call can deploy this exact code
+ * at the predicted address. No other reference is allowed in a one-step product.
+ */
+export function withConstructorArgs(step: DeployPlan["steps"][number], plan: Pick<DeployPlan, "gooddollar" | "chainId">, wallet: Address): Hex {
+  const names = Object.keys(step.args);
+  if (!names.length) return step.bytecode;
+  for (const v of Object.values(step.args)) for (const { ref } of referencesIn(v)) if (!ref || (ref.kind !== "gooddollar" && ref.kind !== "deployer")) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
+  const args = resolveArgs({ name: step.name, args: step.args, dependsOn: step.dependsOn }, step.abi, { deployed: {}, gooddollar: plan.gooddollar, deployer: getAddress(wallet), chainId: plan.chainId });
+  return encodeDeployData({ abi: step.abi, bytecode: step.bytecode, args });
+}
+
+export const DEPLOY_FAILED = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again; it picks up where it stopped.";
+
+/**
+ * A daily project's edits may change only its slots' non-contract files (D206). If anything else differs from version 1,
+ * which GoodBuild wrote, it is put back (as a new version, so nothing is lost) before the day's transaction is made.
+ */
+export async function dropOutOfScopeEdits(db: Db, projectId: string, build: DailyBuild): Promise<string[]> {
+  const [source] = await db.select({ id: dailySources.projectId }).from(dailySources).where(eq(dailySources.projectId, projectId)).limit(1);
+  if (!source) return [];
+  const [first] = await db.select({ files: versions.files }).from(versions).where(and(eq(versions.projectId, projectId), eq(versions.number, 1))).limit(1);
+  if (!first) return [];
+  const baseline = first.files as Record<string, string>;
+  const current = await loadFiles(db, projectId);
+  const { files, dropped } = guardEdits(baseline, current, allowedSlotFiles(build, baseline, assembleProduct(build)));
+  if (dropped.length) await checkpoint(db, { projectId, files, summary: `Put back GoodBuild's version of ${dropped.length} file${dropped.length === 1 ? "" : "s"} outside your highlighted parts` });
+  return dropped;
+}
+
 /** The person's one transaction for the day: `complete(day, code, salt)`, with the product's compiled contract if it has one. */
 export async function prepareDay(db: Db, user: { id: string; wallet: string }, projectId: string, deps: PrepareDeps): Promise<DailyTx> {
   const env = deps.env ?? process.env;
@@ -218,14 +360,23 @@ export async function prepareDay(db: Db, user: { id: string; wallet: string }, p
   const [project] = await db.select().from(projects).where(and(eq(projects.id, projectId), eq(projects.ownerId, user.id))).limit(1);
   const build = productForProject(project?.templateId);
   if (!project || !build) throw new DailyError("not_found", "That build isn't part of the 28-day build.");
-  const salt = keccak256(toHex(`${project.id}:${project.currentVersion}`));
+  await dropOutOfScopeEdits(db, project.id, build);
+  const [current] = await db.select({ v: projects.currentVersion }).from(projects).where(eq(projects.id, project.id)).limit(1);
+  const salt = keccak256(toHex(`${project.id}:${current?.v ?? project.currentVersion}`));
   const hasContracts = Boolean(build.contract) || Object.keys(build.files).some((p) => p.startsWith("contracts/") && p.endsWith(".sol"));
   if (!hasContracts) return { to, day: build.day, creationCode: "0x", salt, predicted: null, contractName: null, plan: null };
-  const plan = await deps.prepareDeploy(project.id, user.wallet);
+  let plan: DeployPlan;
+  try {
+    plan = await deps.prepareDeploy(project.id, user.wallet);
+  } catch (error) {
+    // The real reason goes to the log. The person gets a plain message: nothing was sent from their wallet, and trying again is safe.
+    console.warn("[daily-build] prepare failed:", project.id, (error as { code?: string }).code, (error as Error).message);
+    throw new DailyError("deploy_failed", DEPLOY_FAILED);
+  }
   const roots = plan.steps.filter((s) => !plan.steps.some((o) => o.dependsOn.includes(s.name)) || plan.steps.length === 1);
-  const step = plan.steps.length === 1 ? plan.steps[0] : roots.find((s) => s.dependsOn.length === 0 && Object.keys(s.args).length === 0);
-  if (!step || Object.keys(step.args).length) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
-  const creationCode = step.bytecode;
+  const step = plan.steps.length === 1 ? plan.steps[0] : roots.find((s) => s.dependsOn.length === 0);
+  if (!step || step.dependsOn.length) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
+  const creationCode = withConstructorArgs(step, plan, getAddress(user.wallet));
   return { to, day: build.day, creationCode, salt, predicted: predictDeploy(to, getAddress(user.wallet), creationCode, salt), contractName: step.name, plan };
 }
 
@@ -257,7 +408,11 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
   if (gdDayKey(done.at) !== today || done.at < gdDayStart(now)) throw new DailyError("wrong_day", "That build was for another day.");
 
   // A product contract must be exactly the code GoodBuild compiled for this project, at the address CREATE2 gives it.
-  const tx = await deps.prepare(project.id);
+  // By now the transaction is on Celo, so a failed check must not say "nothing was sent" (that's for prepare).
+  const tx = await deps.prepare(project.id).catch((error: unknown) => {
+    if (error instanceof DailyError && error.code === "deploy_failed") throw new DailyError("deploy_failed", "Your build is on Celo, but we couldn't check it just now. Tap Try again: nothing more is sent from your wallet.");
+    throw error;
+  });
   if (tx.predicted && (!done.deployed || done.deployed !== tx.predicted)) throw new DailyError("mismatch", "That transaction didn't deploy this product.");
 
   const completion = await db.transaction(async (raw) => {

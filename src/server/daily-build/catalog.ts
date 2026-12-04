@@ -19,7 +19,7 @@ export interface DailyProductCard {
   slots: Array<{ key: string; label: string; default: string }>;
   /** The fill-in sentence, `{key}` per slot. */
   sentence: string;
-  /** A screenshot of the finished product, when one is in public/daily. */
+  /** A screenshot of the finished product from public/daily. */
   image: string | null;
 }
 
@@ -35,11 +35,17 @@ export async function dailyCatalogFor(db: Db, userId: string): Promise<DailyProd
   });
 }
 
+/** public/daily/<product id>.jpg (all 28 ship one, under 150 KB), or .png. */
+export function previewImage(id: string): string | null {
+  for (const ext of ["jpg", "png"]) if (existsSync(path.join(process.cwd(), "public", "daily", `${id}.${ext}`))) return `/daily/${id}.${ext}`;
+  return null;
+}
+
 export function dailyCatalog(): DailyProductCard[] {
   return [...DAILY_BUILDS]
     .sort((a, b) => a.day - b.day)
     .map((b) => {
-      const file = path.join(process.cwd(), "public", "daily", `${b.id}.png`);
+      const image = previewImage(b.id);
       return {
         id: b.id,
         day: b.day,
@@ -48,7 +54,7 @@ export function dailyCatalog(): DailyProductCard[] {
         tagline: b.tagline,
         slots: b.slots.map((s) => ({ key: s.key, label: s.label, default: s.default })),
         sentence: sentenceFor(b),
-        image: existsSync(file) ? `/daily/${b.id}.png` : null,
+        image,
       };
     });
 }

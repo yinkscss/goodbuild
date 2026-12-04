@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { entries, nft, sol } from "./app-contracts";
+import { entries, gd, nft, publisher, sol } from "./app-contracts";
 
 export const eventTickets = campusApp({
   day: 5, id: "event-tickets", name: "Studio Night Tickets",
@@ -23,7 +23,7 @@ export const eventTickets = campusApp({
   .intro { min-height: 300px; }
 }
 `,
-  contract: "nft", contractName: "StudioTicket",
+  contract: "nft", contractName: "StudioTicket", manifest: [{ name: "StudioTicket", args: { gd_: gd, owner_: publisher } }],
   solidity: sol + nft + `
 error TicketHolderMismatchOrUsed();
 
@@ -34,7 +34,7 @@ ${entries}
 
     event CheckedIn(uint256 indexed id, address indexed holder);
 
-    constructor(IERC20 gd_) CampusCredential("Studio Night Ticket", "STUDIO", gd_, 300 ether, 60) {}
+    constructor(IERC20 gd_, address owner_) CampusCredential("Studio Night Ticket", "STUDIO", gd_, 300 ether, 60, owner_) {}
 
     function checkIn(uint256 id, address holder) external onlyOwner {
         if (!(ownerOf(id) == holder && !checkedIn[id])) revert TicketHolderMismatchOrUsed();

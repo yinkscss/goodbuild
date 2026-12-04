@@ -1,5 +1,5 @@
 import { campusApp } from "./app-shell";
-import { entries, pool, sol } from "./app-contracts";
+import { entries, gd, pool, publisher, sol } from "./app-contracts";
 
 export const savingsCircle = campusApp({
   day: 7, id: "savings-circle", name: "Hostel Ajo",
@@ -23,7 +23,7 @@ export const savingsCircle = campusApp({
   .intro h1 { max-width: none; }
 }
 `,
-  contract: "savings", contractName: "HostelAjo",
+  contract: "savings", contractName: "HostelAjo", manifest: [{ name: "HostelAjo", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + pool + `
 error SeatUnavailable();
 error DepositWindowClosed();
@@ -43,7 +43,7 @@ ${entries}
     uint256 public potAmount;
     bool public cancelled;
 
-    constructor(IERC20 gd_) PooledCampusApp(gd_, "Three-seat hostel ajo") {}
+    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Three-seat hostel ajo", publisher_) {}
 
     function join() external {
         if (!(seats.length < 3 && seatOf[msg.sender] == 0)) revert SeatUnavailable();
