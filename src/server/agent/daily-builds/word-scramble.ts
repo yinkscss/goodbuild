@@ -58,14 +58,23 @@ type Update = (next: State, input?: boolean) => void;
 
 function select(g: State, index: number): State {
   if (g.feedback || index < 0 || g.chosen.includes(index)) return g;
-  return { ...g, chosen: [...g.chosen, index] };
+  // A letter placed in its right spot scores a point at once, so progress shows as you go.
+  const right = g.tiles[index] === g.words[g.index].word[g.chosen.length];
+  return { ...g, chosen: [...g.chosen, index], score: g.score + Number(right) };
+}
+function undo(g: State): State {
+  if (g.feedback || !g.chosen.length) return g;
+  const last = g.chosen.length - 1;
+  const right = g.tiles[g.chosen[last]] === g.words[g.index].word[last];
+  return { ...g, chosen: g.chosen.slice(0, -1), score: g.score - Number(right) };
 }
 function answer(g: State, reveal = false): State {
   if (g.feedback || (!reveal && g.chosen.length !== g.tiles.length)) return g;
   const word = g.words[g.index].word;
   const correct = reveal ? 0 : g.chosen.filter((tile, index) => g.tiles[tile] === word[index]).length;
   const solved = correct === word.length;
-  const points = solved ? 10 + word.length * 3 : correct;
+  // Letters in the right place scored as they were placed; a solved word adds its bonus.
+  const points = solved ? 10 + word.length * 2 : 0;
   return { ...g, score: g.score + points, solved: g.solved + Number(solved), feedback: true,
     detail: solved ? "Correct! +" + points : word + (correct ? " · " + correct + " in the right place" : " was the answer.") };
 }
@@ -83,7 +92,7 @@ export function Board({ state, update }: { state: State; update: Update }) {
         update(state.feedback ? advance(state) : answer(state));
       } else if (event.key === "Backspace" && state.chosen.length && !state.feedback) {
         event.preventDefault();
-        update({ ...state, chosen: state.chosen.slice(0, -1) });
+        update(undo(state));
       } else if (/^[a-z]$/i.test(event.key)) {
         update(select(state, state.tiles.findIndex((letter, i) => letter === event.key.toUpperCase() && !state.chosen.includes(i))));
       }
@@ -102,7 +111,7 @@ export function Board({ state, update }: { state: State; update: Update }) {
     {state.feedback ? <button type="button" className="board-action" onClick={() => update(advance(state))}>
       {state.index === state.words.length - 1 ? "See result" : "Next word"}
     </button> : <div className="letter-actions">
-      <button type="button" disabled={!state.chosen.length} onClick={() => update({ ...state, chosen: state.chosen.slice(0, -1) })}>Undo</button>
+      <button type="button" disabled={!state.chosen.length} onClick={() => update(undo(state))}>Undo</button>
       <button type="button" onClick={() => update(answer(state, true))}>Reveal</button>
       <button type="button" className="board-action" disabled={state.chosen.length !== state.tiles.length} onClick={() => update(answer(state))}>Check</button>
     </div>}
