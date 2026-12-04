@@ -26,11 +26,11 @@ export const users = pgTable("users", {
   /** The code in this person's invite link (D155). Random, made on first ask, never derived from the wallet. */
   referralCode: text("referral_code").unique(),
   verifiedAt: timestamp("verified_at", { withTimezone: true }),
-  /** Show the "Built with GoodBuild" badge on this user's published apps. On unless they turn it off in Settings. */
   /** What the person asked to be called (D204): 1-32 characters. Never the email or wallet, never on-chain. */
   displayName: text("display_name"),
   /** One of avatar-1..8 (D204). Null means the wallet default picture. */
   avatar: text("avatar"),
+  /** Show the "Built with GoodBuild" badge on this user's published apps. On unless they turn it off in Settings. */
   showBadge: boolean("show_badge").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),

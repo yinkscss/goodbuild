@@ -159,7 +159,7 @@ function AccountMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel>{auth.user.displayName ?? (wallet.kind === "embedded" ? "Email wallet" : wallet.label)}</DropdownMenuLabel>
+        <DropdownMenuLabel className="truncate">{auth.user.displayName ?? (wallet.kind === "embedded" ? "Email wallet" : wallet.label)}</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => setEditProfile(true)}>
           <Pencil className="mt-0.5 size-4 text-grey-600" />
           Edit profile
