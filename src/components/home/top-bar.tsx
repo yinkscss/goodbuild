@@ -1,10 +1,13 @@
 "use client";
 
+import Link from "next/link";
+import { Banknote } from "lucide-react";
+
 import { DEFAULT_EXPECTED_CHAIN_ID, WalletButton } from "@/components/auth/wallet-button";
 import { AddCredits } from "@/components/credits/add-credits";
 import { CreditsPill } from "@/components/home/credits-pill";
 import { MobileTopBar } from "@/components/home/mobile-nav";
-import type { NavKey } from "@/components/home/nav";
+import { CASH_OUT_HREF, type NavKey } from "@/components/home/nav";
 import { useAuth, useWallet } from "@/lib/auth/context";
 import { chainName } from "@/lib/format";
 
@@ -28,6 +31,12 @@ export function HomeTopBar({ balanceGd, usdPerGd, balanceMicro = null, active, d
     <>
       <MobileTopBar active={active} balanceMicro={balanceMicro} daily={daily} />
       <div className="hidden items-center justify-end gap-3 lg:flex">
+        {daily && signedIn && (
+          <Link href={CASH_OUT_HREF} className="inline-flex items-center gap-2 rounded-full bg-surface px-4 py-2 text-sm font-semibold text-violet shadow-card outline-none focus-visible:shadow-focus">
+            <Banknote className="size-4" aria-hidden />
+            Cash out
+          </Link>
+        )}
         <CreditsPill balanceGd={balanceGd} usdPerGd={usdPerGd} balanceMicro={balanceMicro} />
         {signedIn && <AddCredits className="!px-4 !py-2" />}
         <NetworkBadge />

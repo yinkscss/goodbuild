@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
+import { CASH_OUT_HREF } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { VerifyStep } from "./verify-step";
 import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
@@ -44,6 +45,11 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
           <ArrowRight className="size-4" />
         </span>
       </Link>
+      )}
+      {status.verified && (
+        <Link href={CASH_OUT_HREF} className="inline-flex min-h-10 w-fit items-center rounded-full text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
+          Cash out or buy airtime
+        </Link>
       )}
     </section>
   );

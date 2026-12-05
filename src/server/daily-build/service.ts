@@ -46,7 +46,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image" | "already_counted";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -460,6 +460,67 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     return row;
   });
   return { completion, naira: nairaFor(completion.streak, dailySettings(env)) };
+}
+
+// ---------------------------------------------------------------- recover a day that went on-chain but wasn't counted
+
+export interface RecoverDeps extends CompleteDeps {
+  /** The person's `DayCompleted` transactions on the daily contract since a time, newest first. */
+  findLogs: (daily: Address, account: Address, since: Date) => Promise<Array<{ txHash: Hex; day: number }>>;
+}
+
+export type Recovered = { state: "counted"; done: Awaited<ReturnType<typeof completeDay>> } | { state: "already" | "none" | "pending" };
+
+/** Why a transaction can't be this project's day, which is expected while trying each one against each project. */
+const NOT_THIS_ONE: DailyErrorCode[] = ["mismatch", "no_completion", "wrong_day", "deploy_failed", "tx_used", "not_found"];
+
+/**
+ * A person sent `GoodBuildDaily.complete` but the day wasn't counted (the page was closed, a node lagged, the server
+ * errored): the chain still has the transaction, and it can't be sent again for the same product. Finds today's
+ * completions for their wallet, newest first, and counts the first one that matches one of their uncounted daily
+ * projects (the CREATE2 address checks it, as in `completeDay`). Idempotent: `completeDay` is keyed by the transaction
+ * and by the person's day, so a repeat counts nothing twice. Cheap when there is nothing to recover: it asks the chain
+ * only when the person has an uncounted daily project from the last two days.
+ */
+export async function recoverDay(db: Db, user: { id: string; wallet: string }, deps: RecoverDeps): Promise<Recovered> {
+  const env = deps.env ?? process.env;
+  const now = deps.now ?? new Date();
+  if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
+  const daily = dailyContractAddress(CHAIN_ID, env);
+  if (!daily) throw new DailyError("no_contract", "The 28-day build isn't set up on Celo yet.");
+  await verifiedRoot(db, user, deps.readIdentity, now);
+  if ((await dailyStatus(db, user.id, now, env)).doneToday) return { state: "already" };
+
+  const candidates = (
+    await db
+      .select({ id: projects.id, templateId: projects.templateId })
+      .from(projects)
+      .where(and(eq(projects.ownerId, user.id), sql`${projects.templateId} like ${`${DAILY_TEMPLATE_PREFIX}%`}`, sql`${projects.createdAt} > ${new Date(now.getTime() - 48 * 3600_000)}`, sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
+      .orderBy(desc(projects.createdAt))
+      .limit(6)
+  ).flatMap((p) => {
+    const build = productForProject(p.templateId);
+    return build ? [{ id: p.id, day: build.day }] : [];
+  });
+  if (!candidates.length) return { state: "none" };
+
+  const days = new Set<number>(candidates.map((c) => c.day));
+  const logs = (await deps.findLogs(daily, getAddress(user.wallet), gdDayStart(now))).filter((l) => days.has(l.day)).slice(0, 6);
+  let pending = false;
+  for (const log of logs) {
+    for (const project of candidates.filter((c) => c.day === log.day)) {
+      try {
+        const done = await completeDay(db, user, { projectId: project.id, txHash: log.txHash }, deps);
+        return { state: "counted", done };
+      } catch (error) {
+        if (!(error instanceof DailyError)) throw error;
+        if (error.code === "done_today") return { state: "already" };
+        if (error.code === "pending") pending = true;
+        else if (!NOT_THIS_ONE.includes(error.code)) throw error;
+      }
+    }
+  }
+  return { state: pending ? "pending" : "none" };
 }
 
 // ---------------------------------------------------------------- payouts

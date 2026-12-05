@@ -30,6 +30,9 @@ describe("cleanName", () => {
     expect(cleanName("On it. G$ is an ERC-20 on Celo, so the contract takes the token")).toBeNull();
     expect(cleanName("<script>alert(1)</script>")).toBeNull();
     expect(cleanName("https://evil.example")).toBeNull();
+    // A build error is never a name (D211).
+    expect(cleanName("Missing BellJara683Abi export")).toBeNull();
+    expect(cleanName("BellJara683Abi")).toBeNull();
   });
 });
 
@@ -65,5 +68,17 @@ describe("nameProject", () => {
     const before = await nameOf(a);
     await nameProject(db, replying("Sure! Here is a great name for your application, it is"), { projectId: a, userId, prompt: "x", funding: "free" });
     expect(await nameOf(a)).toBe(before);
+  });
+
+  it("never names a 28-day build, and never names from an automatic fix prompt (D211)", async () => {
+    const daily = await project("Tip jar for the coach");
+    await db.update(projects).set({ name: "Bell Jar", templateId: "daily:tip-jar" }).where(eq(projects.id, daily));
+    const error = "Automatic check: the preview showed this error right after the last build. Fix it:\nMissing BellJara683Abi export\nMissing BellJara683Abi export";
+    expect(await nameProject(db, replying("Missing BellJara683Abi export"), { projectId: daily, userId, prompt: error, funding: "free" })).toBeNull();
+    expect(await nameOf(daily)).toBe("Bell Jar");
+    const plain = await project("A plain project");
+    const before = await nameOf(plain);
+    expect(await nameProject(db, replying("Club Fund"), { projectId: plain, userId, prompt: error, funding: "free" })).toBeNull();
+    expect(await nameOf(plain)).toBe(before);
   });
 });

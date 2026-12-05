@@ -98,7 +98,9 @@ describe("the form", () => {
   });
   it("says how much more G$ is needed", () => {
     render(<AirtimeView state={{ kind: "form", form: patchForm(newForm({ ...base, balanceGd: 1_200, phone: "08031234567" }), { amount: 500 }) }} h={H} />);
-    expect(screen.getByText("You have 1,200 G$. You need about 2,058 G$ more.")).toBeInTheDocument();
+    expect(screen.getByText("You need about 3,258 G$ for ₦500 airtime; you have 1,200 G$.")).toBeInTheDocument();
+    // Nothing to tap that would only fail.
+    expect(screen.getByRole("button", { name: /Buy/ })).toBeDisabled();
   });
   it("shows a problem in plain words", () => {
     render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled it in your wallet. Nothing was sent." } }} h={H} />);

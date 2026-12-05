@@ -1,6 +1,7 @@
 import "server-only";
 
-import { encodeFunctionData, type Address, type Hex } from "viem";
+import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from "viem";
+import { celo } from "viem/chains";
 
 import { modelClient } from "@/server/agent";
 import { readGoodIdentityOnCelo } from "@/server/goodid";
@@ -14,12 +15,12 @@ import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
 import { claimHackathonPostBonus } from "./hackathon-bonus";
 import { dailyBuildEnabled } from "./rules";
-import { DAILY_ABI, readCompletion } from "./contract";
+import { DAILY_ABI, findCompletions, readCompletion } from "./contract";
 import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
 import { runTapExtras } from "./tap-extras";
 import { prepareDailyVote, type VoteDeps } from "./vote";
-import { CHAIN_ID, DailyError, prepareDay, type DailyTx } from "./service";
+import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, type completeDay, type DailyTx } from "./service";
 
 /** The live wiring the API routes use: Celo, the turn pipeline, the gas wallet and the rewards wallet. */
 
@@ -59,7 +60,41 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
   return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted };
 }
 
-export const completionReader = (daily: Address, hash: Hex) => readCompletion(publicClientFor(CHAIN_ID) as never, daily, hash);
+/**
+ * The Celo reader for counting a day. The default public node is load-balanced and some of its nodes lag, so a receipt
+ * can be found on one and its block missing on the next. Tries CELO_RPC_URL, any extras in DAILY_RPC_FALLBACKS (comma
+ * separated), then two public nodes, and `readCompletion` retries a missing block itself. Only the daily reader uses
+ * this: `publicClientFor` is shared with deploys.
+ */
+export function dailyReadClient() {
+  const urls = [process.env.CELO_RPC_URL, ...(process.env.DAILY_RPC_FALLBACKS ?? "").split(","), "https://forno.celo.org", "https://rpc.ankr.com/celo"].map((u) => u?.trim()).filter((u): u is string => Boolean(u));
+  return createPublicClient({ chain: celo, transport: fallback([...new Set(urls)].map((u) => http(u, { retryCount: 1, timeout: 12_000 }))) });
+}
+
+export const completionReader = (daily: Address, hash: Hex) => readCompletion(dailyReadClient() as never, daily, hash);
+
+const findLogs = (daily: Address, account: Address, since: Date) => findCompletions(dailyReadClient() as never, daily, account, since);
+
+/** What the day's reply says once it is counted: paid, and the app published with its vote planned (D208). Never throws past the day. */
+export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>) {
+  let reward;
+  try {
+    reward = await payDay(db, done.completion.id, payDeps());
+  } catch (error) {
+    console.error("[daily-build] payout failed; the day still counts", error);
+    reward = { status: "needs_review" as const, amountGd: 0 };
+  }
+  // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
+  const extras = await tapExtras(db, user, done);
+  return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
+}
+
+/** Count a day that is on Celo but was never counted, then pay it (see `recoverDay`). `reply` is what the complete route sends. */
+export async function recoverAndPay(db: Db, user: { id: string; wallet: string }) {
+  const r = await recoverDay(db, user, { readIdentity, readCompletion: completionReader, prepare: prepareFor(db, user), findLogs });
+  if (r.state !== "counted") return { state: r.state } as const;
+  return { state: "counted", reply: await payAndExtras(db, user, r.done) } as const;
+}
 
 /**
  * The FlowState vote that rides along with the build tap (D208): planned here, signed by the person's own wallet.

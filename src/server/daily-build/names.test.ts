@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { slugProblem } from "@/lib/published-host";
 import { DAILY_BUILDS } from "@/server/agent/daily-builds";
 
-import { ADJECTIVES, FLAVOURS, KINDS, cleanName, contractNameFor, kindsFor, nameCandidate, pascalCase, pickName, suffixFor } from "./names";
+import { ADJECTIVES, FLAVOURS, KINDS, cleanName, contractNameFor, kindsFor, nameCandidate, pascalCase, pickName, suffixFor, usesOnlyGeneratedWords } from "./names";
 
 const SOLIDITY_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const SOLIDITY_KEYWORDS = new Set(["contract", "function", "library", "interface", "import", "pragma", "returns", "event", "error", "mapping", "address", "uint", "int", "bool", "string", "bytes", "public", "private", "internal", "external", "view", "pure", "payable", "constructor", "new", "delete", "this", "super", "is", "using", "struct", "enum", "emit", "revert", "require", "assert", "if", "else", "for", "while", "do", "return", "type", "var", "abstract", "virtual", "override"]);
@@ -118,5 +118,26 @@ describe("daily name generator", () => {
     expect(everything.contractName).toMatch(SOLIDITY_IDENT);
     // A taken slug counts as a clash too.
     expect(pickName(input("p"), new Set([first.slug])).name).not.toBe(first.name);
+  });
+});
+
+describe("a name is only ever words (D211)", () => {
+  it("generated names use only the curated words, never an error or an identifier", () => {
+    for (const b of DAILY_BUILDS) {
+      for (let i = 0; i < 60; i++) {
+        for (const attempt of [0, 1, 4, 7]) {
+          const { name } = nameCandidate({ seed: `person-${i}`, day: b.day, productId: b.id, productName: b.name }, attempt);
+          expect(usesOnlyGeneratedWords(name, b.id, b.name)).toBe(true);
+          expect(cleanName(name)).toBe(name);
+        }
+      }
+    }
+  });
+
+  it("refuses a pasted build error as a typed name", () => {
+    expect(cleanName("Missing BellJara683Abi export")).toBeNull();
+    expect(cleanName("Cannot find module './BellJar'")).toBeNull();
+    expect(cleanName("My Bell Jar")).toBe("My Bell Jar");
+    expect(usesOnlyGeneratedWords("Missing BellJara683Abi export", "tip-jar", "Tip Jar")).toBe(false);
   });
 });

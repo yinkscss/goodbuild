@@ -96,7 +96,7 @@ export function readForm(f: AirtimeForm) {
   const amountOk = f.amount !== null && Number.isInteger(f.amount) && f.amount >= AIRTIME_MIN && f.amount <= AIRTIME_MAX;
   const estimate = f.amount && f.ngnPerGd ? f.amount / f.ngnPerGd : null;
   const missing = estimate !== null && f.balanceGd !== null && estimate > f.balanceGd ? estimate - f.balanceGd : 0;
-  return { phone, amountOk, estimate, missing, ready: Boolean(phone && amountOk && f.network) };
+  return { phone, amountOk, estimate, missing, short: missing > 0, ready: Boolean(phone && amountOk && f.network) };
 }
 
 export function stepFor(status: AirtimeStatus): AirtimeStep {
@@ -185,12 +185,12 @@ function Form({ f, h }: { f: AirtimeForm; h: AirtimeHandlers }) {
           <span className="text-grey-600">It costs about</span>
           <b className="font-display text-lg tracking-[-.02em]">{r.estimate === null ? "—" : gdText(r.estimate)}</b>
         </div>
-        {f.balanceGd !== null && <p className={cn("mt-1 text-xs", r.missing > 0 ? "text-warning" : "text-grey-600")}>{r.missing > 0 ? `You have ${gdText(f.balanceGd)}. You need about ${gdText(r.missing)} more.` : `You have ${gdText(f.balanceGd)}.`}</p>}
+        {f.balanceGd !== null && <p className={cn("mt-1 text-xs", r.missing > 0 ? "text-warning" : "text-grey-600")}>{r.short && r.estimate !== null && f.amount ? `You need about ${gdText(r.estimate)} for ${naira(f.amount)} airtime; you have ${gdText(f.balanceGd)}.` : `You have ${gdText(f.balanceGd)}.`}</p>}
       </div>
 
       {f.error && <Problem text={f.error} />}
 
-      <button type="submit" disabled={!r.ready} className={cn(BTN, "py-2 text-base")}>
+      <button type="submit" disabled={!r.ready || r.short} className={cn(BTN, "py-2 text-base")}>
         <span className="text-left">
           {r.ready && f.amount ? `Buy ${naira(f.amount)} airtime` : "Buy airtime"}
           {r.ready && f.network && <span className="block text-xs font-medium opacity-80">for {labelOf(f.network)} · {r.phone}</span>}

@@ -1,5 +1,8 @@
 export type NavKey = "home" | "daily" | "templates" | "hackathon" | "deployments" | "referrals" | "credits" | "settings";
 
+/** Opens the 28-day build page with the cash-out sheet already open: the one Cash out link every screen size uses. */
+export const CASH_OUT_HREF = "/home/daily?cashout=1";
+
 /** The app's places, shared by the desktop sidebar and the phone menu. */
 export const NAV: { key: NavKey; label: string; href: string }[] = [
   { key: "home", label: "Home", href: "/home" },
