@@ -24,6 +24,14 @@ export interface RunResult {
   reward: { status: string; amountGd: number; reason?: string; txHash?: string };
 }
 
+/** The FlowState vote the server planned for this wallet to sign (D208). */
+interface DailyVotePlan {
+  id: string;
+  to: `0x${string}`;
+  data: Hex;
+  chainId: number;
+}
+
 const STEPS: RunStep[] = [
   { key: "edit", title: "Making your changes", detail: "Your name, colour and words go straight in", state: "pending" },
   { key: "check", title: "Quick check", detail: "The finished product with your changes", state: "pending" },
@@ -77,6 +85,23 @@ export function useDailyRun() {
   const appName = React.useRef<string | null>(null);
 
   const mark = (key: RunStep["key"], state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, ...(detail ? { detail } : {}) } : x)));
+
+  /** Sign the planned FlowState vote with the person's own wallet. Silent on every failure: it is never part of the day. */
+  const castVote = React.useCallback(
+    async (vote: DailyVotePlan) => {
+      try {
+        const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
+        if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+        const client = await auth.getWalletClient();
+        const hash = await client.sendTransaction({ account: wallet, chain: celo, to: vote.to, data: vote.data });
+        await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 120_000 });
+        await post("/api/daily/vote", { id: vote.id, txHash: hash });
+      } catch (e) {
+        console.warn("[daily] vote not sent", (e as Error).message);
+      }
+    },
+    [auth],
+  );
 
   const run = React.useCallback(
     async (input: { day: number; name: string; changes: Record<string, string> }) => {
@@ -137,9 +162,9 @@ export function useDailyRun() {
 
         // 4. The server counts it (once it is a few blocks deep) and pays.
         mark("pay", "run");
-        let done: { streak: number; naira: number; reward: RunResult["reward"] } | null = null;
+        let done: { streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null } | null = null;
         for (let i = 0; i < 40 && !done; i++) {
-          const r = await post<{ streak: number; naira: number; reward: RunResult["reward"] }>("/api/daily/complete", { projectId, txHash: hash });
+          const r = await post<{ streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null }>("/api/daily/complete", { projectId, txHash: hash });
           if (r.ok) done = r.json;
           else if (r.status === 202) await wait(3000);
           else throw new Error(r.json.message ?? "We couldn't count today's build.");
@@ -148,14 +173,20 @@ export function useDailyRun() {
         save(projectId, null);
         mark("pay", done.reward.status === "confirmed" ? "ok" : "skipped", done.reward.status === "confirmed" ? `${Math.round(done.reward.amountGd).toLocaleString("en-US")} G$ sent to your wallet` : "Your day counts. The G$ reward is paused right now.");
 
-        // 5. Publish, so there is a link to share. A failure here never undoes the day.
-        let url: string | null = null;
-        let pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slug.current ?? slugFor(input.name), confirmed: true });
-        // Someone else already holds that address: try once more with a random ending.
-        if (!pub.ok && slug.current) pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
-        if (pub.ok && pub.json.url) url = pub.json.url;
+        // 5. The server already published the app with the count (D208). Only if that didn't happen (an older server, or the
+        // publish failed there) is it tried from here. A failure never undoes the day.
+        let url: string | null = done.url ?? null;
+        if (!url) {
+          let pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slug.current ?? slugFor(input.name), confirmed: true });
+          // Someone else already holds that address: try once more with a random ending.
+          if (!pub.ok && slug.current) pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
+          if (pub.ok && pub.json.url) url = pub.json.url;
+        }
         setResult({ projectId, streak: done.streak, naira: done.naira, url, name: appName.current ?? input.name, reward: done.reward });
         project.current = null;
+
+        // 6. The FlowState vote rides along (D208). Best effort and not awaited: it can't delay the result or fail the day.
+        if (done.vote) void castVote(done.vote);
       } catch (e) {
         const text = (e as Error).message ?? "";
         setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
@@ -164,7 +195,7 @@ export function useDailyRun() {
         setRunning(false);
       }
     },
-    [auth, claimUbi],
+    [auth, claimUbi, castVote],
   );
 
   return { steps, error, result, running, run };

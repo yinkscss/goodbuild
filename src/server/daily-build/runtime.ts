@@ -6,12 +6,16 @@ import { modelClient } from "@/server/agent";
 import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
-import { sponsorDeployFee } from "@/server/gas-grant/deploy-grant";
+import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
+import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, sponsorDeployFee } from "@/server/gas-grant/deploy-grant";
+import { ensureGas } from "@/server/gas-grant/grant";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
 import { DAILY_ABI, readCompletion } from "./contract";
 import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
+import { runTapExtras } from "./tap-extras";
+import { prepareDailyVote, type VoteDeps } from "./vote";
 import { CHAIN_ID, DailyError, prepareDay, type DailyTx } from "./service";
 
 /** The live wiring the API routes use: Celo, the turn pipeline, the gas wallet and the rewards wallet. */
@@ -44,6 +48,25 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
 }
 
 export const completionReader = (daily: Address, hash: Hex) => readCompletion(publicClientFor(CHAIN_ID) as never, daily, hash);
+
+/**
+ * The FlowState vote that rides along with the build tap (D208): planned here, signed by the person's own wallet.
+ * The network fee for it is covered from the gas wallet like the deploy's, within the same per-person daily limit.
+ */
+export const voteFor = (db: Db, user: { id: string; wallet: string }) => (completion: { id: string; gdDay: string }) => {
+  const client = publicClientFor(FLOWSTATE_CHAIN_ID) as unknown as VoteDeps["client"];
+  return prepareDailyVote(db, user, completion, {
+    client,
+    ensureGas: async (needWei) => {
+      const rule = { reason: "deploy" as const, targetWei: needWei, planKey: `daily-vote:${completion.id}`, dayLimit: DEPLOY_GRANTS_PER_DAY, scope: "person" as const, dayBudgetWei: DEPLOY_DAY_BUDGET_WEI };
+      await ensureGas(db, user, needWei, "deploy", gasGrantDeps(), rule);
+    },
+  });
+};
+
+/** Publish the product as an app and plan the vote, after the day is counted and paid (D208). Never throws. */
+export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }) =>
+  runTapExtras(db, user, done, { vote: voteFor(db, user) });
 
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd });
 

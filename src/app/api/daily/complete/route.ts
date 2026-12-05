@@ -3,10 +3,11 @@ import { z } from "zod";
 
 import { errorResponse, requireSession } from "@/server/auth/http";
 import { getDb } from "@/server/db/client";
-import { completionReader, dailyErrorResponse, payDeps, prepareFor, readIdentity } from "@/server/daily-build/runtime";
+import { completionReader, dailyErrorResponse, payDeps, prepareFor, readIdentity, tapExtras } from "@/server/daily-build/runtime";
 import { completeDay, payDay } from "@/server/daily-build/service";
 
-export const maxDuration = 60;
+// The count and the reward come first; publishing the app (a build) and planning the vote follow.
+export const maxDuration = 120;
 
 const body = z.object({ projectId: z.string().uuid(), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
 
@@ -29,7 +30,9 @@ export async function POST(request: Request) {
         console.error("[daily-build] payout failed; the day still counts", error);
         reward = { status: "needs_review" as const, amountGd: 0 };
       }
-      return NextResponse.json({ streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward });
+      // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
+      const extras = await tapExtras(db, session.user, done);
+      return NextResponse.json({ streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote });
     } catch (error) {
       const r = dailyErrorResponse(error);
       if (r) return NextResponse.json(r.body, { status: r.status });
