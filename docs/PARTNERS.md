@@ -17,6 +17,9 @@ proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc:
 - **Jara's side:** merge #6, set `PARTNER_KEYS=goodbuild:<sha256 of the key>`, optionally `PARTNER_DAILY_NGN` (default ₦200,000 a day across our orders), and keep bills live.
 - **Not verified:** the API on Jara's production server (it exists only in the PR until they merge and deploy it), and a real purchase on Celo.
 
+## Partner integration pages
+Per-partner pages for the partners' engineers (what we call, what they expose, auth, shapes, errors, tests): [partners/README.md](partners/README.md).
+
 ## GoodCash: cash out G$ to a Nigerian bank (D179, D210)
 - **What:** GoodCash (open source, `github.com/OtowoSamuel/goodcash`, partner docs in `docs/partners/`) converts the G$ itself. The person's own wallet signs ONE `G$.transferAndCall(GoodCashRouterV2, amount, data)` on Celo; the router swaps and pays the bank, and any surplus goes back. GoodCash checks the person is GoodDollar-verified (`not_verified`).
 - **Where we use it:** ambassador payouts (D179, Referrals page) and the 28-day streak's cash-out sheet (D210, the default; `CASHOUT_PROVIDER=paycrest` switches the streak back to the Paycrest path). One client, `src/server/goodcash/client.ts`; one transaction check, `checkCashOutTx`.
