@@ -8,13 +8,14 @@ import { ArrowRight, Check, Lock, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
 import { useNameGuard } from "./name-gate";
+import { VerifyStep } from "./verify-step";
 import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-daily";
 
 /**
  * The 28-day build's main page (D205): the streak and earnings, one big card for today, and a small strip of days.
  * Everything here is `min-w-0` and wraps instead of scrolling sideways, so it fits a 360 px phone.
  */
-export function StreakView({ data, onOpenDay, onCashOut, onReload }: { data: DailyJson; onOpenDay: (day: number) => void; onCashOut: () => void; onReload?: () => void }) {
+export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }: { data: DailyJson; onOpenDay: (day: number) => void; onCashOut: () => void; onReload?: () => void; onVerified?: () => unknown }) {
   const { status, products } = data;
   const [all, setAll] = React.useState(false);
   const byDay = (day: number | null) => (day ? products.find((p) => p.day === day) : undefined);
@@ -28,7 +29,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload }: { data: Dai
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       <Scoreboard data={data} onCashOut={onCashOut} />
-      <TodayCard data={data} lastDone={lastDone} next={byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
+      <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
 
       <BonusCards status={status} onClaimed={onReload} />
 
@@ -130,7 +131,7 @@ export function StartDayButton({ day, onStart, disabled }: { day: number; onStar
   );
 }
 
-function TodayCard({ data, lastDone, next, onStart }: { data: DailyJson; lastDone: number | null; next: DailyProductJson | undefined; onStart: () => void }) {
+function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJson; onVerified: () => unknown; lastDone: number | null; next: DailyProductJson | undefined; onStart: () => void }) {
   const { status } = data;
   if (status.nextDay === null)
     return (
@@ -161,8 +162,8 @@ function TodayCard({ data, lastDone, next, onStart }: { data: DailyJson; lastDon
       <p className="eyebrow">Day {status.nextDay} of 28</p>
       <h2 className="display mt-2 text-[28px] leading-[.95] font-extrabold break-words text-violet-ink">{next ? next.name : "Coming soon"}</h2>
       <p className="mt-2 line-clamp-2 text-sm text-grey-600">{next ? next.tagline : "This day's product isn't ready yet."}</p>
-      {!status.verified && <p className="mt-4 rounded-[14px] bg-tint px-3 py-2.5 text-[13px] text-violet">Do your GoodDollar face check first, then come back.</p>}
-      <div className="mt-5">
+      {!status.verified && <VerifyStep onVerified={onVerified} className="mt-4" />}
+      <div className={status.verified ? "mt-5" : "mt-3"}>
         <StartDayButton day={status.nextDay} onStart={onStart} disabled={!next || !status.verified} />
       </div>
     </section>

@@ -3,6 +3,14 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { StreakView } from "./streak-view";
+
+const verifyHook = vi.hoisted(() => ({ verify: vi.fn(), busy: false, note: null as string | null, showLinkGuide: false, onVerified: null as null | (() => unknown) }));
+vi.mock("@/components/auth/use-goodid-verify", () => ({
+  useGoodIdVerify: (onVerified: () => unknown) => {
+    verifyHook.onVerified = onVerified;
+    return { verify: verifyHook.verify, busy: verifyHook.busy, note: verifyHook.note, showLinkGuide: verifyHook.showLinkGuide };
+  },
+}));
 import type { DailyJson } from "./use-daily";
 
 const products = Array.from({ length: 28 }, (_, i) => ({
@@ -58,9 +66,38 @@ describe("StreakView", () => {
     expect(screen.queryByRole("button", { name: /Start day/ })).toBeNull();
   });
 
-  it("holds the Start button back until the person is verified, and handles all 28 done", () => {
-    const { rerender } = render(<StreakView data={make({ verified: false, streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+  it("when unverified, shows an inline Verify step above a disabled Start, and verifying reloads the status", async () => {
+    const onVerified = vi.fn();
+    verifyHook.busy = false;
+    render(<StreakView data={make({ verified: false, streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} onVerified={onVerified} />);
+    expect(screen.getByText("Verify you're a real person")).toBeInTheDocument();
+    expect(screen.getByText("A quick GoodDollar face check. You only do it once.")).toBeInTheDocument();
+    expect(screen.queryByText(/come back/)).toBeNull();
     expect(screen.getByRole("button", { name: /Start day 1/ })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "Verify with GoodDollar" }));
+    expect(verifyHook.verify).toHaveBeenCalled();
+    // The hook's onVerified is the page's reload, so Start enables without a page reload.
+    verifyHook.onVerified?.();
+    expect(onVerified).toHaveBeenCalled();
+  });
+
+  it("shows Checking… while busy, and the hook's note", () => {
+    verifyHook.busy = true;
+    verifyHook.note = "GoodDollar couldn't verify you.";
+    verifyHook.showLinkGuide = true;
+    render(<StreakView data={make({ verified: false, nextDay: 1, completed: [] })} onOpenDay={vi.fn()} onCashOut={vi.fn()} onVerified={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Checking…" })).toBeDisabled();
+    expect(screen.getByRole("alert")).toHaveTextContent("GoodDollar couldn't verify you.");
+    expect(screen.getByRole("link", { name: "link this one to it" })).toBeInTheDocument();
+    verifyHook.busy = false;
+    verifyHook.note = null;
+    verifyHook.showLinkGuide = false;
+  });
+
+  it("when verified, shows no Verify step and Start is enabled; handles all 28 done", () => {
+    const { rerender } = render(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Verify with GoodDollar" })).toBeNull();
+    expect(screen.getByRole("button", { name: /Start day 3/ })).toBeEnabled();
     rerender(<StreakView data={make({ streak: 28, nextDay: null, doneToday: true, completed: completed(28) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
     expect(screen.getByRole("heading", { name: "You built all 28" })).toBeInTheDocument();
   });
