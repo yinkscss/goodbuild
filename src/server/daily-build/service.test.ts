@@ -17,6 +17,7 @@ vi.mock("server-only", () => ({}));
 import type { Completion } from "./contract";
 import { personalise } from "./rename";
 import { dailyCatalogFor } from "./catalog";
+import { dailyModuleFiles } from "./contract-modules";
 import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
 
@@ -90,7 +91,9 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     expect(p.name).not.toBe(build.name);
     expect(p.name).toBe(r.name);
     const [v] = await db.select().from(versions).where(eq(versions.projectId, r.projectId));
-    expect(v.files).toEqual(personalise(build, assembleProduct(build), chooseExpected(r)).files);
+    const expected = personalise(build, assembleProduct(build), chooseExpected(r));
+    // The product as designed under their name, plus the ABI modules the builder would have written (D212).
+    expect(v.files).toEqual({ ...expected.files, ...(await dailyModuleFiles(build, assembleProduct(build), expected.contract)) });
     await expect(startDay(db, u, { day: 5, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) })).rejects.toMatchObject({ code: "wrong_day" });
   });
 

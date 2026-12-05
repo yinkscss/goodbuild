@@ -459,6 +459,20 @@ export function mentionsGd(text: string): boolean {
   return /G\$|\bgood ?dollars?\b|\bgooddollar\b/i.test(text);
 }
 
+/**
+ * The non-test contracts in a compile that have bytecode (so not interfaces or abstract ones): what `checkContracts`
+ * reports as `contracts`, and so what the builder writes an ABI module for. For callers that need the modules without
+ * the guardrail checks (the 28-day build's start, D212).
+ */
+export function deployableContracts(output: { contracts?: SolcOutput["contracts"] }): Array<{ name: string; file: string; abi: unknown[] }> {
+  const out: Array<{ name: string; file: string; abi: unknown[] }> = [];
+  for (const [file, byName] of Object.entries(output.contracts ?? {})) {
+    if (!file.startsWith("contracts/") || isTestFile(file)) continue;
+    for (const [name, c] of Object.entries(byName)) if (c.evm?.bytecode?.object) out.push({ name, file, abi: c.abi });
+  }
+  return out;
+}
+
 export async function checkContracts(files: Record<string, string>, options: ContractCheckOptions = {}): Promise<CheckReport> {
   const sources = Object.fromEntries(Object.entries(files).filter(([p]) => p.startsWith("contracts/") && p.endsWith(".sol")));
   if (!Object.keys(sources).length) return { ok: true, errors: [], warnings: [], contracts: [] };
