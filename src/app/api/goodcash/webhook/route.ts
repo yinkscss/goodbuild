@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db/client";
 import { applyWebhookCashOut } from "@/server/ambassador/cashout";
+import { applyWebhook as applyStreakWebhook } from "@/server/cashout/goodcash";
 import { cashOutMode, type GcCashOut } from "@/server/goodcash/client";
 import { verifyGoodCashSignature } from "@/server/goodcash/webhook";
 
@@ -18,7 +19,9 @@ export async function POST(request: Request) {
   // A test event never touches a live cash out, and the other way round.
   if ((event.mode && event.mode !== mode) || !event.type?.startsWith("cashout.") || event.type === "cashout.test" || !event.data?.id) return NextResponse.json({ ok: true });
   try {
-    await applyWebhookCashOut(await getDb(), event.data);
+    // An id belongs to one of the two: an ambassador's payout (D179) or a streak cash out (D207).
+    const db = await getDb();
+    if (!(await applyWebhookCashOut(db, event.data))) await applyStreakWebhook(db, event.data);
   } catch (e) {
     console.error("[goodcash webhook]", e);
     return NextResponse.json({ error: "Try again" }, { status: 500 }); // GoodCash retries

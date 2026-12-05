@@ -189,7 +189,7 @@ function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut,
       {result.url && <p className="mt-3 truncate font-mono text-xs text-grey-600">{result.url}</p>}
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">
         <span className="font-semibold">Cash out to your bank</span>
-        <span className="block text-xs text-grey-600">From {naira(minNaira)}, straight from your own wallet.</span>
+        <span className="block text-xs text-grey-600">Straight from your own wallet, in one tap.</span>
       </button>
       <button type="button" onClick={onBack} className="mt-3 px-3 py-3 text-sm font-semibold text-violet">
         Back

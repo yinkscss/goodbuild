@@ -4,12 +4,12 @@ import userEvent from "@testing-library/user-event";
 
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => ({}) }));
 
-import { CashOutView, type CashOutHandlers, type CashOutState, type Summary } from "./cash-out";
+import { CashOutView, type CashOutHandlers, type CashOutState, type GoodCashSummary, type PaycrestSummary } from "./cash-out";
 
 const account = { institution: "GTBINGLA", institutionName: "GTBank", last4: "7890", accountName: "ADA OBI" };
-const summary: Summary = { open: true, account, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000, ngnPerGd: 0.1535, airtime: true };
+const summary: PaycrestSummary = { open: true, account, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000, ngnPerGd: 0.1535, airtime: true };
 const noop = () => {};
-const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop, onAirtime: noop };
+const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onAmountG: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop, onAirtime: noop };
 
 describe("the airtime entry in the cash-out sheet", () => {
   it("shows when airtime is on, opens the airtime step, and never names the provider", async () => {
@@ -40,5 +40,53 @@ describe("the airtime entry in the cash-out sheet", () => {
       expect(screen.queryByRole("button", { name: /Buy airtime/ })).toBeNull();
       unmount();
     }
+  });
+});
+
+const gc: GoodCashSummary = { provider: "goodcash", open: true, account, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, networkFeeOk: true, active: null, airtime: true };
+const quote = {
+  amountG: 52_000, naira: 6_281, feePercent: 1, expiresAt: "2099-01-01T00:00:00.000Z", enough: true, minimumG: 5_050,
+  fees: [
+    { key: "gooddollar_contribution", label: "GoodDollar exit contribution (10%)", naira: 798 },
+    { key: "goodcash_fee", label: "Service fee (1%)", naira: 72 },
+    { key: "payout_fee", label: "Bank transfer fee", naira: 31 },
+  ],
+};
+
+describe("the streak cash-out sheet (D207)", () => {
+  it("shows every fee line with its naira, then what the bank gets, and never names the provider", async () => {
+    const onCashOut = vi.fn();
+    const { container } = render(<CashOutView state={{ kind: "ready-gc", summary: gc, amountG: 52_000, quote, quoting: false, editing: false }} h={{ ...H, onCashOut }} airtime />);
+    for (const f of quote.fees) expect(screen.getByText(f.label)).toBeInTheDocument();
+    expect(container.textContent).toContain("−₦798");
+    expect(container.textContent).toContain("−₦72");
+    expect(container.textContent).toContain("−₦31");
+    expect(container.textContent).toContain("₦6,281");
+    expect(container.textContent).not.toMatch(/goodcash|paycrest|jara/i);
+    await userEvent.click(screen.getByRole("button", { name: /Cash out ₦6,281/ }));
+    expect(onCashOut).toHaveBeenCalled();
+  });
+
+  it("disables the button while the quote loads, and when GoodCash says the amount is too small", () => {
+    const { unmount } = render(<CashOutView state={{ kind: "ready-gc", summary: gc, amountG: 52_000, quote: null, quoting: true, editing: false }} h={H} airtime={false} />);
+    expect(screen.getByRole("button", { name: /to GTBank/ })).toBeDisabled();
+    unmount();
+    render(<CashOutView state={{ kind: "ready-gc", summary: gc, amountG: 5_050, quote: { ...quote, enough: false }, quoting: false, editing: false }} h={H} airtime={false} />);
+    expect(screen.getByRole("button", { name: /to GTBank/ })).toBeDisabled();
+  });
+
+  it("says when cash out opens until the minimum is reached", () => {
+    render(<CashOutView state={{ kind: "ready-gc", summary: { ...gc, balanceGd: 4_170, balanceNaira: 640 }, amountG: 4_170, quote: null, quoting: false, editing: false }} h={H} airtime={false} />);
+    expect(screen.getByText("Cash out opens at ₦776")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Cash out/ })).toBeNull();
+  });
+
+  it("offers a verify link for a lapsed face check, and a plain message for an expired order", () => {
+    const { container, unmount } = render(<CashOutView state={{ kind: "ready-gc", summary: gc, amountG: 52_000, quote, quoting: false, editing: false, error: "Your GoodDollar face check has run out.", errorCode: "not_verified" }} h={H} airtime={false} />);
+    expect(screen.getByRole("link", { name: /Verify again/ })).toHaveAttribute("href", "https://wallet.gooddollar.org");
+    unmount();
+    const r = render(<CashOutView state={{ kind: "progress", step: "expired", amount: 6_281, account }} h={H} airtime={false} />);
+    expect(r.container.textContent).toMatch(/timed out/i);
+    expect(container.textContent).not.toMatch(/goodcash/i);
   });
 });

@@ -2,6 +2,9 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The streak cashes out through GoodCash (4 Dec 2026, D207, branch `claude/streak-cashout-goodcash`)
+- The 28-day cash-out sheet now uses GoodCash (one `transferAndCall`, fees shown line by line, minimum read live). Paycrest + `GoodBuildCashout` stay in the code behind `CASHOUT_PROVIDER=paycrest` (default `goodcash`, runtime). Code: `src/server/cashout/goodcash.ts`, `src/lib/cashout/streak-goodcash.ts`, `src/components/daily/cash-out.tsx`, `/api/cashout/{summary,quote,banks,account,start,status}`; migration `0041` (`streak_cashouts`, `cashout_accounts.provider`). Previews: `/dev/preview?cashout=ready|quoting|edit|short|not-verified|fees-changed|wallet|converting|paid|refunded|expired|...`. **Not verified:** a real live cash out, `GOODCASH_WEBHOOK_SECRET` on the server, saved Paycrest banks must be re-added.
+
 ## Streak first and a simple 28-day page (4 Dec 2026, D205, branch `claude/streak-page-simple`)
 - Home shows the streak card first; `/home/daily` is streak + earnings, one "Start day N" card, a strip of days and "See all 28" (`src/components/daily/streak-view.tsx`). Fixed the phone overflow (an auto-width grid column). A name gate (#226) belongs on Build today (the real start) and can also wrap `StartDayButton`. No migration.
 - Overflow check: `BASE_URL=... node scripts/check-overflow.mjs` (previews: `/dev/preview?daily=...`) and `--live` with `GB_SESSION` from `scripts/demo-session.mjs` against a dev server with `DAILY_BUILD=on`. **Not checked on a real phone.**

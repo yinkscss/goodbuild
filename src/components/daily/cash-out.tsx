@@ -2,12 +2,15 @@
 
 import * as React from "react";
 import { Dialog as D } from "radix-ui";
-import { createPublicClient, http, maxUint256, parseSignature, type Address, type Hex } from "viem";
+import { createPublicClient, http, maxUint256, parseSignature, parseUnits, type Address, type Hex } from "viem";
 import { celo } from "viem/chains";
 import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "lucide-react";
 
+import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { useAuth } from "@/lib/auth/context";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
+import { endedText, type QuoteView, type StreakStep } from "@/lib/cashout/streak-goodcash";
+import { GOODCASH_ROUTER, TRANSFER_AND_CALL_ABI, checkCashOutTx, type CashOutOrder, type CashOutTx } from "@/lib/goodcash/cashout";
 import { cn } from "@/lib/utils";
 import { AirtimeView, useAirtime } from "./airtime";
 import { BTN, CARD, Problem } from "./sheet-ui";
@@ -26,7 +29,25 @@ export interface Account {
   last4: string;
   accountName: string;
 }
-export interface Summary {
+/** The sheet's numbers when GoodCash pays (D207, the default). The amount is in G$; the minimum is GoodCash's, read live. */
+export interface GoodCashSummary {
+  provider: "goodcash";
+  open: boolean;
+  account: Account | null;
+  balanceGd: number | null;
+  balanceNaira: number | null;
+  ngnPerGd: number | null;
+  minimumG: number | null;
+  maximumG: number | null;
+  defaultAmountG: number;
+  openAtNaira: number | null;
+  networkFeeOk: boolean;
+  /** A cash out whose G$ has gone and that hasn't landed yet: the sheet follows it instead of offering another. */
+  active: { id: string; step: StreakStep; naira: number; bankName: string; accountName: string; last4: string; txHash: string | null } | null;
+  airtime: boolean;
+}
+export interface PaycrestSummary {
+  provider?: "paycrest";
   open: boolean;
   account: Account | null;
   balanceGd: number | null;
@@ -38,13 +59,15 @@ export interface Summary {
   /** The server has Jara's key and airtime isn't switched off (D203). Decided at runtime. */
   airtime: boolean;
 }
-export type Step = "sending" | "converting" | "paid" | "refunded" | "failed";
+export type Summary = GoodCashSummary | PaycrestSummary;
+export type Step = StreakStep;
 export type CashOutState =
   | { kind: "loading" }
   | { kind: "closed" }
   | { kind: "add-bank"; banks: Array<{ code: string; name: string }>; checking: boolean; error?: string }
   | { kind: "confirm-name"; account: Account }
-  | { kind: "ready"; summary: Summary; amount: number; editing: boolean; error?: string }
+  | { kind: "ready"; summary: PaycrestSummary; amount: number; editing: boolean; error?: string }
+  | { kind: "ready-gc"; summary: GoodCashSummary; amountG: number; quote: QuoteView | null; quoting: boolean; editing: boolean; error?: string; errorCode?: string }
   | { kind: "progress"; step: Step; amount: number; account: Account; txHash?: string; waitingForWallet?: boolean };
 
 export interface CashOutHandlers {
@@ -52,6 +75,8 @@ export interface CashOutHandlers {
   onConfirmName: () => void;
   onChangeBank: () => void;
   onAmount: (n: number) => void;
+  /** GoodCash: the amount in G$. */
+  onAmountG: (n: number) => void;
   onToggleEdit: () => void;
   onCashOut: () => void;
   onRetry: () => void;
@@ -97,6 +122,8 @@ export function CashOutView({ state, h, airtime }: { state: CashOutState; h: Cas
       )}
 
       {state.kind === "ready" && <Ready s={state} h={h} />}
+
+      {state.kind === "ready-gc" && <ReadyGoodCash s={state} h={h} />}
 
       {state.kind === "progress" && <Progress s={state} h={h} />}
 
@@ -208,21 +235,119 @@ function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashO
   );
 }
 
-const STEPS: Array<{ key: Exclude<Step, "refunded" | "failed">; label: string; detail: string }> = [
+const gAmount = (n: number) => `${Math.round(n).toLocaleString("en-US")} G$`;
+
+/**
+ * GoodCash's sheet (D207). The amount is in G$ (the whole balance by default). Every fee line is the quote's own, with its
+ * naira, then what the bank gets: the fee shown is the fee charged, because the quote's fee percent goes back with the tap.
+ */
+function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }>; h: CashOutHandlers }) {
+  const { summary, amountG, quote } = s;
+  const account = summary.account!;
+  const min = summary.minimumG ?? 0;
+  const max = Math.min(summary.balanceGd ?? 0, summary.maximumG ?? Infinity);
+  const short = summary.balanceGd !== null && summary.balanceGd < min;
+  const inRange = amountG >= min && amountG <= max;
+  const ok = !short && inRange && !s.quoting && quote !== null && quote.enough && summary.networkFeeOk;
+  return (
+    <>
+      <div className={CARD}>
+        <p className="eyebrow">Your G$ is worth about</p>
+        <p className="mt-1 font-display text-[40px] leading-none tracking-[-.04em] text-violet">{summary.balanceNaira === null ? "—" : naira(summary.balanceNaira)}</p>
+        <button type="button" onClick={h.onChangeBank} className="mt-3 flex w-full items-center gap-2 rounded-[14px] bg-canvas px-3 py-2.5 text-left text-sm">
+          <Landmark className="size-4 text-violet" />
+          <span className="min-w-0 flex-1 truncate">
+            {bankLabel(account)} · <span className="text-grey-600">{account.accountName}</span>
+          </span>
+          <span className="text-xs font-medium text-violet">Change</span>
+        </button>
+      </div>
+
+      {short ? (
+        <div className={CARD}>
+          <p className="font-semibold">Cash out opens at {summary.openAtNaira === null ? gAmount(min) : naira(summary.openAtNaira)}</p>
+          <p className="mt-1 text-sm text-grey-600">
+            {summary.openAtNaira !== null && summary.balanceNaira !== null ? `About ${naira(Math.max(0, summary.openAtNaira - summary.balanceNaira))} to go. ` : ""}Keep your streak and you&apos;ll get there.
+          </p>
+        </div>
+      ) : (
+        <>
+          <div className={CARD} aria-busy={s.quoting}>
+            <p className="eyebrow">Cashing out {gAmount(amountG)}</p>
+            {quote && !s.quoting ? (
+              <dl className="mt-2 grid gap-1.5 text-sm">
+                {quote.fees.map((f) => (
+                  <div key={f.key} className="flex items-baseline justify-between gap-3">
+                    <dt className="min-w-0 text-grey-600">{f.label}</dt>
+                    <dd className="shrink-0 tabular-nums">{f.naira === null ? "" : `−${naira(f.naira)}`}</dd>
+                  </div>
+                ))}
+                <div className="mt-1 flex items-baseline justify-between gap-3 border-t border-hairline pt-2">
+                  <dt className="font-semibold">You get</dt>
+                  <dd className="font-display text-[22px] leading-none tracking-[-.02em] text-violet tabular-nums">{naira(quote.naira)}</dd>
+                </div>
+              </dl>
+            ) : (
+              <div className="mt-3 grid gap-2" aria-hidden>
+                <div className="h-4 animate-pulse rounded bg-tint" />
+                <div className="h-4 animate-pulse rounded bg-tint" />
+                <div className="h-6 w-1/2 animate-pulse rounded bg-tint" />
+              </div>
+            )}
+          </div>
+          <button type="button" disabled={!ok} onClick={h.onCashOut} className={cn(BTN, "py-2 text-base")}>
+            <span className="min-w-0 text-left">
+              Cash out {quote ? naira(quote.naira) : ""}
+              <span className="block truncate text-xs font-medium opacity-80">to {bankLabel(account)}</span>
+            </span>
+            <span className="grid size-11 shrink-0 place-items-center rounded-full bg-pink text-violet-ink">
+              <ArrowRight className="size-5" />
+            </span>
+          </button>
+          {s.editing ? (
+            <label className="grid gap-1 px-1 text-xs font-medium text-grey-600">
+              Amount in G$, from {min.toLocaleString("en-US")} to {Math.floor(max).toLocaleString("en-US")}
+              <input id="cashout-amount" type="number" inputMode="numeric" min={min} max={Math.floor(max)} step={1} value={amountG || ""} onChange={(e) => h.onAmountG(Math.floor(Number(e.target.value)))} className="rounded-[14px] bg-surface px-3.5 py-3 text-[15px] shadow-card outline-none focus-visible:shadow-focus" />
+            </label>
+          ) : (
+            <button type="button" onClick={h.onToggleEdit} className="py-1 text-sm font-medium text-violet">
+              Cash out a different amount
+            </button>
+          )}
+          {!summary.networkFeeOk && <Problem text="Your wallet needs a little CELO to send this. Message us and we'll help." />}
+          <p className="px-1 text-center text-xs text-grey-600">Usually in your bank within minutes. If anything fails, the money comes back to your wallet.</p>
+        </>
+      )}
+      {s.error && (
+        <>
+          <Problem text={s.error} retry={s.errorCode === "not_verified" ? undefined : h.onRetry} />
+          {s.errorCode === "not_verified" && (
+            <a href="https://wallet.gooddollar.org" target="_blank" rel="noreferrer" className={cn(BTN, "no-underline")}>
+              Verify again <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><ArrowRight className="size-4" /></span>
+            </a>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+const STEPS: Array<{ key: Exclude<Step, "refunded" | "failed" | "expired">; label: string; detail: string }> = [
   { key: "sending", label: "Sending", detail: "Your wallet is sending your G$" },
   { key: "converting", label: "Converting", detail: "Turning it into naira" },
   { key: "paid", label: "Paid to your bank", detail: "Check your bank app" },
 ];
 
 function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h: CashOutHandlers }) {
-  if (s.step === "refunded" || s.step === "failed") {
+  if (s.step === "refunded" || s.step === "failed" || s.step === "expired") {
+    const ended = endedText(s.step);
     return (
       <div className={CARD}>
         <span className="grid size-10 place-items-center rounded-full bg-tint text-violet">
           <RotateCcw className="size-5" />
         </span>
-        <p className="mt-3 font-semibold">{s.step === "refunded" ? "Your bank couldn't take it this time" : "That didn't go through"}</p>
-        <p className="mt-1 text-sm text-grey-600">{s.step === "refunded" ? "The money is back in your wallet. Nothing is lost." : "Nothing left your wallet."} You can try again.</p>
+        <p className="mt-3 font-semibold">{ended.title}</p>
+        <p className="mt-1 text-sm text-grey-600">{ended.body}</p>
         <button type="button" onClick={h.onRetry} className={cn(BTN, "mt-4")}>
           Try again <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><RotateCcw className="size-4" /></span>
         </button>
@@ -310,9 +435,38 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     setSummary(s);
     if (!s || !s.open) return setState({ kind: "closed" });
     summaryRef.current = s;
+    if (s.provider === "goodcash" && s.active) {
+      // A cash out is already on its way (the sheet was closed on it): follow it instead of offering another.
+      const a = s.active;
+      const account = { institution: "", institutionName: a.bankName, last4: a.last4, accountName: a.accountName };
+      setState({ kind: "progress", step: a.step, amount: a.naira, account, txHash: a.txHash ?? undefined });
+      return void follow(a.id, a.naira, account, (a.txHash ?? undefined) as Hex | undefined);
+    }
     if (!s.account) return showBanks();
+    if (s.provider === "goodcash") {
+      const canCash = s.minimumG !== null && (s.balanceGd ?? 0) >= s.minimumG;
+      setState({ kind: "ready-gc", summary: s, amountG: s.defaultAmountG, quote: null, quoting: canCash, editing: false });
+      if (canCash) fetchQuote(s.defaultAmountG);
+      return;
+    }
     setState({ kind: "ready", summary: s, amount: s.cashable, editing: false });
   }, []);
+
+  const quoteSeq = React.useRef(0);
+  const quoteTimer = React.useRef<number | undefined>(undefined);
+  const attemptRef = React.useRef<string | null>(null);
+
+  /** GoodCash's quote for an amount, after a short pause while the person is still typing. A newer ask wins. */
+  function fetchQuote(amountG: number, delay = 0) {
+    window.clearTimeout(quoteTimer.current);
+    const seq = ++quoteSeq.current;
+    quoteTimer.current = window.setTimeout(async () => {
+      const res = await fetch(`/api/cashout/quote?amountG=${amountG}`, { credentials: "same-origin" }).catch(() => null);
+      const j = res ? await json<{ quote?: QuoteView }>(res) : { quote: undefined, message: "We can't get the amount right now. Try again in a minute." };
+      if (seq !== quoteSeq.current) return;
+      setState((st) => (st.kind === "ready-gc" && st.amountG === amountG ? { ...st, quote: j.quote ?? null, quoting: false, error: j.quote ? undefined : j.message ?? "We can't get the amount right now. Try again in a minute." } : st));
+    }, delay);
+  }
 
   async function showBanks(error?: string) {
     setState({ kind: "add-bank", banks: [], checking: false, error });
@@ -374,18 +528,83 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     } catch (e) {
       const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
       const sum = summaryRef.current;
-      if (sum) setState({ kind: "ready", summary: sum, amount, editing: false, error: text });
+      if (sum && sum.provider !== "goodcash") setState({ kind: "ready", summary: sum, amount, editing: false, error: text });
     }
   }
 
-  async function follow(id: string, amount: number, account: Account, txHash: Hex) {
+  /**
+   * One tap with GoodCash (D207). The server has made the order and checked the transaction; the browser checks it again
+   * against the amount it asked for, then the person's own wallet signs the single transfer. Once a hash exists nothing
+   * goes back to "ready": the transfer may be on its way, so we only follow its status and never offer a retry.
+   */
+  async function cashOutGoodCash() {
+    const s = state.kind === "ready-gc" ? state : null;
+    if (!s?.summary.account || !s.quote) return;
+    const { account } = s.summary;
+    const { amountG } = s;
+    let quote = s.quote;
+    // An old quote is refreshed first; if the amount moved, the person sees the new one and taps again.
+    if (Date.parse(quote.expiresAt) < Date.now() + 10_000) {
+      setState({ ...s, quoting: true, error: undefined });
+      const res = await fetch(`/api/cashout/quote?amountG=${amountG}`, { credentials: "same-origin" });
+      const j = await json<{ quote?: QuoteView }>(res);
+      if (!j.quote) return setState({ ...s, quoting: false, error: j.message ?? "We can't get the amount right now. Try again in a minute." });
+      quote = j.quote;
+      return setState({ ...s, quote, quoting: false, error: "We updated the amount. Check it and tap again." });
+    }
+    attemptRef.current ??= crypto.randomUUID().replaceAll("-", "");
+    const attemptKey = attemptRef.current;
+    const naira$ = quote.naira;
+    setState({ kind: "progress", step: "sending", amount: naira$, account });
+    let hash: Hex | undefined;
+    let id: string | undefined;
+    try {
+      const res = await fetch("/api/cashout/start", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ amountG, feePercentShown: quote.feePercent, attemptKey }) });
+      const j = await json<{ cashOut?: StartedGc; error?: string }>(res);
+      if (!res.ok || !j.cashOut) {
+        attemptRef.current = null;
+        if (j.error === "fee_mismatch") fetchQuote(amountG);
+        throw new Plain(j.message ?? "Cash out isn't available right now. Try again in a minute.", j.error);
+      }
+      const c = j.cashOut;
+      id = c.cashOut.id;
+      // Our own check, against the amount we asked for, not any figure the server sent back.
+      const check = checkCashOutTx(c.transaction, c.order, parseUnits(String(amountG), 18), { testMode: c.testMode });
+      if (!check.ok) throw new Plain("Something didn't look right with this cash out, so we stopped it. Nothing was sent. Please try again.", "unsafe");
+      if (c.testMode) throw new Plain("Cash out is in practice mode right now, so nothing was sent.", "test_mode");
+      const owner = await auth.ensureWallet();
+      if (owner.chainId !== celo.id) await auth.switchChain(celo.id);
+      const client = await auth.getWalletClient();
+      setState({ kind: "progress", step: "sending", amount: naira$, account, waitingForWallet: true });
+      hash = await client.writeContract({ account: owner.address as Address, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [GOODCASH_ROUTER, check.amountWei, check.data] });
+    } catch (e) {
+      if (!hash) {
+        attemptRef.current = null;
+        const code = e instanceof Plain ? e.code : undefined;
+        const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing was sent from your wallet.";
+        return setState({ ...s, quote, quoting: false, error: text, errorCode: code });
+      }
+    }
+    if (!hash || !id) return;
+    attemptRef.current = null;
+    setState({ kind: "progress", step: "converting", amount: naira$, account, txHash: hash });
+    // Tell GoodCash which transfer it was. If this keeps failing the status poll still finds it by wallet and amount, so just carry on.
+    for (let i = 0; i < 10; i++) {
+      const rep = await fetch("/api/cashout/status", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ id, txHash: hash }) }).catch(() => null);
+      if (rep?.ok) break;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+    await follow(id, naira$, account, hash);
+  }
+
+  async function follow(id: string, amount: number, account: Account, txHash?: Hex) {
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 4000));
-      const res = await fetch(`/api/cashout/status?id=${encodeURIComponent(id)}`, { credentials: "same-origin" });
-      if (!res.ok) continue;
-      const j = await json<{ step: Step }>(res);
-      setState({ kind: "progress", step: j.step, amount, account, txHash });
-      if (j.step === "paid" || j.step === "refunded" || j.step === "failed") return;
+      const res = await fetch(`/api/cashout/status?id=${encodeURIComponent(id)}`, { credentials: "same-origin" }).catch(() => null);
+      if (!res?.ok) continue;
+      const j = await json<{ step: Step; txHash?: string | null; naira?: number }>(res);
+      setState({ kind: "progress", step: j.step, amount: j.naira ?? amount, account, txHash: txHash ?? (j.txHash as Hex | undefined) ?? undefined });
+      if (j.step === "paid" || j.step === "refunded" || j.step === "failed" || j.step === "expired") return;
     }
   }
 
@@ -394,8 +613,12 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     onConfirmName: () => void load(),
     onChangeBank: () => void showBanks(),
     onAmount: (n) => setState((s) => (s.kind === "ready" ? { ...s, amount: n } : s)),
-    onToggleEdit: () => setState((s) => (s.kind === "ready" ? { ...s, editing: !s.editing } : s)),
-    onCashOut: () => void cashOut(),
+    onAmountG: (n) => {
+      setState((s) => (s.kind === "ready-gc" ? { ...s, amountG: n, quote: null, quoting: true, error: undefined, errorCode: undefined } : s));
+      if (n > 0) fetchQuote(n, 450);
+    },
+    onToggleEdit: () => setState((s) => (s.kind === "ready" || s.kind === "ready-gc" ? { ...s, editing: !s.editing } : s)),
+    onCashOut: () => void (state.kind === "ready-gc" ? cashOutGoodCash() : cashOut()),
     onRetry: () => void load(),
     onClose: () => onOpenChange(false),
     onAirtime: air.open,
@@ -419,4 +642,15 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
   );
 }
 
-class Plain extends Error {}
+class Plain extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message);
+  }
+}
+
+interface StartedGc {
+  cashOut: { id: string };
+  transaction: CashOutTx;
+  order: CashOutOrder;
+  testMode: boolean;
+}

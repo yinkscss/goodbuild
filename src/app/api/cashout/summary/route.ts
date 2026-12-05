@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { cashoutContract } from "@/lib/cashout/contract";
 import { errorResponse, requireSession } from "@/server/auth/http";
 import { cashableNaira } from "@/server/cashout/amounts";
+import { summary as goodCashSummary } from "@/server/cashout/goodcash";
+import { cashOutProvider } from "@/server/cashout/provider";
 import { savedAccount, viemCashoutReader } from "@/server/cashout/one-tap";
 import { paycrestEnabled } from "@/server/cashout/paycrest";
 import { getDb } from "@/server/db/client";
@@ -17,6 +19,11 @@ import { jaraEnabled } from "@/server/partners/jara";
 export async function GET() {
   try {
     const session = await requireSession();
+    if (cashOutProvider() === "goodcash") {
+      // D207: the amount is in G$, the minimum is GoodCash's (read live) and the sheet gets the open cash out, if any.
+      const sum = await goodCashSummary(await getDb(), { id: session.user.id, wallet: session.user.wallet });
+      return NextResponse.json({ ...sum, airtime: jaraEnabled() }, { headers: { "Cache-Control": "no-store" } });
+    }
     const s = dailySettings();
     const open = paycrestEnabled() && Boolean(cashoutContract());
     const [account, balance, price] = await Promise.all([
@@ -27,7 +34,7 @@ export async function GET() {
     const gd = balance === null ? null : Number(balance / BigInt(10) ** BigInt(14)) / 10_000;
     const value = gd !== null && price ? Math.floor(gd * price) : null;
     return NextResponse.json(
-      { open, account, balanceGd: gd, balanceNaira: value, ngnPerGd: price, airtime: jaraEnabled(), cashable: value === null ? 0 : cashableNaira(value), minNaira: s.cashOutMinNaira },
+      { provider: "paycrest", open, account, balanceGd: gd, balanceNaira: value, ngnPerGd: price, airtime: jaraEnabled(), cashable: value === null ? 0 : cashableNaira(value), minNaira: s.cashOutMinNaira },
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

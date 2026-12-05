@@ -17,7 +17,7 @@ import { NextStepsPreview } from "./next-steps-preview";
  * MiniPay guide (D88): ?minipay=deploy | publish | ready.
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
- * One-tap cash out (D201): ?cashout=add-bank | confirm | ready | edit | short | error | wallet | converting | paid | refunded | closed.
+ * One-tap cash out (D207, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
  * Airtime for G$ (D203): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
  * 28-day build (D197, D205): ?daily=home | home-done | path | done | deep | fresh | unverified | finished | day | reward.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
