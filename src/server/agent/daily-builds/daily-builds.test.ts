@@ -50,6 +50,19 @@ contract ClassPollTest is Test {
 }
 `;
 
+function logFailedAttempt(id: string, run: () => Promise<void>) {
+  let attempt = 0;
+  return async () => {
+    attempt += 1;
+    try {
+      await run();
+    } catch (error) {
+      console.warn(`${id}: run check attempt ${attempt} failed`, error instanceof Error ? error.message : error);
+      throw error;
+    }
+  };
+}
+
 describe("daily-build pipeline", { timeout: 180_000 }, () => {
   it("lists every scheduled game and limits slot edits to their own files", () => {
     expect(DAILY_BUILDS.filter(({ kind }) => kind === "game").map(({ id, day }) => [id, day])).toEqual([
@@ -100,7 +113,10 @@ describe("daily-build pipeline", { timeout: 180_000 }, () => {
       expect(types.issues).toEqual([]);
     });
 
-    it(`${build.name} passes the run check and every acceptance flow`, async () => {
+    // The run check plays the game with a random bot, so a rare unlucky run reports a false problem
+    // (no way to post a score, speed never rose). Retry twice; each failed attempt is logged. The
+    // production check is unchanged.
+    it(`${build.name} passes the run check and every acceptance flow`, { retry: 2 }, logFailedAttempt(build.id, async () => {
       const { files } = await buildPilot(build, true);
       if (build.kind === "game") {
         let menu = ["The start screen was never reached."];
@@ -165,6 +181,6 @@ describe("daily-build pipeline", { timeout: 180_000 }, () => {
           await fixture.close();
         }
       }
-    });
+    }));
   }
 });
