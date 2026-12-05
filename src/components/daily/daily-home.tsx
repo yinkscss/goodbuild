@@ -9,6 +9,7 @@ import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
 import { StreakView } from "./streak-view";
+import { VerifyStep } from "./verify-step";
 import { naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
 import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
 
@@ -40,23 +41,23 @@ function DailyPath({ initial, preview }: HomeProps) {
     );
 
   const product = open ? data.products.find((p) => p.day === open) : undefined;
-  if (open && product) return <DayView product={product} data={data} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
+  if (open && product) return <DayView product={product} data={data} onVerified={reload} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
 
   return (
     <>
-      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} />
+      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} onVerified={reload} />
       <CashOutSheet open={cashOut} onOpenChange={setCashOut} minNaira={data.status.cashOutMinNaira} />
     </>
   );
 }
 
-function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
+function DayView({ product, data, onVerified, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; onVerified: () => unknown; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
   const [values, setValues] = React.useState<Record<string, string>>(() => Object.fromEntries(product.slots.map((s) => [s.key, s.default])));
   const run = useDailyRun();
   const guard = useNameGuard();
   const isToday = data.status.nextDay === product.day && !data.status.doneToday;
   const builtOn = data.status.completed.find((c) => c.day === product.day);
-  const blocked = !data.status.verified ? "Do your GoodDollar face check first." : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
+  const blocked = !data.status.verified ? "Verify to build today" : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
 
   const result = run.result ?? previewResult;
   if (result) return <Reward product={product} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} />;
@@ -84,6 +85,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
               </p>
             </>
           )}
+          {!data.status.verified && <VerifyStep onVerified={onVerified} className="mt-6" />}
           <div className="mt-6 flex items-center justify-between text-xs text-grey-600">
             <span>Free · earns about {naira(data.status.todayNaira)} in G$</span>
             <span>Celo</span>
