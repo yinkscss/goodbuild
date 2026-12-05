@@ -16,3 +16,6 @@ proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc:
 4. To switch it off without deleting the key: set `JARA_PARTNER=off` in `.env.production` and restart web.
 - **Jara's side:** merge #6, set `PARTNER_KEYS=goodbuild:<sha256 of the key>`, optionally `PARTNER_DAILY_NGN` (default ₦200,000 a day across our orders), and keep bills live.
 - **Not verified:** the API on Jara's production server (it exists only in the PR until they merge and deploy it), and a real purchase on Celo.
+
+## Partner integration pages
+Per-partner pages for the partners' engineers (what we call, what they expose, auth, shapes, errors, tests): [partners/README.md](partners/README.md).
