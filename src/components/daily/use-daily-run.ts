@@ -165,8 +165,9 @@ export function useDailyRun() {
         let done: { streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null } | null = null;
         for (let i = 0; i < 40 && !done; i++) {
           const r = await post<{ streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null }>("/api/daily/complete", { projectId, txHash: hash });
-          if (r.ok) done = r.json;
-          else if (r.status === 202) await wait(3000);
+          // 202 is "still confirming": res.ok is true for it, so it must be checked first.
+          if (r.status === 202) await wait(3000);
+          else if (r.ok && r.json.reward) done = r.json;
           else throw new Error(r.json.message ?? "We couldn't count today's build.");
         }
         if (!done) throw new Error("Your build is on Celo but still confirming. Tap Build today again in a minute.");

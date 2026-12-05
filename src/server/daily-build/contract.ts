@@ -53,7 +53,14 @@ export async function readCompletion(client: ReceiptClient, daily: Address, txHa
   const logs = parseEventLogs({ abi: DAILY_ABI, eventName: "DayCompleted", logs: receipt.logs.filter((l) => l.address.toLowerCase() === daily.toLowerCase()) as never });
   const log = logs[0];
   if (!log) return null;
-  const block = await client.getBlock({ blockNumber: receipt.blockNumber });
+  let block;
+  try {
+    block = await client.getBlock({ blockNumber: receipt.blockNumber });
+  } catch (error) {
+    // A node a block or two behind the one that gave the receipt: still confirming, not a failure.
+    if (/block.*(not be found|not found)/i.test(String((error as Error).message ?? "")) || (error as Error).name === "BlockNotFoundError") return "pending";
+    throw error;
+  }
   const deep = (await client.getBlockNumber()) - receipt.blockNumber >= BigInt(COMPLETION_CONFIRMATIONS);
   const deployed = log.args.deployed && !/^0x0{40}$/i.test(log.args.deployed) ? getAddress(log.args.deployed) : null;
   return { account: getAddress(log.args.account), day: Number(log.args.day), deployed, blockNumber: receipt.blockNumber, at: new Date(Number(block.timestamp) * 1000), pending: !deep };
