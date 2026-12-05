@@ -1,8 +1,12 @@
 import "server-only";
 
+import { sql } from "drizzle-orm";
+
 import { deployableContracts, runSolc } from "@/server/agent/checks";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 import { PLATFORM_DIR, contractModule, contractsIndex } from "@/server/agent/template";
+import type { Db } from "@/server/db/client";
+import { projectFiles } from "@/server/db/schema";
 
 import snapshot from "./contract-abis.json";
 import { renameIdentifiers } from "./rename";
@@ -82,6 +86,20 @@ export async function dailyModuleFiles(build: Pick<DailyBuild, "id">, pristine: 
 export function lacksModules(files: Record<string, string>, contracts: ModuleContract[]): boolean {
   if (!contracts.length) return false;
   return contracts.some((c) => !files[`${PLATFORM_DIR}${c.name}.ts`]?.includes(`export const ${c.name}Abi =`)) || !files[`${PLATFORM_DIR}index.ts`]?.includes("export *");
+}
+
+/**
+ * Put module files into a project's saved files WITHOUT making a version. A new version would change the salt of the
+ * day's CREATE2 deploy (`prepareDay` hashes the project id and current version), and so the address a person has
+ * already signed for. This is what `syncContractModules` does for addresses; `dropOutOfScopeEdits` keeps these paths.
+ */
+export async function writeModuleFiles(db: Db, projectId: string, modules: Record<string, string>): Promise<void> {
+  for (const [path, content] of Object.entries(modules)) {
+    await db
+      .insert(projectFiles)
+      .values({ projectId, path, content })
+      .onConflictDoUpdate({ target: [projectFiles.projectId, projectFiles.path], set: { content, updatedAt: sql`now()` } });
+  }
 }
 
 export { SNAPSHOT as dailyAbiSnapshot };

@@ -27,7 +27,7 @@ import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
-import { dailyModuleFiles } from "./contract-modules";
+import { dailyModuleFiles, writeModuleFiles } from "./contract-modules";
 import { manifestContracts, personalise, renamePath } from "./rename";
 import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
 import { contractHash, guardEdits, isContractFile } from "./source";
@@ -227,6 +227,14 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   };
   const resume = async (again: { id: string; name: string }) => {
     const files = await loadFiles(db, again.id);
+    // A project started before D212 and picked up again gets its ABI modules now (saved files only: no new version, so the day's address is unchanged).
+    if (!files["src/contracts/index.ts"]?.includes("export *")) {
+      const pristine = assembleProduct(build);
+      const from = manifestContracts(pristine)[0];
+      const to = manifestContracts(files)[0];
+      const modules = await dailyModuleFiles(build, pristine, from && to && from !== to ? { from, to } : null).catch(() => ({}));
+      await writeModuleFiles(db, again.id, modules);
+    }
     return { projectId: again.id, jobId: null, note: null, name: again.name, slug: chosen.slug, contractName: manifestContracts(files)[0] ?? null, resumed: true, edits: [] as SlotOutcome[], timings: null as StartTimings | null };
   };
   const again = await findAgain(db);
