@@ -24,7 +24,6 @@ import { deployments } from "@/server/db/deploy-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import type { DeployPlan } from "@/server/deploy/service";
 
-import { hasRecordedVote } from "./vote-bonus";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
@@ -47,7 +46,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_voted" | "too_many" | "bad_image";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -114,8 +113,8 @@ export interface DailyStatus {
   earnedGd: number;
   /** One-off bonuses (D209) this person has already been paid or has in flight. */
   bonusesClaimed: string[];
-  /** The person has a recorded hackathon vote, so the vote bonus can be claimed. */
-  hasVoted: boolean;
+  /** Today's hackathon bonus (D209) has been paid or is on its way. */
+  hackathonPaidToday: boolean;
   /** A follow screenshot is waiting for the owner (no AI check was available). */
   followPending: boolean;
   cashOutMinNaira: number;
@@ -141,9 +140,9 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
-    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind) : [],
+    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post") : [],
     followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
-    hasVoted: root ? await hasRecordedVote(db, userId, root) : false,
+    hackathonPaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:hackathon_post:${root}:${today}`)).limit(1))[0]) : false,
     cashOutMinNaira: s.cashOutMinNaira,
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
   };

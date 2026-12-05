@@ -12,7 +12,7 @@ import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
-import { claimVoteBonus } from "./bonus";
+import { claimHackathonPostBonus } from "./hackathon-bonus";
 import { dailyBuildEnabled } from "./rules";
 import { DAILY_ABI, readCompletion } from "./contract";
 import { loadRewardSigner, viemRewardChain } from "./payout";
@@ -84,22 +84,20 @@ export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { 
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });
 
 /**
- * Pay the +₦50 vote bonus (D209) as soon as a hackathon vote is confirmed on the server (`flowstate_voters`, set only by the
- * hackathon vote route). Best effort: a person who isn't in the 28-day build, isn't verified, or can't be paid now simply
- * isn't paid here, and the "Claim" button on the streak page stays as the fallback. The automatic FlowState vote on each
- * build (`daily_votes`, D208) is never read by the bonus. Never throws.
+ * Pay the +₦15 hackathon bonus (D209) right after a hackathon entry is saved. Best effort: a person who isn't in the 28-day
+ * build, isn't verified, or whose entry isn't one of their own daily builds simply isn't paid here. Never throws.
  */
-export async function payVoteBonusAfterVote(db: Db, user: { id: string; wallet: string }): Promise<void> {
+export async function payHackathonBonusAfterEntry(db: Db, user: { id: string; wallet: string }): Promise<void> {
   try {
     if (!dailyBuildEnabled()) return;
-    await claimVoteBonus(db, user, { ...payDeps(), readIdentity });
+    await claimHackathonPostBonus(db, user, { ...payDeps(), readIdentity });
   } catch (error) {
-    if (!(error instanceof DailyError)) console.error("[daily-build] vote bonus after vote failed:", (error as Error).message);
+    if (!(error instanceof DailyError)) console.error("[daily-build] hackathon bonus failed:", (error as Error).message);
   }
 }
 
 export function dailyErrorResponse(error: unknown): { body: { error: string; message: string }; status: number } | null {
   if (!(error instanceof DailyError)) return null;
-  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_voted" ? 403 : error.code === "too_many" ? 429 : error.code === "bad_image" ? 400 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
+  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_entered" ? 403 : error.code === "too_many" ? 429 : error.code === "bad_image" ? 400 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
   return { body: { error: error.code, message: error.message }, status };
 }

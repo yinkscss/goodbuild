@@ -1,6 +1,9 @@
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
+
+/** Raw bytes (Postgres bytea). */
+const bytea = customType<{ data: Uint8Array; driverData: Uint8Array }>({ dataType: () => "bytea" });
 
 /**
  * The 28-day build (D196, D197).
@@ -190,13 +193,14 @@ export const dailyVotes = pgTable(
 export type DailyVote = typeof dailyVotes.$inferSelect;
 
 /**
- * `daily_follow_claims` (D209): one row per "I followed GoodBuild on X" screenshot check. The screenshot itself is read
- * in memory and never saved; only its hash and the model's verdict are kept, for audit.
+ * `daily_follow_claims` (D209): one row per "I followed GoodBuild on X" screenshot check. The model's verdict and the
+ * image's hash are kept for audit. The picture itself is kept only while the owner has a decision to make (a pending
+ * claim), and is deleted the moment the owner approves or rejects, or after 14 days.
  *
- *   rejected  the check said no (counts toward the 3 tries a day)
- *   pending   no AI key was configured: waits for the owner (counts as a try)
+ *   rejected  the check said no, or the owner did (counts toward the 3 tries a day)
+ *   pending   waits for the owner: no AI key, or the model wasn't sure (counts as a try)
  *   error     the check could not run (not counted)
- *   verified  the check said yes; the ₦200 is paid, or will be on the next claim if rewards were off
+ *   verified  the check or the owner said yes; the ₦200 is paid, or will be on the next claim if rewards were off
  */
 export const dailyFollowClaims = pgTable(
   "daily_follow_claims",
@@ -207,6 +211,12 @@ export const dailyFollowClaims = pgTable(
     status: text("status").notNull(),
     imageHash: text("image_hash").notNull(),
     verdict: text("verdict"),
+    /** The screenshot, only while the claim is pending (4 MB at most). Private: read by the admin route only. */
+    image: bytea("image"),
+    imageType: text("image_type"),
+    /** The admin wallet that approved or rejected it. */
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("daily_follow_claims_root").on(t.root, t.createdAt), index("daily_follow_claims_hash").on(t.imageHash)],

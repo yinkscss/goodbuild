@@ -7,28 +7,26 @@ import type { Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
 
 import { signGdTransfer } from "./payout";
-import { dailyBuildEnabled, dailySettings } from "./rules";
-import { checkRewardsLow, DailyError, REWARDS_SWITCH, sendSigned, settingOn, verifiedRoot, type PayDeps, type PayResult } from "./service";
-import { hasRecordedVote } from "./vote-bonus";
+import { dailySettings } from "./rules";
+import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, type PayDeps, type PayResult } from "./service";
 
 /**
- * One-off bonuses (D209), paid from the rewards wallet by the same machinery as a day's reward: the same signer, the
- * same nonce lock, signed and saved before it is broadcast, counted in the day cap, one row per person ever
- * (`daily-bonus:<kind>:<root>`), and only while the `daily_rewards` switch is on.
+ * Bonuses (D209), paid from the rewards wallet by the same machinery as a day's reward: the same signer, the same nonce
+ * lock, signed and saved before it is broadcast, counted in the day cap, and only while the `daily_rewards` switch is on.
  *
- *   vote       ₦50   for voting in the GoodBuild hackathon. Checked against the vote the server recorded.
- *   follow_x   ₦200  for following GoodBuild on X. X's follow list isn't checkable without its paid API, so this one is
- *                    on trust: one per verified person, ever.
+ *   hackathon_post  ₦15   for adding today's daily build to the hackathon. Once per person per GoodDollar day
+ *                         (`daily-bonus:hackathon_post:<root>:<day>`). See hackathon-bonus.ts.
+ *   follow_x        ₦200  for following GoodBuild on X, once per person ever (`daily-bonus:follow_x:<root>`), after a
+ *                         screenshot check. See follow.ts.
  */
-export const BONUS_KINDS = ["vote", "follow_x"] as const;
+export const BONUS_KINDS = ["hackathon_post", "follow_x"] as const;
 export type BonusKind = (typeof BONUS_KINDS)[number];
-export const isBonusKind = (v: unknown): v is BonusKind => BONUS_KINDS.includes(v as BonusKind);
 
 type Env = Record<string, string | undefined>;
 const bonusNaira = (kind: BonusKind, env: Env): number => {
-  const raw = kind === "vote" ? env.DAILY_BONUS_VOTE_NAIRA : env.DAILY_BONUS_FOLLOW_NAIRA;
+  const raw = kind === "hackathon_post" ? env.DAILY_BONUS_HACKATHON_NAIRA : env.DAILY_BONUS_FOLLOW_NAIRA;
   const n = Number(raw);
-  return raw?.trim() && Number.isFinite(n) && n > 0 ? n : kind === "vote" ? 50 : 200;
+  return raw?.trim() && Number.isFinite(n) && n > 0 ? n : kind === "hackathon_post" ? 15 : 200;
 };
 
 export interface BonusDeps extends PayDeps {
@@ -36,17 +34,7 @@ export interface BonusDeps extends PayDeps {
   now?: Date;
 }
 
-export const bonusKey = (kind: BonusKind, root: string) => `daily-bonus:${kind}:${root.toLowerCase()}`;
-
-/** The vote bonus (D209): for a verified person with a recorded hackathon vote. The follow bonus is in follow.ts. */
-export async function claimVoteBonus(db: Db, user: { id: string; wallet: string }, deps: BonusDeps) {
-  const env = deps.env ?? process.env;
-  if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
-  const now = deps.now ?? new Date();
-  const root = await verifiedRoot(db, user, deps.readIdentity, now);
-  if (!(await hasRecordedVote(db, user.id, root))) throw new DailyError("not_voted", "Vote in the GoodBuild hackathon first, then claim this.");
-  return payBonus(db, user, root, "vote", deps);
-}
+export const bonusKey = (kind: BonusKind, root: string, gdDay?: string) => `daily-bonus:${kind}:${root.toLowerCase()}${kind === "hackathon_post" && gdDay ? `:${gdDay}` : ""}`;
 
 /**
  * Pay a bonus that has already been earned. Idempotent: a second call returns the first one's row (and resends it if it
@@ -58,8 +46,8 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
   const now = deps.now ?? new Date();
   const s = dailySettings(env);
   const naira = bonusNaira(kind, env);
-  const key = bonusKey(kind, root);
   const gdDay = gdDayKey(now);
+  const key = bonusKey(kind, root, gdDay);
 
   const prepared = await db.transaction(async (raw) => {
     const t = raw as unknown as Db;

@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { z } from "zod";
 import { celo } from "viem/chains";
 import { errorResponse, requireSession } from "@/server/auth/http";
@@ -13,6 +13,7 @@ import {
   ownEntry,
   saveEntry,
 } from "@/server/hackathon/community";
+import { payHackathonBonusAfterEntry } from "@/server/daily-build/runtime";
 import { withRankMoves } from "@/server/hackathon/ranks";
 const headers = { "Cache-Control": "no-store" };
 export async function GET(request: Request) {
@@ -57,10 +58,15 @@ export async function POST(request: Request) {
         },
         { status: 400 },
       );
-    return NextResponse.json(
-      await saveEntry(await getDb(), s.user, entry.data),
-      { headers },
-    );
+    const db = await getDb();
+    const saved = await saveEntry(db, s.user, entry.data);
+    // The 28-day build's +₦15 for adding a daily build (D209), after the response. Never fails the submission.
+    try {
+      after(() => payHackathonBonusAfterEntry(db, s.user));
+    } catch {
+      void payHackathonBonusAfterEntry(db, s.user); // outside a request scope (tests, scripts)
+    }
+    return NextResponse.json(saved, { headers });
   } catch (e) {
     if (e instanceof CommunityError)
       return NextResponse.json(

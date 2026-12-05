@@ -10,8 +10,8 @@ const status = (more: Partial<DailyStatusJson> = {}): DailyStatusJson => ({ enab
 afterEach(() => vi.unstubAllGlobals());
 
 describe("BonusCards", () => {
-  it("offers the X follow, then a screenshot upload, and hides once paid", async () => {
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ status: "confirmed", amountGd: 1307 }), { status: 200 }));
+  it("offers the X follow, then a screenshot upload, and shows Paid", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ status: "confirmed", amountGd: 1307 }), { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     const onClaimed = vi.fn();
     render(<BonusCards status={status()} onClaimed={onClaimed} />);
@@ -30,25 +30,38 @@ describe("BonusCards", () => {
     expect(onClaimed).toHaveBeenCalled();
   });
 
-  it("says so when the screenshot isn't confirmed", async () => {
+  it("says so when the screenshot isn't confirmed, and when it waits for the owner", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "rejected" }), { status: 200 })));
-    render(<BonusCards status={status()} />);
+    const { unmount } = render(<BonusCards status={status()} />);
     const link = screen.getByRole("link", { name: "Follow" });
     link.addEventListener("click", (e) => e.preventDefault());
     await userEvent.click(link);
     await userEvent.upload(screen.getByLabelText("Screenshot of your follow"), new File([new Uint8Array([1])], "me.png", { type: "image/png" }));
     expect(await screen.findByText("We couldn't confirm the follow. Try a clearer screenshot.")).toBeInTheDocument();
+    unmount();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ status: "pending" }), { status: 200 })));
+    render(<BonusCards status={status()} />);
+    const again = screen.getByRole("link", { name: "Follow" });
+    again.addEventListener("click", (e) => e.preventDefault());
+    await userEvent.click(again);
+    await userEvent.upload(screen.getByLabelText("Screenshot of your follow"), new File([new Uint8Array([1])], "me.png", { type: "image/png" }));
+    expect(await screen.findByText(/We'll look at your screenshot/)).toBeInTheDocument();
   });
 
-  it("shows the vote bonus only after a vote, and nothing once both are claimed or when not verified", () => {
+  it("points to the hackathon for the +₦15 once today's build is done, and shows it paid", () => {
     const { rerender } = render(<BonusCards status={status({ bonusesClaimed: ["follow_x"] })} />);
     expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();
-    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], hasVoted: true })} />);
-    expect(screen.getByText(/You voted/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Claim" })).toBeInTheDocument();
-    rerender(<BonusCards status={status({ verified: false })} />);
-    expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();
-    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x", "vote"], hasVoted: true })} />);
+    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true })} />);
+    expect(screen.getByText(/Add today's build to the hackathon/)).toBeInTheDocument();
+    expect(screen.getByText(/\+₦15/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add" })).toHaveAttribute("href", "/hackathon");
+    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true, hackathonPaidToday: true })} />);
+    expect(screen.getByText("Paid")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add" })).toBeNull();
+  });
+
+  it("shows nothing when not verified", () => {
+    render(<BonusCards status={status({ verified: false, doneToday: true })} />);
     expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();
   });
 });

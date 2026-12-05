@@ -1,5 +1,5 @@
 {
-  "id": "70c7194b-c5f2-46d1-9a1a-b812b9c06308",
+  "id": "ddef385d-2ddc-46d7-bf15-9a4836645342",
   "prevId": "b751aa56-ae54-486f-89fb-aee7d5f189ee",
   "version": "7",
   "dialect": "postgresql",
@@ -6275,6 +6275,30 @@
         "verdict": {
           "name": "verdict",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image": {
+          "name": "image",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "image_type": {
+          "name": "image_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_by": {
+          "name": "decided_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "decided_at": {
+          "name": "decided_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

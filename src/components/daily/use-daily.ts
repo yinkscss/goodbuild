@@ -13,8 +13,8 @@ export interface DailyStatusJson {
   earnedGd: number;
   /** One-off bonuses already claimed (D209): "vote", "follow_x". */
   bonusesClaimed?: string[];
-  /** A hackathon vote is on record, so the vote bonus can be claimed. */
-  hasVoted?: boolean;
+  /** Today's hackathon bonus (D209) has been paid. */
+  hackathonPaidToday?: boolean;
   /** A follow screenshot is waiting for a manual check. */
   followPending?: boolean;
   cashOutMinNaira: number;

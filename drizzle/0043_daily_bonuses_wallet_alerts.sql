@@ -10,6 +10,10 @@ CREATE TABLE "daily_follow_claims" (
 	"status" text NOT NULL,
 	"image_hash" text NOT NULL,
 	"verdict" text,
+	"image" "bytea",
+	"image_type" text,
+	"decided_by" text,
+	"decided_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint

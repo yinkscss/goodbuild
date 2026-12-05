@@ -10,13 +10,16 @@ vi.mock("server-only", () => ({}));
 
 import { scriptedModel } from "@/server/agent/fake-model";
 import { createTestDb, type Db } from "@/server/db/client";
-import { dailyCompletions, dailyFollowClaims, dailyRewards, dailyVotes } from "@/server/db/daily-build-schema";
-import { flowstateVoters } from "@/server/db/hackathon-schema";
-import { users } from "@/server/db/schema";
+import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
+import { hackathonEntries } from "@/server/db/hackathon-schema";
+import { publications } from "@/server/db/publish-schema";
+import { projects, users } from "@/server/db/schema";
+import { HACKATHON_ID } from "@/server/hackathon/ids";
 import { appSettings } from "@/server/db/settings-schema";
 
-import { claimVoteBonus, type BonusDeps } from "./bonus";
-import { claimFollowBonus, parseVerdict } from "./follow";
+import type { BonusDeps } from "./bonus";
+import { claimHackathonPostBonus } from "./hackathon-bonus";
+import { claimFollowBonus, decideFollowClaim, followClaimImage, listFollowClaims, parseVerdict, purgeOldImages } from "./follow";
 import type { RewardChain } from "./payout";
 import { dailyStatus } from "./service";
 
@@ -54,54 +57,71 @@ const deps = (root: Address | null, extra: Partial<BonusDeps> = {}): BonusDeps &
   const c = chain();
   return { signer: rewardSigner, chain: c, price: async () => 0.153, env: ENV, readIdentity: async () => ({ root, expiresAt: null }), ...extra } as BonusDeps & { chain: ReturnType<typeof chain> };
 };
-const vote = (userId: string) => db.insert(flowstateVoters).values({ userId, votedAt: new Date(), txHash: "0xabc" });
+/** A person with a published 28-day product and a hackathon entry whose live link is its address. */
+async function enteredWith(u: { id: string }, opts: { daily?: boolean; slug?: string; link?: string } = {}) {
+  const slug = opts.slug ?? `app-${randomUUID().slice(0, 8)}`;
+  const [p] = await db.insert(projects).values({ ownerId: u.id, name: "x", templateId: opts.daily === false ? null : "daily:brick-breaker", chainId: 42220 }).returning();
+  await db.insert(publications).values({ projectId: p.id, slug, versionNumber: 1 });
+  await db.insert(hackathonEntries).values({ hackathon: HACKATHON_ID, userId: u.id, alias: "A", title: "T", pitch: "P", liveUrl: opts.link ?? `https://${slug}.localhost` });
+  return slug;
+}
 
-describe("the vote bonus", () => {
-  it("needs a recorded vote, pays 50 naira once, and a second claim is a no-op", async () => {
+describe("the hackathon bonus", () => {
+  it("pays 15 naira for entering a daily build, once per GoodDollar day, and a second claim is a no-op", async () => {
     await setSwitch("on");
     const u = await person();
     const d = deps(u.root);
-    await expect(claimVoteBonus(db, u, d)).rejects.toMatchObject({ code: "not_voted" });
-    await vote(u.id);
-    const first = await claimVoteBonus(db, u, d);
-    expect(first).toMatchObject({ status: "confirmed", naira: 50, amountGd: Math.round(50 / 0.153) });
-    const again = await claimVoteBonus(db, u, d);
-    expect(again.status).toBe("confirmed");
+    await expect(claimHackathonPostBonus(db, u, d)).rejects.toMatchObject({ code: "not_entered" });
+    await enteredWith(u);
+    const first = await claimHackathonPostBonus(db, u, d);
+    expect(first).toMatchObject({ status: "confirmed", naira: 15, amountGd: Math.round(15 / 0.153) });
+    expect((await claimHackathonPostBonus(db, u, d)).status).toBe("confirmed");
     expect(d.chain.sent).toHaveLength(1);
     const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.userId, u.id));
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ kind: "vote", completionId: null, idempotencyKey: `daily-bonus:vote:${u.root!.toLowerCase()}`, nonce: 3 });
-    // It is part of what the person has earned.
+    expect(rows[0]).toMatchObject({ kind: "hackathon_post", completionId: null, nonce: 3 });
+    expect(rows[0].idempotencyKey).toMatch(new RegExp(`^daily-bonus:hackathon_post:${u.root!.toLowerCase()}:\\d{4}-\\d{2}-\\d{2}$`));
     const status = await dailyStatus(db, u.id, new Date(), ENV);
-    expect(status).toMatchObject({ earnedGd: first.amountGd, bonusesClaimed: ["vote"], hasVoted: true });
+    expect(status).toMatchObject({ earnedGd: first.amountGd, hackathonPaidToday: true });
+    // The next GoodDollar day pays again.
+    const tomorrow = new Date(Date.now() + 25 * 3_600_000);
+    expect((await claimHackathonPostBonus(db, u, { ...d, now: tomorrow })).status).toBe("confirmed");
+    expect(d.chain.sent).toHaveLength(2);
   });
 
-  it("does not count the automatic FlowState vote of a daily build (D208) as a hackathon vote", async () => {
+  it("pays only for a published daily-build product of the person's own", async () => {
     await setSwitch("on");
-    const u = await person();
-    const [c] = await db.insert(dailyCompletions).values({ userId: u.id, root: u.root!.toLowerCase(), gdDay: "2026-12-05", day: 1, wallet: u.wallet, txHash: `0x${"a".repeat(64)}`, streak: 1 }).returning();
-    await db.insert(dailyVotes).values({ completionId: c.id, userId: u.id, wallet: u.wallet, gdDay: "2026-12-05", status: "confirmed", txHash: `0x${"b".repeat(64)}` });
-    await expect(claimVoteBonus(db, u, deps(u.root))).rejects.toMatchObject({ code: "not_voted" });
-    expect((await dailyStatus(db, u.id, new Date(), ENV)).hasVoted).toBe(false);
+    const notDaily = await person();
+    await enteredWith(notDaily, { daily: false });
+    await expect(claimHackathonPostBonus(db, notDaily, deps(notDaily.root))).rejects.toMatchObject({ code: "not_entered" });
+    const elsewhere = await person();
+    await enteredWith(elsewhere, { link: "https://example.com/mine" });
+    await expect(claimHackathonPostBonus(db, elsewhere, deps(elsewhere.root))).rejects.toMatchObject({ code: "not_entered" });
+    // Someone else's daily product, entered under my name, doesn't count.
+    const owner = await person();
+    const slug = await enteredWith(owner);
+    const thief = await person();
+    await db.insert(hackathonEntries).values({ hackathon: HACKATHON_ID, userId: thief.id, alias: "T", title: "T", pitch: "P", liveUrl: `https://${slug}.localhost` });
+    await expect(claimHackathonPostBonus(db, thief, deps(thief.root))).rejects.toMatchObject({ code: "not_entered" });
   });
 
   it("pays nothing, and records nothing, while rewards are off; the person can claim after they come back", async () => {
     const u = await person();
-    await vote(u.id);
+    await enteredWith(u);
     const d = deps(u.root);
-    expect(await claimVoteBonus(db, u, d)).toMatchObject({ status: "skipped", reason: "rewards_off" });
+    expect(await claimHackathonPostBonus(db, u, d)).toMatchObject({ status: "skipped", reason: "rewards_off" });
     expect(await db.select().from(dailyRewards)).toHaveLength(0);
     await setSwitch("on");
-    expect((await claimVoteBonus(db, u, d)).status).toBe("confirmed");
+    expect((await claimHackathonPostBonus(db, u, d)).status).toBe("confirmed");
   });
 
   it("is for verified people only, and counts in the day cap", async () => {
     await setSwitch("on");
     const stranger = await person(false);
-    await expect(claimVoteBonus(db, stranger, deps(null))).rejects.toMatchObject({ code: "not_verified" });
+    await expect(claimHackathonPostBonus(db, stranger, deps(null))).rejects.toMatchObject({ code: "not_verified" });
     const u = await person();
-    await vote(u.id);
-    expect(await claimVoteBonus(db, u, deps(u.root, { env: { ...ENV, DAILY_DAY_CAP_GD: "10" } }))).toMatchObject({ status: "skipped", reason: "day_cap" });
+    await enteredWith(u);
+    expect(await claimHackathonPostBonus(db, u, deps(u.root, { env: { ...ENV, DAILY_DAY_CAP_GD: "10" } }))).toMatchObject({ status: "skipped", reason: "day_cap" });
   });
 });
 
@@ -112,10 +132,10 @@ describe("the rewards wallet's low-balance alert", () => {
     const low = { celoWei: BigInt(5e18), gdWei: BigInt(1000) * BigInt(1e18) };
     for (let i = 0; i < 2; i++) {
       const u = await person();
-      await vote(u.id);
+      await enteredWith(u);
       const d = deps(u.root, { alert });
       d.chain.balances = async () => low;
-      expect((await claimVoteBonus(db, u, d)).status).toBe("confirmed");
+      expect((await claimHackathonPostBonus(db, u, d)).status).toBe("confirmed");
     }
     expect(alert).toHaveBeenCalledOnce();
     expect(alert.mock.calls[0][0]).toMatch(/^GoodBuild: rewards wallet low — 1,000 G\$ left\. Top up 0x[0-9a-fA-F]{40}\.$/);
@@ -140,16 +160,71 @@ describe("the follow-on-X bonus", () => {
     expect(claim.imageHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("pays nothing when the model says no, the handle differs, or it isn't sure", async () => {
+  it("rejects when the model is sure it is no, and sends an unsure answer to the owner instead", async () => {
     await setSwitch("on");
     const u = await person();
     const wrong = scriptedModel([{ text: '{"follows": true, "handle_seen": "someoneelse", "confidence": "high"}' }]).client;
-    const unsure = scriptedModel([{ text: '{"follows": true, "handle_seen": "goodbuildit", "confidence": "medium"}' }]).client;
-    for (const model of [no(), wrong, unsure]) {
+    for (const model of [no(), wrong]) {
       const d = { ...deps(u.root), model };
       expect(await claimFollowBonus(db, u, PNG, d)).toEqual({ status: "rejected" });
       expect(d.chain.sent).toHaveLength(0);
     }
+    const unsure = scriptedModel([{ text: '{"follows": true, "handle_seen": "goodbuildit", "confidence": "medium"}' }]).client;
+    const d = { ...deps(u.root), model: unsure };
+    expect(await claimFollowBonus(db, u, PNG, d)).toEqual({ status: "pending" });
+    expect(d.chain.sent).toHaveLength(0);
+    const [row] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.status, "pending"));
+    expect(row.image).not.toBeNull();
+  });
+
+  describe("the owner's review", () => {
+    async function pendingClaim() {
+      const u = await person();
+      const d = { ...deps(u.root), model: null };
+      await claimFollowBonus(db, u, PNG, d);
+      const [row] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.userId, u.id));
+      return { u, d, row };
+    }
+
+    it("lists pending and rejected claims with the verdict and the tries so far", async () => {
+      const { u } = await pendingClaim();
+      const rows = await listFollowClaims(db);
+      expect(rows.find((r) => r.name === "Tobi" && r.wallet === u.wallet)).toMatchObject({ status: "pending", hasImage: true, attemptsToday: 1 });
+    });
+
+    it("approve pays 200 naira once, marks followed, and deletes the picture", async () => {
+      await setSwitch("on");
+      const { u, d, row } = await pendingClaim();
+      expect(await followClaimImage(db, row.id)).not.toBeNull();
+      expect(await decideFollowClaim(db, row.id, "approve", "0xAdmin", d)).toMatchObject({ status: "confirmed", naira: 200 });
+      expect(d.chain.sent).toHaveLength(1);
+      const [after] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.id, row.id));
+      expect(after).toMatchObject({ status: "verified", image: null, decidedBy: "0xadmin" });
+      expect(await followClaimImage(db, row.id)).toBeNull();
+      // Deciding twice, or claiming again, never pays twice.
+      await expect(decideFollowClaim(db, row.id, "approve", "0xAdmin", d)).rejects.toBeTruthy();
+      expect((await claimFollowBonus(db, u, PNG2, d)).status).toBe("confirmed");
+      expect(d.chain.sent).toHaveLength(1);
+    });
+
+    it("reject pays nothing, deletes the picture, and lets them try again", async () => {
+      await setSwitch("on");
+      const { u, d, row } = await pendingClaim();
+      expect(await decideFollowClaim(db, row.id, "reject", "0xAdmin", d)).toEqual({ status: "rejected" });
+      expect(d.chain.sent).toHaveLength(0);
+      const [after] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.id, row.id));
+      expect(after).toMatchObject({ status: "rejected", image: null });
+      expect(await db.select().from(dailyRewards).where(eq(dailyRewards.userId, u.id))).toHaveLength(0);
+      expect(await claimFollowBonus(db, u, PNG2, { ...d, model: null })).toEqual({ status: "pending" });
+    });
+
+    it("deletes a pending picture after 14 days", async () => {
+      const { row } = await pendingClaim();
+      await purgeOldImages(db, new Date(Date.now() + 13 * 24 * 3_600_000));
+      expect(await followClaimImage(db, row.id)).not.toBeNull();
+      await purgeOldImages(db, new Date(Date.now() + 15 * 24 * 3_600_000));
+      expect(await followClaimImage(db, row.id)).toBeNull();
+    });
   });
 
   it("allows 3 tries a day, then asks to come back tomorrow", async () => {
@@ -180,7 +255,7 @@ describe("the follow-on-X bonus", () => {
     const u = await person();
     const d = { ...deps(u.root), model: null };
     expect(await claimFollowBonus(db, u, PNG, d)).toEqual({ status: "pending" });
-    expect(await claimFollowBonus(db, u, PNG, d)).toEqual({ status: "pending" });
+    expect(await claimFollowBonus(db, u, PNG2, d)).toEqual({ status: "pending" });
     expect(await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.status, "pending"))).toHaveLength(1);
     expect(d.chain.sent).toHaveLength(0);
     expect((await dailyStatus(db, u.id, new Date(), ENV)).followPending).toBe(true);
