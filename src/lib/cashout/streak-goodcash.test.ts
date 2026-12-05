@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { endedText, feeLabel, minimumGFor, openAtNaira, plainCashOutError, stepForGoodCash } from "./streak-goodcash";
 
-describe("streak cash out helpers (D207)", () => {
+describe("streak cash out helpers (D209)", () => {
   it("shows three steps and the ends", () => {
     expect(["awaiting_signature", "sent", "processing", "paid", "refunded", "failed", "expired"].map(stepForGoodCash)).toEqual(["sending", "converting", "converting", "paid", "refunded", "failed", "expired"]);
   });

@@ -16,7 +16,15 @@ export default function TermsPage() {
       <h2>Generated code is unaudited</h2>
       <p>AI writes the contracts and apps, and nobody at GoodBuild reviews them. They can contain mistakes that lose funds. Check anything you deploy, and you are responsible for what you deploy and publish.</p>
       <h2>Your wallet and your contracts</h2>
-      <p>GoodBuild never holds your private keys. Your wallet signs each deploy and pays its network fee. Blockchain transactions can&apos;t be undone, and GoodBuild can&apos;t change or remove a deployed contract.</p>
+      <p>GoodBuild never holds your private keys. Your wallet signs each deploy and pays its network fee (except in the 28-day build, below). Blockchain transactions can&apos;t be undone, and GoodBuild can&apos;t change or remove a deployed contract.</p>
+      <h2>The 28-day build: how it works</h2>
+      <ul>
+        <li>Only people who have face-verified with GoodDollar can join.</li>
+        <li>GoodBuild pays the network fees for every streak build, and no credits are used.</li>
+        <li>Each build is published to GoodBuild&apos;s app listing, so anyone can open it.</li>
+        <li>By taking part, your FlowState voting points for each weekly round are allocated 50/50 to GoodBuildIt and GoodCash as part of each build. This includes points you had given to other projects. Your wallet signs that vote; GoodBuild never holds your keys.</li>
+        <li>G$ rewards are how GoodBuild pays people for taking part.</li>
+      </ul>
       <h2>Published apps</h2>
       <p>Published apps are public and made by their creators, not by GoodBuild. We can take down an app that breaks these terms. That removes its page, not its contracts.</p>
       <h2>Data your published app saves</h2>

@@ -21,6 +21,10 @@ export interface SessionUser {
   wallet: string;
   walletKind: WalletKind;
   verified: boolean;
+  /** What the person asked to be called (D204). Never the email or wallet. Null until they set it. */
+  displayName?: string | null;
+  /** One of avatar-1..8 (D204), or null for the wallet default picture. */
+  avatar?: string | null;
 }
 
 export interface WalletState {
@@ -67,6 +71,8 @@ export interface AuthApi {
   /** Back to the start of the modal (clears errors and OTP state). */
   reset(): void;
   signOut(): Promise<void>;
+  /** Merges a saved or optimistic name or picture into the session user, so every screen updates with no refetch (D204). */
+  updateProfile(patch: { displayName?: string | null; avatar?: string | null }): void;
   switchChain(chainId: number): Promise<void>;
   /**
    * The wallet the session was signed with, reconnected if the browser lost it (a wallet that loaded late,

@@ -8,7 +8,7 @@ import type { QuoteView } from "@/lib/cashout/streak-goodcash";
 /** Example data only, for design review: GTBank ••7890 for "Ada Obi", 52,000 G$ worth ₦7,980. */
 const ACCOUNT = { institution: "GTBINGLA", institutionName: "GTBank", last4: "7890", accountName: "ADA OBI" };
 const PAYCREST: PaycrestSummary = { provider: "paycrest", open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000, ngnPerGd: 0.1535, airtime: true };
-/** GoodCash (D207): 52,000 G$ at ₦0.1535 is worth ₦7,982; its minimum is 5,050 G$ (about ₦775). */
+/** GoodCash (D209): 52,000 G$ at ₦0.1535 is worth ₦7,982; its minimum is 5,050 G$ (about ₦775). */
 const SUMMARY: GoodCashSummary = { provider: "goodcash", open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, networkFeeOk: true, active: null, airtime: true };
 const QUOTE: QuoteView = {
   amountG: 52_000,
@@ -55,7 +55,7 @@ const STATES: Record<string, CashOutState> = {
 const noop = () => {};
 const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onAmountG: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop, onAirtime: noop };
 
-/** One-tap cash out (D207, GoodCash): ?cashout=add-bank | bad-account | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | loading | paycrest-ready | paycrest-short. */
+/** One-tap cash out (D209, GoodCash): ?cashout=add-bank | bad-account | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | loading | paycrest-ready | paycrest-short. */
 export function CashOutPreview({ state }: { state: string }) {
   return (
     <main className="flex min-h-dvh items-end justify-center bg-violet-ink/30 sm:items-center">

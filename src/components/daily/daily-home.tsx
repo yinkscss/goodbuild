@@ -6,13 +6,25 @@ import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trop
 
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
+import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
 import { StreakView } from "./streak-view";
+import { VerifyStep } from "./verify-step";
 import { naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
 import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
 
-/** The 28-day build (D196, D197): the path, a day with its highlighted parts, the one-tap run and the reward. */
-export function DailyHome({ initial, preview }: { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult } }) {
+type HomeProps = { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult; onboard?: boolean } };
+
+/** The 28-day build (D196, D197), behind the "What should we call you?" question (D204). */
+export function DailyHome(props: HomeProps) {
+  return (
+    <NameGate forceOpen={props.preview?.onboard}>
+      <DailyPath {...props} />
+    </NameGate>
+  );
+}
+
+function DailyPath({ initial, preview }: HomeProps) {
   const { data: live, reload } = useDaily(!initial);
   const data = live ?? initial ?? null;
   const [open, setOpen] = React.useState<number | null>(preview?.open ?? null);
@@ -29,22 +41,23 @@ export function DailyHome({ initial, preview }: { initial?: DailyJson | null; pr
     );
 
   const product = open ? data.products.find((p) => p.day === open) : undefined;
-  if (open && product) return <DayView product={product} data={data} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
+  if (open && product) return <DayView product={product} data={data} onVerified={reload} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
 
   return (
     <>
-      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} />
+      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} onVerified={reload} />
       <CashOutSheet open={cashOut} onOpenChange={setCashOut} minNaira={data.status.cashOutMinNaira} />
     </>
   );
 }
 
-function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
+function DayView({ product, data, onVerified, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; onVerified: () => unknown; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
   const [values, setValues] = React.useState<Record<string, string>>(() => Object.fromEntries(product.slots.map((s) => [s.key, s.default])));
   const run = useDailyRun();
+  const guard = useNameGuard();
   const isToday = data.status.nextDay === product.day && !data.status.doneToday;
   const builtOn = data.status.completed.find((c) => c.day === product.day);
-  const blocked = !data.status.verified ? "Do your GoodDollar face check first." : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
+  const blocked = !data.status.verified ? "Verify to build today" : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
 
   const result = run.result ?? previewResult;
   if (result) return <Reward product={product} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} />;
@@ -72,6 +85,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
               </p>
             </>
           )}
+          {!data.status.verified && <VerifyStep onVerified={onVerified} className="mt-6" />}
           <div className="mt-6 flex items-center justify-between text-xs text-grey-600">
             <span>Free · earns about {naira(data.status.todayNaira)} in G$</span>
             <span>Celo</span>
@@ -79,7 +93,7 @@ function DayView({ product, data, previewResult, onBack, onCashOut, cashOutOpen,
           <button
             type="button"
             disabled={Boolean(blocked) || run.running}
-            onClick={() => void run.run({ day: product.day, name: values.name ?? product.name, changes: values })}
+            onClick={() => guard(() => void run.run({ day: product.day, name: values.name ?? product.name, changes: values }))}
             className="mt-3 inline-flex w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45"
           >
             {run.running ? "Building…" : run.error ? "Try again" : blocked ?? "Build today"}

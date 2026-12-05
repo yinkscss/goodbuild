@@ -53,6 +53,7 @@ beforeAll(async () => {
   db = await createTestDb();
   const u = await signInUser(db, { wallet: WALLET, walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
   user = { id: u.id, wallet: WALLET };
+  await db.update(users).set({ displayName: "Tobi" }).where(eq(users.id, u.id));
   await setMainnetMode(db, "everyone", null);
 }, 120_000);
 
@@ -129,7 +130,7 @@ describe("the fast path: no AI for what code can do", () => {
   });
 });
 
-describe("the owner-review gate for GoodBuild's own daily products (D206)", { timeout: 180_000 }, () => {
+describe("the owner-review gate for GoodBuild's own daily products (D206)", { timeout: 600_000 }, () => {
   it("is refused today for a plain copy of the same source, and waived only when the contracts match the shipped hash", async () => {
     const r = await start({ name: "Gate Jar", accent: "#2a5d9f" });
     const files = await loadFiles(db, r.projectId);

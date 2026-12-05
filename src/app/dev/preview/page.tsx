@@ -9,6 +9,7 @@ import { DailyPreview } from "./daily-preview";
 import { HeaderPreview } from "./header-preview";
 import { MiniPayPreview } from "./minipay-preview";
 import { NextStepsPreview } from "./next-steps-preview";
+import { OnboardPreview } from "./onboard-preview";
 
 /**
  * Development-only design preview of the auth UI with a mocked adapter, so the
@@ -16,8 +17,9 @@ import { NextStepsPreview } from "./next-steps-preview";
  * Try ?state=modal | code | connecting | error | connected | wrong-network.
  * MiniPay guide (D88): ?minipay=deploy | publish | ready.
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
- * Phone header (D195): ?header=signed-in | signed-out | wrong-network.
- * One-tap cash out (D207, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
+ * Phone header (D195): ?header=signed-in | signed-out | wrong-network | named | profile-unnamed | profile-named | profile-edit-name | profile-picker | profile-save-fails.
+ * Name and picture question (D204): ?onboard=arrive | day | named | fails.
+ * One-tap cash out (D209, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
  * Airtime for G$ (D203): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
  * 28-day build (D197, D205): ?daily=home | home-done | path | done | deep | fresh | unverified | finished | day | reward.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
@@ -32,7 +34,8 @@ export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">)
 }
 
 async function Preview({ searchParams }: { searchParams: PageProps<"/dev/preview">["searchParams"] }) {
-  const { state, deploy, minipay, next, header, daily, cashout, airtime } = await searchParams;
+  const { state, deploy, minipay, next, header, daily, cashout, airtime, onboard } = await searchParams;
+  if (typeof onboard === "string") return <OnboardPreview state={onboard} />;
   if (typeof airtime === "string") return <AirtimePreview state={airtime} />;
   if (typeof cashout === "string") return <CashOutPreview state={cashout} />;
   if (typeof daily === "string") return <DailyPreview state={daily} />;

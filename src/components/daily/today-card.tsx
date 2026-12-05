@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { VerifyStep } from "./verify-step";
 import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
 
 /**
@@ -12,7 +13,7 @@ import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
  * feature turns out to be off.
  */
 export function TodayBuildCard({ initial, className }: { initial?: DailyJson; className?: string } = {}) {
-  const { data: live, error } = useDaily(!initial);
+  const { data: live, error, reload } = useDaily(!initial);
   const data = live ?? initial ?? null;
   if (!data) return error ? null : <div className={cn("skeleton h-[176px] rounded-card motion-reduce:animate-none", className)} />;
   if (!data.status.enabled) return null;
@@ -26,20 +27,24 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
         <div className="min-w-0">
           <p className="eyebrow">Day streak</p>
           <p className="mt-1 truncate text-sm font-semibold">
-            {!status.verified ? "Do your face check to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${status.nextDay} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${status.nextDay} · ${next.name}` : `Day ${status.nextDay}`}
+            {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${status.nextDay} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${status.nextDay} · ${next.name}` : `Day ${status.nextDay}`}
           </p>
           {status.verified && status.nextDay !== null && !status.doneToday && <p className="mt-0.5 truncate text-xs text-grey-600">Worth about {naira(status.todayNaira)} in G$</p>}
         </div>
       </div>
+      {!status.verified ? (
+        <VerifyStep compact onVerified={reload} />
+      ) : (
       <Link
         href="/home/daily"
         className="inline-flex min-h-12 w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none focus-visible:shadow-focus"
       >
-        {status.verified && status.nextDay !== null && !status.doneToday ? `Start day ${status.nextDay}` : "Open your streak"}
+        {status.nextDay !== null && !status.doneToday ? `Start day ${status.nextDay}` : "Open your streak"}
         <span className="grid size-10 place-items-center rounded-full bg-pink text-violet-ink" aria-hidden>
           <ArrowRight className="size-4" />
         </span>
       </Link>
+      )}
     </section>
   );
 }

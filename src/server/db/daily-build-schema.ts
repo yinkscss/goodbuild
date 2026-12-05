@@ -1,4 +1,4 @@
-import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
 
@@ -126,13 +126,13 @@ export const cashoutAccounts = pgTable("cashout_accounts", {
   institutionName: text("institution_name").notNull(),
   accountIdentifier: text("account_identifier").notNull(),
   accountName: text("account_name").notNull(),
-  /** Whose bank codes `institution` holds (D207): the two providers' codes differ, so a row only fits its own provider. */
+  /** Whose bank codes `institution` holds (D209): the two providers' codes differ, so a row only fits its own provider. */
   provider: text("provider").notNull().default("paycrest"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 /**
- * `streak_cashouts` (D207): one row per cash out of the 28-day build's G$ through GoodCash. The person's wallet signs
+ * `streak_cashouts` (D209): one row per cash out of the 28-day build's G$ through GoodCash. The person's wallet signs
  * one `transferAndCall`; GoodCash's status and webhook move `status`. `goodcash_id` is GoodCash's id (unique).
  * Only the bank name, the account name and the last 4 digits are kept here.
  */
@@ -177,3 +177,41 @@ export type DailyCompletion = typeof dailyCompletions.$inferSelect;
 export type DailyReward = typeof dailyRewards.$inferSelect;
 export type StreakCashout = typeof streakCashouts.$inferSelect;
 export type CashoutAccount = typeof cashoutAccounts.$inferSelect;
+
+/**
+ * `daily_votes`: the audit trail of the FlowState vote that rides along with each streak build (D208). One row per
+ * completed day. The server only plans the vote; the person's own wallet signs it.
+ *
+ *   planned    a vote transaction was handed to the browser to sign
+ *   noop       the ballot already matched the target, nothing to sign
+ *   skipped    not planned (not verified, not registered, simulation refused, ...): `reason` says why
+ *   confirmed  the signed transaction was read from Celo and matched the plan
+ *   failed     planning or confirming threw: `reason` says what
+ */
+export const dailyVotes = pgTable(
+  "daily_votes",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    completionId: uuid("completion_id").notNull().references(() => dailyCompletions.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    wallet: text("wallet").notNull(),
+    gdDay: text("gd_day").notNull(),
+    status: text("status").notNull(),
+    reason: text("reason"),
+    /** The wallet's voting power (all its points), as a decimal string. */
+    power: text("power"),
+    /** The wallet's allocations before: `[{recipient, amount}]`, amounts as strings. */
+    before: jsonb("before"),
+    /** The `vote()` entries planned, and the final target (every recipient's amount after). */
+    planned: jsonb("planned"),
+    target: jsonb("target"),
+    /** The GoodCash recipient used, or null when the vote went 100% to GoodBuildIt. */
+    goodcashRecipient: text("goodcash_recipient"),
+    txHash: text("tx_hash"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("daily_votes_completion").on(t.completionId), index("daily_votes_user").on(t.userId)],
+);
+
+export type DailyVote = typeof dailyVotes.$inferSelect;

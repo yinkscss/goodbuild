@@ -30,6 +30,9 @@ export function SessionOnlyAuthProvider({ children }: { children: React.ReactNod
       ...unconfiguredAuth,
       ready,
       user,
+      updateProfile(patch) {
+        setUser((u) => (u ? { ...u, ...patch } : u));
+      },
       async signOut() {
         await endSession();
         setUser(null);

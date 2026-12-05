@@ -29,7 +29,7 @@ export interface Account {
   last4: string;
   accountName: string;
 }
-/** The sheet's numbers when GoodCash pays (D207, the default). The amount is in G$; the minimum is GoodCash's, read live. */
+/** The sheet's numbers when GoodCash pays (D209, the default). The amount is in G$; the minimum is GoodCash's, read live. */
 export interface GoodCashSummary {
   provider: "goodcash";
   open: boolean;
@@ -238,7 +238,7 @@ function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashO
 const gAmount = (n: number) => `${Math.round(n).toLocaleString("en-US")} G$`;
 
 /**
- * GoodCash's sheet (D207). The amount is in G$ (the whole balance by default). Every fee line is the quote's own, with its
+ * GoodCash's sheet (D209). The amount is in G$ (the whole balance by default). Every fee line is the quote's own, with its
  * naira, then what the bank gets: the fee shown is the fee charged, because the quote's fee percent goes back with the tap.
  */
 function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }>; h: CashOutHandlers }) {
@@ -533,7 +533,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
   }
 
   /**
-   * One tap with GoodCash (D207). The server has made the order and checked the transaction; the browser checks it again
+   * One tap with GoodCash (D209). The server has made the order and checked the transaction; the browser checks it again
    * against the amount it asked for, then the person's own wallet signs the single transfer. Once a hash exists nothing
    * goes back to "ready": the transfer may be on its way, so we only follow its status and never offer a retry.
    */
