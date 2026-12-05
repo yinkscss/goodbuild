@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
 import { useNameGuard } from "./name-gate";
 import { VerifyStep } from "./verify-step";
-import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-daily";
+import { gd, naira, timeOf, useWalletGd, type DailyJson, type DailyProductJson } from "./use-daily";
 
 /**
  * The 28-day build's main page (D205): the streak and earnings, one big card for today, and a small strip of days.
@@ -81,9 +81,11 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
 function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => void }) {
   const { status, earnedNaira } = data;
   const worth = earnedNaira ?? null;
-  // Not gated on the minimum here: the server's minimum applies to the wallet's G$ balance (less a margin), not to what
-  // the streak has earned, and the same sheet sells airtime from ₦100 (D203). The sheet says "Cash out opens at ₦…".
-  const canCash = status.earnedGd > 0;
+  // What the wallet holds now. "Earned so far" is what the streak has paid in total; people spend from the wallet, so
+  // they see both (D211). Null while it loads or when it can't be read.
+  const wallet = useWalletGd();
+  // Always offered, on every screen width, and not gated on what the streak earned: the wallet may hold G$ from UBI, and
+  // the sheet says what is possible ("Cash out opens at ₦…", airtime from ₦100, D203) with the real balance.
   return (
     <section aria-label="Streak and earnings" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
       <div className="grid grid-cols-2 gap-4">
@@ -92,18 +94,23 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
           <p className="display mt-1 text-[44px] leading-none text-violet">{status.streak}</p>
         </div>
         <div className="min-w-0">
-          <p className="eyebrow">Earned</p>
+          <p className="eyebrow">Earned so far</p>
           <p className="display mt-1 truncate text-[28px] leading-none text-violet">{gd(status.earnedGd)}</p>
           {worth !== null && status.earnedGd > 0 && <p className="mt-1 text-xs text-grey-600">about {naira(worth)}</p>}
         </div>
       </div>
+      {wallet !== null && (
+        <p className="mt-4 min-w-0 rounded-[14px] bg-canvas px-3.5 py-2.5 text-sm" aria-live="polite">
+          <span className="text-grey-600">In your wallet now </span>
+          <b className="font-semibold">{wallet === undefined ? "…" : gd(wallet)}</b>
+          <span className="block text-xs text-grey-600">Cash out and airtime use this, not the total above.</span>
+        </p>
+      )}
       <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <p className="min-w-0 text-sm text-grey-600">{status.nextDay ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}` : "All 28 days built"}</p>
-        {canCash && (
-          <button type="button" onClick={onCashOut} className="min-h-11 rounded-full bg-tint px-5 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
-            Cash out
-          </button>
-        )}
+        <button type="button" onClick={onCashOut} className="min-h-11 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus">
+          Cash out
+        </button>
       </div>
     </section>
   );

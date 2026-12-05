@@ -6,6 +6,11 @@ export interface PreviewError {
   line?: number;
 }
 
+/** Text a build tool or the browser prints about a failure ("Missing BellJara683Abi export"), which is never a name (D211). */
+export function looksLikeDiagnostic(text: string): boolean {
+  return /\b(missing|failed|cannot|can't|undefined|exception|unexpected|not defined|not found)\b/i.test(text) || /\bAbi\b|[A-Za-z0-9](Abi|Address)\b/.test(text);
+}
+
 /** Marks prompts GoodBuild sent by itself, so an auto-fix never triggers another one. */
 export const AUTO_FIX_LEAD = "Automatic check:";
 

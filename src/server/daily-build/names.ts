@@ -1,3 +1,4 @@
+import { looksLikeDiagnostic } from "@/lib/preview-errors";
 import { SUGGESTED_SLUG_MAX_LENGTH, slugFromName } from "@/lib/published-host";
 
 /**
@@ -160,7 +161,14 @@ export function cleanName(raw: string): string | null {
     .trim()
     .slice(0, NAME_MAX)
     .trim();
-  return /[\p{L}\p{N}]/u.test(name) && name.length >= 2 ? name : null;
+  // A pasted build error ("Missing BellJara683Abi export") is not a name: the generated one stands (D211).
+  return /[\p{L}\p{N}]/u.test(name) && name.length >= 2 && !looksLikeDiagnostic(name) ? name : null;
+}
+
+/** True when every word of a name is one of the curated words, or one of this product's kind words. For tests and as a guard on generated names. */
+export function usesOnlyGeneratedWords(name: string, productId: string, productName?: string): boolean {
+  const allowed = new Set<string>([...FLAVOURS, ...ADJECTIVES, ...kindsFor(productId, productName)]);
+  return name.split(" ").every((w) => allowed.has(w));
 }
 
 /** Wraps a chosen name (generated or typed) with its contract name and slug. */

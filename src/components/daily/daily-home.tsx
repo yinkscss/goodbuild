@@ -4,6 +4,8 @@ import * as React from "react";
 import Image from "next/image";
 import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trophy } from "lucide-react";
 
+import { useAuth } from "@/lib/auth/context";
+import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
@@ -11,7 +13,7 @@ import { MakeItYours } from "./make-it-yours";
 import { StreakView } from "./streak-view";
 import { VerifyStep } from "./verify-step";
 import { naira, useDaily, type DailyJson, type DailyProductJson } from "./use-daily";
-import { useDailyRun, type RunResult, type RunStep } from "./use-daily-run";
+import { readSavedTx, useDailyRun, useSavedTxRecovery, type RunResult, type RunStep } from "./use-daily-run";
 
 type HomeProps = { initial?: DailyJson | null; preview?: { open?: number; result?: RunResult; onboard?: boolean } };
 
@@ -28,7 +30,15 @@ function DailyPath({ initial, preview }: HomeProps) {
   const { data: live, reload } = useDaily(!initial);
   const data = live ?? initial ?? null;
   const [open, setOpen] = React.useState<number | null>(preview?.open ?? null);
-  const [cashOut, setCashOut] = React.useState(false);
+  // `?cashout=1` (the Cash out links in the top bar, the menu and Home) opens the sheet straight away.
+  const [cashOut, setCashOut] = React.useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("cashout"));
+  React.useEffect(() => {
+    const open = () => setCashOut(true);
+    window.addEventListener(CASH_OUT_EVENT, open);
+    return () => window.removeEventListener(CASH_OUT_EVENT, open);
+  }, []);
+  // A build this browser already sent but never saw counted: count it now, and refresh when it is.
+  const { recovering } = useSavedTxRecovery(() => void reload());
 
   if (!data) return <div className="skeleton mt-8 h-[420px] rounded-card motion-reduce:animate-none" />;
   if (!data.status.enabled)
@@ -41,19 +51,27 @@ function DailyPath({ initial, preview }: HomeProps) {
     );
 
   const product = open ? data.products.find((p) => p.day === open) : undefined;
-  if (open && product) return <DayView product={product} data={data} onVerified={reload} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
+  if (open && product) return <DayView product={product} data={data} recovering={recovering} onVerified={reload} previewResult={preview?.result} onBack={() => (setOpen(null), void reload())} onCashOut={() => setCashOut(true)} cashOutOpen={cashOut} closeCashOut={() => setCashOut(false)} />;
 
   return (
     <>
+      {recovering && (
+        <p role="status" className="mx-auto mb-3 flex w-full max-w-[560px] items-center gap-2 rounded-[16px] bg-surface p-3 text-sm shadow-card">
+          <Loader2 className="size-4 shrink-0 animate-spin text-violet" aria-hidden /> Finishing your last build on Celo. Nothing more is sent from your wallet.
+        </p>
+      )}
       <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} onReload={() => void reload()} onVerified={reload} />
       <CashOutSheet open={cashOut} onOpenChange={setCashOut} minNaira={data.status.cashOutMinNaira} />
     </>
   );
 }
 
-function DayView({ product, data, onVerified, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; onVerified: () => unknown; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
+function DayView({ product, data, recovering = false, onVerified, previewResult, onBack, onCashOut, cashOutOpen, closeCashOut }: { product: DailyProductJson; data: DailyJson; recovering?: boolean; onVerified: () => unknown; previewResult?: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void }) {
   const [values, setValues] = React.useState<Record<string, string>>(() => Object.fromEntries(product.slots.map((s) => [s.key, s.default])));
-  const run = useDailyRun();
+  const auth = useAuth();
+  // A transaction was sent and not counted yet: the button finishes that one, it never builds or sends again.
+  const sent = readSavedTx(auth.wallet?.address ?? auth.user?.wallet) !== null;
+  const run = useDailyRun({ onCounted: onBack });
   const guard = useNameGuard();
   const isToday = data.status.nextDay === product.day && !data.status.doneToday;
   const builtOn = data.status.completed.find((c) => c.day === product.day);
@@ -92,11 +110,11 @@ function DayView({ product, data, onVerified, previewResult, onBack, onCashOut, 
           </div>
           <button
             type="button"
-            disabled={Boolean(blocked) || run.running}
+            disabled={Boolean(blocked) || run.running || recovering}
             onClick={() => guard(() => void run.run({ day: product.day, name: values.name ?? product.name, changes: values }))}
             className="mt-3 inline-flex w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45"
           >
-            {run.running ? "Building…" : run.error ? "Try again" : blocked ?? "Build today"}
+            {run.running ? "Building…" : recovering ? "Finishing your last build…" : sent && !blocked ? "Finish today's build" : run.error ? "Try again" : blocked ?? "Build today"}
             <span className="grid size-8 place-items-center rounded-full bg-pink text-violet-ink" aria-hidden>
               {run.running ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
             </span>

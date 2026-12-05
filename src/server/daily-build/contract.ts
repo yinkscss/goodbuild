@@ -39,29 +39,95 @@ type ReceiptClient = {
   getBlock(a: { blockNumber: bigint }): Promise<{ timestamp: bigint }>;
 };
 
-/** Reads a `DayCompleted` from a transaction receipt; null when the transaction is not a successful completion. */
-export async function readCompletion(client: ReceiptClient, daily: Address, txHash: Hex): Promise<Completion | "pending" | null> {
-  let receipt;
-  try {
-    receipt = await client.getTransactionReceipt({ hash: txHash });
-  } catch (error) {
-    // A node that hasn't seen it yet: "still confirming", never "try again" (that would cost a second fee).
-    if (["not be found", "not found", "unknown transaction"].some((m) => String((error as Error).message ?? "").toLowerCase().includes(m))) return "pending";
-    throw error;
+/** How hard `readCompletion` tries before it says "still confirming". Tests pass `delayMs: 0`. */
+export interface ReadOptions {
+  attempts?: number;
+  delayMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+const nap = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const notFound = (error: unknown) => /not be found|not found|unknown transaction/i.test(String((error as Error).message ?? "")) || ["BlockNotFoundError", "TransactionReceiptNotFoundError"].includes((error as Error).name);
+
+/**
+ * Runs a read that a lagging node answers with "not found", a few times with a growing pause. The public RPC is
+ * load-balanced and one node is often a block or two behind the one that gave the receipt (viem's fallback only fails
+ * over on transport errors, never on a missing block). Returns "missing" when every try says not found.
+ */
+async function untilFound<T>(read: () => Promise<T>, o: ReadOptions): Promise<T | "missing"> {
+  const attempts = Math.max(1, o.attempts ?? 4);
+  for (let i = 0; i < attempts; i++) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!notFound(error)) throw error;
+      if (i < attempts - 1) await (o.sleep ?? nap)((o.delayMs ?? 400) * (i + 1));
+    }
   }
+  return "missing";
+}
+
+/** Reads a `DayCompleted` from a transaction receipt; null when the transaction is not a successful completion. */
+export async function readCompletion(client: ReceiptClient, daily: Address, txHash: Hex, opts: ReadOptions = {}): Promise<Completion | "pending" | null> {
+  // A node that hasn't seen it yet: "still confirming", never "try again" (that would cost a second fee).
+  const receipt = await untilFound(() => client.getTransactionReceipt({ hash: txHash }), opts);
+  if (receipt === "missing") return "pending";
   if (receipt.status !== "success") return null;
   const logs = parseEventLogs({ abi: DAILY_ABI, eventName: "DayCompleted", logs: receipt.logs.filter((l) => l.address.toLowerCase() === daily.toLowerCase()) as never });
   const log = logs[0];
   if (!log) return null;
-  let block;
-  try {
-    block = await client.getBlock({ blockNumber: receipt.blockNumber });
-  } catch (error) {
-    // A node a block or two behind the one that gave the receipt: still confirming, not a failure.
-    if (/block.*(not be found|not found)/i.test(String((error as Error).message ?? "")) || (error as Error).name === "BlockNotFoundError") return "pending";
-    throw error;
-  }
+  // A node a block or two behind the one that gave the receipt: still confirming, not a failure.
+  const block = await untilFound(() => client.getBlock({ blockNumber: receipt.blockNumber }), opts);
+  if (block === "missing") return "pending";
   const deep = (await client.getBlockNumber()) - receipt.blockNumber >= BigInt(COMPLETION_CONFIRMATIONS);
   const deployed = log.args.deployed && !/^0x0{40}$/i.test(log.args.deployed) ? getAddress(log.args.deployed) : null;
   return { account: getAddress(log.args.account), day: Number(log.args.day), deployed, blockNumber: receipt.blockNumber, at: new Date(Number(block.timestamp) * 1000), pending: !deep };
+}
+
+type LogClient = {
+  getBlockNumber(): Promise<bigint>;
+  getLogs(a: { address: Address; event: (typeof DAILY_ABI)[number]; args: { account: Address }; fromBlock: bigint; toBlock: bigint }): Promise<Array<{ transactionHash: Hex | null; blockNumber: bigint | null; args: { day?: number | bigint } }>>;
+};
+
+export interface FoundCompletion {
+  txHash: Hex;
+  day: number;
+  blockNumber: bigint;
+}
+
+/** Celo makes a block about every second; the margin covers a slower patch. */
+const BLOCKS_PER_SECOND = 1.25;
+const MAX_LOOKBACK_BLOCKS = BigInt(150_000);
+
+/**
+ * A person's `DayCompleted` events on the daily contract since a time, newest first. Used when a completion was sent but
+ * never counted (the page was closed, a node lagged): the chain still has it. `account` is indexed, so the node does the
+ * filtering. The range is chunked, and a range the RPC refuses is halved, because public nodes cap `eth_getLogs`.
+ */
+export async function findCompletions(client: LogClient, daily: Address, account: Address, since: Date, now: Date = new Date(), chunk = 25_000): Promise<FoundCompletion[]> {
+  const event = DAILY_ABI.find((x) => x.type === "event")!;
+  const head = await client.getBlockNumber();
+  const seconds = Math.max(60, Math.ceil((now.getTime() - since.getTime()) / 1000));
+  let lookback = BigInt(Math.ceil(seconds * BLOCKS_PER_SECOND) + 600);
+  if (lookback > MAX_LOOKBACK_BLOCKS) lookback = MAX_LOOKBACK_BLOCKS;
+  const floor = head > lookback ? head - lookback : BigInt(0);
+  const out: FoundCompletion[] = [];
+  const one = BigInt(1);
+  let to = head;
+  let size = BigInt(chunk);
+  let refusals = 0;
+  while (to >= floor) {
+    const from = to - size + one > floor ? to - size + one : floor;
+    try {
+      const logs = await client.getLogs({ address: daily, event, args: { account }, fromBlock: from, toBlock: to });
+      for (const l of logs) if (l.transactionHash) out.push({ txHash: l.transactionHash, day: Number(l.args.day), blockNumber: l.blockNumber ?? BigInt(0) });
+      if (from === floor) break;
+      to = from - one;
+      refusals = 0;
+    } catch (error) {
+      // Too wide for this node: try a smaller range. Three refusals in a row at the smallest size is a real failure.
+      if (size > BigInt(2_000)) size = size / BigInt(2);
+      else if (++refusals >= 3) throw error;
+    }
+  }
+  return out.sort((a, b) => (a.blockNumber === b.blockNumber ? 0 : a.blockNumber > b.blockNumber ? -1 : 1));
 }

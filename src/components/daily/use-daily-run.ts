@@ -6,6 +6,7 @@ import { celo } from "viem/chains";
 
 import { useClaimUbi } from "@/components/credits/use-claim-ubi";
 import { useAuth } from "@/lib/auth/context";
+import { CountError, countDay, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
 
 export type StepState = "pending" | "run" | "ok" | "skipped" | "failed";
 export interface RunStep {
@@ -24,14 +25,6 @@ export interface RunResult {
   reward: { status: string; amountGd: number; reason?: string; txHash?: string };
 }
 
-/** The FlowState vote the server planned for this wallet to sign (D208). */
-interface DailyVotePlan {
-  id: string;
-  to: `0x${string}`;
-  data: Hex;
-  chainId: number;
-}
-
 const STEPS: RunStep[] = [
   { key: "edit", title: "Making your changes", detail: "Your name, colour and words go straight in", state: "pending" },
   { key: "check", title: "Quick check", detail: "The finished product with your changes", state: "pending" },
@@ -39,28 +32,40 @@ const STEPS: RunStep[] = [
   { key: "pay", title: "Send your G$", detail: "From the GoodBuild rewards wallet", state: "pending" },
 ];
 
-/** The transaction sent today but not yet counted, so a retry counts the same one and never sends a second. */
+/**
+ * The transaction sent today but not yet counted, so a retry, a reload or a new tab counts the same one and never sends a
+ * second. In localStorage (it must survive a reload and a closed tab), keyed to the wallet and dated, so another account
+ * on this browser, or yesterday's, never blocks a build.
+ */
 const KEY = "gb:daily-tx";
-const saved = (projectId: string): Hex | null => {
+const MAX_AGE_MS = 36 * 3600_000;
+interface SavedTx {
+  projectId: string;
+  hash: Hex;
+  wallet: string;
+  at: number;
+}
+export function readSavedTx(wallet: string | null | undefined, now = Date.now()): { projectId: string; hash: Hex } | null {
   try {
-    const v = JSON.parse(sessionStorage.getItem(KEY) ?? "null") as { projectId: string; hash: Hex } | null;
-    return v?.projectId === projectId ? v.hash : null;
+    const v = JSON.parse(localStorage.getItem(KEY) ?? "null") as SavedTx | null;
+    if (!v || !wallet || v.wallet !== wallet.toLowerCase() || now - v.at > MAX_AGE_MS || !/^0x[0-9a-fA-F]{64}$/.test(v.hash)) return null;
+    return { projectId: v.projectId, hash: v.hash };
   } catch {
     return null;
   }
-};
-const save = (projectId: string, hash: Hex | null) => {
+}
+const save = (wallet: string, projectId: string, hash: Hex | null) => {
   try {
-    if (hash) sessionStorage.setItem(KEY, JSON.stringify({ projectId, hash }));
-    else sessionStorage.removeItem(KEY);
+    if (hash) localStorage.setItem(KEY, JSON.stringify({ projectId, hash, wallet: wallet.toLowerCase(), at: Date.now() } satisfies SavedTx));
+    else localStorage.removeItem(KEY);
   } catch {
     /* private window */
   }
 };
 
-const post = async <T,>(url: string, body: unknown, method = "POST"): Promise<{ ok: boolean; status: number; json: T & { error?: string; message?: string } }> => {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
-  return { ok: res.ok, status: res.status, json: (await res.json().catch(() => ({}))) as T & { error?: string; message?: string } };
+const post: Post = async (url, body) => {
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify(body) });
+  return { ok: res.ok, status: res.status, json: (await res.json().catch(() => ({}))) as never };
 };
 /** Shown when the server gives no reason. Nothing was sent from the wallet, and the same project is picked up again (D206). */
 const DEPLOY_RETRY = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again.";
@@ -68,11 +73,46 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slugFor = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "build"}-${Math.random().toString(36).slice(2, 6)}`;
 
 /**
+ * Counts a transaction that was sent earlier (this tab closed or reloaded on it) and tells the page to refresh. Runs once
+ * on the streak page when this browser still holds a saved transaction; the server also finds the transaction from the
+ * wallet, so this works with nothing saved too.
+ */
+export function useSavedTxRecovery(onCounted: () => void) {
+  const auth = useAuth();
+  const wallet = (auth.wallet?.address ?? auth.user?.wallet) as string | undefined;
+  const [recovering, setRecovering] = React.useState(false);
+  const started = React.useRef(false);
+  React.useEffect(() => {
+    const saved = readSavedTx(wallet);
+    if (!wallet || !saved || started.current) return;
+    started.current = true;
+    setRecovering(true);
+    void (async () => {
+      try {
+        await countDay({ post, wait, projectId: saved.projectId, hash: saved.hash });
+        save(wallet, saved.projectId, null);
+        onCounted();
+      } catch (e) {
+        if (e instanceof CountError && e.forgetTx) save(wallet, saved.projectId, null);
+      } finally {
+        setRecovering(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per page load, when the wallet is known
+  }, [wallet]);
+  return { recovering };
+}
+
+/**
  * One tap (D196, D197): start the product (and the AI edit if anything changed), wait for the checks, claim today's UBI
  * when it is due (it counts toward the day), send the one `GoodBuildDaily.complete` transaction, have the server count
  * the day and pay it, then publish the product so there is a link to share.
+ *
+ * A transaction that is sent is saved at once. While one is saved, this never starts another build or sends another
+ * transaction: it counts the saved one (and asks the server to find it from the wallet if the saved one doesn't match).
+ * `onCounted` runs when the day turns out to be counted already, so the page refreshes its status instead.
  */
-export function useDailyRun() {
+export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
   const auth = useAuth();
   const claimUbi = useClaimUbi();
   const [steps, setSteps] = React.useState<RunStep[]>(STEPS);
@@ -85,6 +125,7 @@ export function useDailyRun() {
   const appName = React.useRef<string | null>(null);
 
   const mark = (key: RunStep["key"], state: StepState, detail?: string) => setSteps((s) => s.map((x) => (x.key === key ? { ...x, state, ...(detail ? { detail } : {}) } : x)));
+  const walletOf = () => ((auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined) ?? ("0x" as `0x${string}`);
 
   /** Sign the planned FlowState vote with the person's own wallet. Silent on every failure: it is never part of the day. */
   const castVote = React.useCallback(
@@ -110,93 +151,121 @@ export function useDailyRun() {
       setResult(null);
       setSteps(STEPS);
       try {
+        const wallet = walletOf();
+        // A transaction already sent and not counted: pick it up, never start again (this tab was reloaded, or a retry).
+        const sent = readSavedTx(wallet);
+        if (sent && !project.current) project.current = sent.projectId;
+        let outcome: CountOutcome | null = null;
+
         // 1. Start (or resume the project this tab already started).
         mark("edit", "run");
         let projectId = project.current;
         let jobId: string | null = null;
         let edited = false;
         if (!projectId) {
-          const started = await post<{ projectId: string; jobId: string | null; note: string | null; slug?: string; name?: string; edits?: Array<{ how: string }> }>("/api/daily/start", { day: input.day, changes: input.changes });
-          if (!started.ok) throw new Error(started.json.message ?? "We couldn't start today's build.");
-          projectId = started.json.projectId;
-          slug.current = started.json.slug ?? null;
-          appName.current = started.json.name ?? null;
-          project.current = projectId;
-          jobId = started.json.jobId;
-          edited = Boolean(started.json.edits?.some((e) => e.how !== "kept")) || Boolean(jobId);
-          if (started.json.note) mark("edit", "skipped", started.json.note);
-        }
-        if (jobId) {
-          // Older servers queued a builder turn; this server applies the changes before it answers (D206).
-          for (let i = 0; i < 240; i++) {
-            const res = await fetch(`/api/daily/job?jobId=${jobId}`, { cache: "no-store", credentials: "same-origin" });
-            const status = ((await res.json().catch(() => ({}))) as { status?: string }).status;
-            if (status === "done") break;
-            if (status && ["error", "stopped", "cancelled"].includes(status)) {
-              mark("edit", "skipped", "Your changes didn't pass the checks, so the finished version goes live.");
-              break;
-            }
-            await wait(3000);
+          const first = await post("/api/daily/start", { day: input.day, changes: input.changes });
+          if (first.status === 409 && (first.json.error === "already_counted" || first.json.error === "pending")) {
+            // The server found this build already on Celo: count it, don't make a second one.
+            mark("edit", "ok", "Your build is already on Celo");
+            mark("check", "ok");
+            mark("live", "ok");
+            mark("pay", "run");
+            outcome = await settleStart({ post, wait, first });
+          } else {
+            const started = first.json as { projectId: string; jobId: string | null; note: string | null; slug?: string; name?: string; edits?: Array<{ how: string }>; message?: string };
+            if (!first.ok) throw new Error(started.message ?? "We couldn't start today's build.");
+            projectId = started.projectId;
+            slug.current = started.slug ?? null;
+            appName.current = started.name ?? null;
+            project.current = projectId;
+            jobId = started.jobId;
+            edited = Boolean(started.edits?.some((e) => e.how !== "kept")) || Boolean(jobId);
+            if (started.note) mark("edit", "skipped", started.note);
           }
         }
-        setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: edited ? "ok" : "skipped", detail: edited ? "Done" : "Nothing changed: the finished version goes live" } : x)));
-        mark("check", "ok");
+        if (!outcome && projectId) {
+          if (jobId) {
+            // Older servers queued a builder turn; this server applies the changes before it answers (D206).
+            for (let i = 0; i < 240; i++) {
+              const res = await fetch(`/api/daily/job?jobId=${jobId}`, { cache: "no-store", credentials: "same-origin" });
+              const status = ((await res.json().catch(() => ({}))) as { status?: string }).status;
+              if (status === "done") break;
+              if (status && ["error", "stopped", "cancelled"].includes(status)) {
+                mark("edit", "skipped", "Your changes didn't pass the checks, so the finished version goes live.");
+                break;
+              }
+              await wait(3000);
+            }
+          }
+          setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: edited || sent ? "ok" : "skipped", detail: sent ? "Done" : edited ? "Done" : "Nothing changed: the finished version goes live" } : x)));
+          mark("check", "ok");
 
-        // 2. Today's UBI, when it's due: it counts toward the day. Never blocks the build.
-        await claimUbi().catch(() => undefined);
+          // 2. Today's UBI, when it's due: it counts toward the day. Never blocks the build, and never runs again for a build already sent.
+          const saved = readSavedTx(wallet);
+          if (!saved) await claimUbi().catch(() => undefined);
 
-        // 3. The one transaction.
-        mark("live", "run");
-        let hash = saved(projectId);
-        if (!hash) {
-          const prepared = await post<{ to: `0x${string}`; data: Hex; chainId: number }>("/api/daily/prepare", { projectId });
-          if (!prepared.ok) throw new Error(prepared.json.message ?? DEPLOY_RETRY);
-          const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
-          if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
-          const client = await auth.getWalletClient();
-          hash = await client.sendTransaction({ account: wallet, chain: celo, to: prepared.json.to, data: prepared.json.data });
-          save(projectId, hash);
-          await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 });
+          // 3. The one transaction.
+          mark("live", "run");
+          let hash = saved?.projectId === projectId ? saved.hash : null;
+          if (!hash) {
+            const prepared = await post("/api/daily/prepare", { projectId });
+            const plan = prepared.json as unknown as { to: `0x${string}`; data: Hex; chainId: number; message?: string };
+            if (!prepared.ok) throw new Error(plan.message ?? DEPLOY_RETRY);
+            if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+            const client = await auth.getWalletClient();
+            hash = await client.sendTransaction({ account: wallet, chain: celo, to: plan.to, data: plan.data });
+            // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
+            save(wallet, projectId, hash);
+            await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
+          }
+          mark("live", "ok");
+
+          // 4. The server counts it (once it is a few blocks deep) and pays. The same transaction is asked about until it counts.
+          mark("pay", "run");
+          outcome = await countDay({ post, wait, projectId, hash });
         }
-        mark("live", "ok");
+        if (!outcome) throw new Error("We couldn't count today's build.");
+        save(wallet, projectId ?? "", null);
+        project.current = null;
 
-        // 4. The server counts it (once it is a few blocks deep) and pays.
-        mark("pay", "run");
-        let done: { streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null } | null = null;
-        for (let i = 0; i < 40 && !done; i++) {
-          const r = await post<{ streak: number; naira: number; reward: RunResult["reward"]; url?: string | null; vote?: DailyVotePlan | null }>("/api/daily/complete", { projectId, txHash: hash });
-          // 202 is "still confirming": res.ok is true for it, so it must be checked first.
-          if (r.status === 202) await wait(3000);
-          else if (r.ok && r.json.reward) done = r.json;
-          else throw new Error(r.json.message ?? "We couldn't count today's build.");
+        if (outcome.kind === "already") {
+          // Counted by an earlier call or by recovery: refresh the page's status instead of showing a result we don't have.
+          onCounted?.();
+          return;
         }
-        if (!done) throw new Error("Your build is on Celo but still confirming. Tap Build today again in a minute.");
-        save(projectId, null);
+        const done: CountedDay = outcome.data;
+        const countedProject = done.projectId ?? projectId ?? "";
         mark("pay", done.reward.status === "confirmed" ? "ok" : "skipped", done.reward.status === "confirmed" ? `${Math.round(done.reward.amountGd).toLocaleString("en-US")} G$ sent to your wallet` : "Your day counts. The G$ reward is paused right now.");
 
         // 5. The server already published the app with the count (D208). Only if that didn't happen (an older server, or the
         // publish failed there) is it tried from here. A failure never undoes the day.
         let url: string | null = done.url ?? null;
-        if (!url) {
-          let pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slug.current ?? slugFor(input.name), confirmed: true });
+        if (!url && countedProject) {
+          let pub = await post(`/api/projects/${countedProject}/publish`, { slug: slug.current ?? slugFor(input.name), confirmed: true });
           // Someone else already holds that address: try once more with a random ending.
-          if (!pub.ok && slug.current) pub = await post<{ url?: string }>(`/api/projects/${projectId}/publish`, { slug: slugFor(input.name), confirmed: true });
-          if (pub.ok && pub.json.url) url = pub.json.url;
+          if (!pub.ok && slug.current) pub = await post(`/api/projects/${countedProject}/publish`, { slug: slugFor(input.name), confirmed: true });
+          const link = (pub.json as { url?: string }).url;
+          if (pub.ok && link) url = link;
         }
-        setResult({ projectId, streak: done.streak, naira: done.naira, url, name: appName.current ?? input.name, reward: done.reward });
-        project.current = null;
+        setResult({ projectId: countedProject, streak: done.streak, naira: done.naira, url, name: appName.current ?? input.name, reward: done.reward });
 
         // 6. The FlowState vote rides along (D208). Best effort and not awaited: it can't delay the result or fail the day.
         if (done.vote) void castVote(done.vote);
       } catch (e) {
         const text = (e as Error).message ?? "";
+        // A transaction that can never count is forgotten, so the person isn't stuck; any other failure keeps it.
+        if (e instanceof CountError && e.forgetTx) {
+          save(walletOf(), "", null);
+          project.current = null;
+        }
         setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
         setSteps((s) => s.map((x) => (x.state === "run" ? { ...x, state: "failed" } : x)));
       } finally {
         setRunning(false);
       }
     },
-    [auth, claimUbi, castVote],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- walletOf only reads auth
+    [auth, claimUbi, castVote, onCounted],
   );
 
   return { steps, error, result, running, run };

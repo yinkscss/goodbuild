@@ -72,3 +72,28 @@ export function useDaily(enabled = true) {
 
 export const naira = (n: number) => `₦${Math.round(n).toLocaleString("en-NG")}`;
 export const gd = (n: number) => `${Math.round(n).toLocaleString("en-US")} G$`;
+
+/**
+ * The G$ in the person's wallet right now, from the cash-out summary (it reads the chain). Undefined while loading, null when it
+ * can't be read. Not the streak's "earned so far": that is a running total, this is what can be spent.
+ */
+export function useWalletGd(enabled = true): number | null | undefined {
+  const [balance, setBalance] = React.useState<number | null | undefined>(undefined);
+  React.useEffect(() => {
+    if (!enabled || typeof fetch === "undefined") return;
+    let live = true;
+    void (async () => {
+      try {
+        const res = await fetch("/api/cashout/summary", { cache: "no-store", credentials: "same-origin" });
+        const json = res.ok ? ((await res.json()) as { balanceGd?: number | null }) : null;
+        if (live) setBalance(typeof json?.balanceGd === "number" ? json.balanceGd : null);
+      } catch {
+        if (live) setBalance(null);
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [enabled]);
+  return balance;
+}

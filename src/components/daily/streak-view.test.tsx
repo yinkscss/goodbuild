@@ -49,10 +49,26 @@ describe("StreakView", () => {
     expect(screen.queryByText("Product 20")).toBeNull();
   });
 
-  it("offers Cash out once anything is earned (the sheet handles the minimum and sells airtime below it)", async () => {
+  it("shows what is in the wallet next to what was earned, so earned isn't read as a balance", async () => {
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ balanceGd: 110 }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      render(<StreakView data={make({ earnedGd: 3142 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+      expect(screen.getByText("3,142 G$")).toBeInTheDocument();
+      expect(await screen.findByText("110 G$")).toBeInTheDocument();
+      expect(screen.getByText(/In your wallet now/)).toBeInTheDocument();
+      expect(fetchMock).toHaveBeenCalledWith("/api/cashout/summary", expect.anything());
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("offers Cash out always, not only once something is earned (the sheet handles the minimum and sells airtime below it)", async () => {
     const onCashOut = vi.fn();
     const { rerender } = render(<StreakView data={make({ earnedGd: 0 }, { earnedNaira: 0 })} onOpenDay={vi.fn()} onCashOut={onCashOut} />);
-    expect(screen.queryByRole("button", { name: "Cash out" })).toBeNull();
+    // Always there: the wallet can hold G$ the streak never paid (UBI), and the sheet says what is possible.
+    expect(screen.getByRole("button", { name: "Cash out" })).toBeInTheDocument();
+    expect(screen.getByText("Earned so far")).toBeInTheDocument();
     rerender(<StreakView data={make({ earnedGd: 100 }, { earnedNaira: 40 })} onOpenDay={vi.fn()} onCashOut={onCashOut} />);
     await userEvent.click(screen.getByRole("button", { name: "Cash out" }));
     expect(onCashOut).toHaveBeenCalled();

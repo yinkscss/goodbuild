@@ -192,6 +192,7 @@ function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashO
       <div className={CARD}>
         <p className="eyebrow">Your G$ is worth about</p>
         <p className="mt-1 font-display text-[40px] leading-none tracking-[-.04em] text-violet">{summary.balanceNaira === null ? "—" : naira(summary.balanceNaira)}</p>
+        {summary.balanceGd !== null && <p className="mt-1 text-sm text-grey-600">You have {gAmount(summary.balanceGd)} in your wallet now.</p>}
         <button type="button" onClick={h.onChangeBank} className="mt-3 flex w-full items-center gap-2 rounded-[14px] bg-canvas px-3 py-2.5 text-left text-sm">
           <Landmark className="size-4 text-violet" />
           <span className="min-w-0 flex-1 truncate">
@@ -254,6 +255,7 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
       <div className={CARD}>
         <p className="eyebrow">Your G$ is worth about</p>
         <p className="mt-1 font-display text-[40px] leading-none tracking-[-.04em] text-violet">{summary.balanceNaira === null ? "—" : naira(summary.balanceNaira)}</p>
+        {summary.balanceGd !== null && <p className="mt-1 text-sm text-grey-600">You have {gAmount(summary.balanceGd)} in your wallet now.</p>}
         <button type="button" onClick={h.onChangeBank} className="mt-3 flex w-full items-center gap-2 rounded-[14px] bg-canvas px-3 py-2.5 text-left text-sm">
           <Landmark className="size-4 text-violet" />
           <span className="min-w-0 flex-1 truncate">

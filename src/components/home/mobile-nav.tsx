@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Dialog as D } from "radix-ui";
 import {
   ArrowLeftRight,
+  Banknote,
   Boxes,
   Check,
   ChevronRight,
@@ -37,7 +38,7 @@ import { formatCreditsShort } from "@/lib/credits-math";
 import { chainName, explorerAddressUrl, shortAddress } from "@/lib/format";
 import { NETWORKS } from "@/config/networks";
 import { cn } from "@/lib/utils";
-import type { NavKey } from "./nav";
+import { CASH_OUT_HREF, openCashOut, type NavKey } from "./nav";
 
 type Place = { key: NavKey; label: string; href: string; icon: React.ComponentType<{ className?: string }> };
 
@@ -205,6 +206,18 @@ function MenuDrawer({
           </Button>
           <nav aria-label="Menu" className="mt-4 grid gap-0.5 overflow-y-auto">
             {(daily ? [FIRST[0], { key: "daily" as const, label: "28-day build", href: "/home/daily", icon: Flame }, ...FIRST.slice(1)] : FIRST).map(row)}
+            {daily && (
+              <Link
+                href={CASH_OUT_HREF}
+                onClick={() => {
+                  onOpenChange(false);
+                  openCashOut();
+                }}
+                className="flex items-center gap-3 rounded-[14px] px-3 py-3 text-[15px] font-medium outline-none hover:bg-tint focus-visible:shadow-focus">
+                <Banknote className="size-5 shrink-0 text-violet" />
+                Cash out
+              </Link>
+            )}
             <div className="mx-3 my-2 h-px bg-hairline" />
             {REST.map(row)}
           </nav>

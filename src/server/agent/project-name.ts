@@ -4,6 +4,8 @@ import { and, eq, ne } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
 import { projects, type FundingSource } from "@/server/db/schema";
+import { looksLikeDiagnostic } from "@/lib/preview-errors";
+import { actionFromText } from "@/lib/turn-actions";
 import { TIER_FOR, type ModelClient } from "./model";
 import { recordUsage } from "./store";
 
@@ -15,6 +17,7 @@ const MAX_LENGTH = 40;
 export function cleanName(reply: string): string | null {
   const name = reply.trim().replace(/^["'`*\s]+|["'`*.\s]+$/g, "").replace(/\s+/g, " ");
   if (name.length < 3 || name.length > MAX_LENGTH || name.split(" ").length > 5) return null;
+  if (looksLikeDiagnostic(name)) return null;
   return /^[\p{L}\p{N}][\p{L}\p{N}$ '&-]*$/u.test(name) ? name : null;
 }
 
@@ -32,8 +35,13 @@ export function uniqueName(name: string, taken: string[]): string {
  * a cent, with at least $0.10 set aside (PAID_MIN_START_MICRO), it can only ever pass the hold by that much.
  */
 export async function nameProject(db: Db, model: ModelClient, input: { projectId: string; userId: string; prompt: string; messageId?: string | null; funding: FundingSource; jobId?: string | null }): Promise<string | null> {
-  const [project] = await db.select({ name: projects.name, ownerId: projects.ownerId }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
+  const [project] = await db.select({ name: projects.name, ownerId: projects.ownerId, templateId: projects.templateId }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
   if (!project) return null;
+  // A 28-day build keeps its own name (generated or typed, D202). Its first turn is usually an automatic fix for a preview
+  // error, and naming from that put the error in the name ("Missing BellJara683Abi export", D211).
+  if (project.templateId?.startsWith("daily:")) return null;
+  // Only the person's own words name a project, never a fix or resume prompt the app wrote itself.
+  if (actionFromText(input.prompt) !== undefined) return null;
 
   let text = "";
   for await (const ev of model.stream({
