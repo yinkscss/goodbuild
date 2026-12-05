@@ -45,7 +45,7 @@ function DailyPath({ initial, preview }: HomeProps) {
 
   return (
     <>
-      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} onVerified={reload} />
+      <StreakView data={data} onOpenDay={setOpen} onCashOut={() => setCashOut(true)} onReload={() => void reload()} onVerified={reload} />
       <CashOutSheet open={cashOut} onOpenChange={setCashOut} minNaira={data.status.cashOutMinNaira} />
     </>
   );

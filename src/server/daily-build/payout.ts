@@ -5,13 +5,15 @@ import { createPublicClient, encodeFunctionData, http, parseAbi, type Address, t
 import { privateKeyToAccount } from "viem/accounts";
 import { celo } from "viem/chains";
 
+import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
+
 /**
  * The rewards wallet (D196): 0x01AC17dE44222dF5ea96a7843a5f1dc800C7aE47. Its key is a file mounted read-only into the
  * web container, like the gas wallet's (`/opt/goodbuild-secrets/rewards_wallet_key` on the server, mounted at
  * /run/secrets). Never in process.env. No file means no payouts.
  */
 export const DEFAULT_REWARDS_KEY_FILE = "/run/secrets/rewards_wallet_key";
-const ERC20 = parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]);
+const ERC20 = parseAbi(["function transfer(address to, uint256 amount) returns (bool)", "function balanceOf(address owner) view returns (uint256)"]);
 
 export interface RewardSigner {
   address: Address;
@@ -24,6 +26,8 @@ export interface RewardChain {
   broadcast(raw: Hex): Promise<Hex>;
   /** "success" | "reverted" once mined, null while not mined (or not found). */
   status(hash: Hex): Promise<"success" | "reverted" | null>;
+  /** What the rewards wallet holds, for the low-balance alert (D209). Optional: a chain without it is never checked. */
+  balances?(address: Address): Promise<{ celoWei: bigint; gdWei: bigint }>;
 }
 
 let cached: RewardSigner | null | undefined;
@@ -48,6 +52,10 @@ export function viemRewardChain(client: PublicClient = createPublicClient({ chai
       return { maxFeePerGas: f.maxFeePerGas ?? BigInt(0), maxPriorityFeePerGas: f.maxPriorityFeePerGas ?? BigInt(0) };
     },
     broadcast: (raw) => client.sendRawTransaction({ serializedTransaction: raw }),
+    balances: async (address) => {
+      const [celoWei, gdWei] = await Promise.all([client.getBalance({ address }), client.readContract({ address: GOODDOLLAR_MAINNET, abi: ERC20, functionName: "balanceOf", args: [address] })]);
+      return { celoWei, gdWei };
+    },
     status: async (hash) => {
       try {
         const r = await client.getTransactionReceipt({ hash });

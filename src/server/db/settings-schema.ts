@@ -16,3 +16,12 @@ export const appSettings = pgTable(
   },
   (t) => [check("app_settings_key_known", sql`${t.key} in ('mainnet_access', 'gas_grants', 'gas_deploy_grants', 'daily_rewards')`)],
 );
+
+/**
+ * The last time the owner was told a wallet was low (D209), so one low wallet sends at most one message per 6 hours.
+ * One row per wallet: "gas" or "rewards".
+ */
+export const walletAlerts = pgTable("wallet_alerts", {
+  wallet: text("wallet").primaryKey(),
+  lastAlertAt: timestamp("last_alert_at", { withTimezone: true }).notNull(),
+});

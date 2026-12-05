@@ -11,6 +11,12 @@ export interface DailyStatusJson {
   doneToday: boolean;
   todayNaira: number;
   earnedGd: number;
+  /** One-off bonuses already claimed (D209): "vote", "follow_x". */
+  bonusesClaimed?: string[];
+  /** Today's hackathon bonus (D209) has been paid. */
+  hackathonPaidToday?: boolean;
+  /** A follow screenshot is waiting for a manual check. */
+  followPending?: boolean;
   cashOutMinNaira: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }

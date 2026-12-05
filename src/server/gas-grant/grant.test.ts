@@ -77,6 +77,23 @@ it("tops a verified, empty wallet up to 0.3 CELO, once", async () => {
   expect(f.sent).toHaveLength(1);
 });
 
+it("tells the owner after a grant leaves the gas wallet under 2 CELO, at most once per 6 hours (D209)", async () => {
+  const f = fakeChain({ gasBalance: BigInt("1500000000000000000") });
+  const alert = vi.fn(async (_text: string) => true);
+  await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { alert }));
+  expect(alert).toHaveBeenCalledOnce();
+  expect(alert.mock.calls[0][0]).toContain(`CELO left. Top up ${gasAccount.address}.`);
+  await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { alert }));
+  expect(alert).toHaveBeenCalledOnce();
+});
+
+it("stays quiet after a grant while the gas wallet is well funded", async () => {
+  const f = fakeChain();
+  const alert = vi.fn(async (_text: string) => true);
+  await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { alert }));
+  expect(alert).not.toHaveBeenCalled();
+});
+
 it("only tops up the difference when the wallet already holds some CELO", async () => {
   const u = await newUser();
   const f = fakeChain();
