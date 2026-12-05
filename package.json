@@ -21,6 +21,7 @@
     "deploy:test-gd": "node scripts/deploy-test-gd.mjs",
     "funnel": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/funnel-report.ts",
     "margin": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/margin-report.ts",
+    "repair:daily-modules": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/repair-daily-contract-modules.ts",
     "provider:resume": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/provider-resume.ts",
     "worker": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/worker.ts"
   },

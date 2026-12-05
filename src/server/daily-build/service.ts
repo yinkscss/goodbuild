@@ -15,18 +15,19 @@ import { DAILY_BUILDS, dailyBuildById } from "@/server/agent/daily-builds";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 import { templateById, templateFiles } from "@/server/agent/contract-templates";
 import { kitById, withKit } from "@/server/agent/kits/index";
-import { starterFiles } from "@/server/agent/template";
+import { PLATFORM_DIR, starterFiles } from "@/server/agent/template";
 import { gdDayKey, gdDayStart, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { appSettings } from "@/server/db/settings-schema";
 import { dailyCompletions, dailyFollowClaims, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { deployments } from "@/server/db/deploy-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
-import type { DeployPlan } from "@/server/deploy/service";
+import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
+import { dailyModuleFiles } from "./contract-modules";
 import { manifestContracts, personalise, renamePath } from "./rename";
 import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
 import { contractHash, guardEdits, isContractFile } from "./source";
@@ -164,6 +165,8 @@ export interface StartTimings {
   /** ms per step: choosing the name, the rename and code edits, the AI rewrite, the type check, saving. */
   name: number;
   edits: number;
+  /** Of `edits`: writing the ABI modules (D212). */
+  modules: number;
   ai: number;
   check: number;
   save: number;
@@ -231,7 +234,10 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
 
   const pristine = assembleProduct(build);
   const mine = personalise(build, pristine, chosen);
-  const named = mine.files;
+  // The ABI modules the front end imports, as the builder would write them after a compile (D212). No compile here: see contract-modules.ts.
+  const tModules0 = performance.now();
+  const named = { ...mine.files, ...(await dailyModuleFiles(build, pristine, mine.contract)) };
+  const modulesMs = performance.now() - tModules0;
   const applied = applyDeterministic(build, named, mine.slotFiles, input.changes);
   let files = applied.files;
   const outcomes = [...applied.outcomes];
@@ -300,7 +306,7 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   if (pendingUsage.length) await recordAiUsage(db, user.id, project.id, pendingUsage).catch(() => undefined);
   const tEnd = performance.now();
 
-  const timings: StartTimings = { name: Math.round(tName - t0), edits: Math.round(tEdits - tName), ai: Math.round(aiMs), check: Math.round(tCheck - tCheck0), save: Math.round(tEnd - tCheck), total: Math.round(tEnd - t0) };
+  const timings: StartTimings = { name: Math.round(tName - t0), edits: Math.round(tEdits - tName), modules: Math.round(modulesMs), ai: Math.round(aiMs), check: Math.round(tCheck - tCheck0), save: Math.round(tEnd - tCheck), total: Math.round(tEnd - t0) };
   console.info("[daily-build] start", JSON.stringify({ day: build.day, product: build.id, timings, edits: outcomes.map((o) => `${o.key}:${o.how}`) }));
   return { projectId: project.id, jobId: null, note, name: chosen.name, slug: chosen.slug, contractName: mine.contract?.to ?? null, resumed: false, edits: outcomes, timings: timings as StartTimings | null };
 }
@@ -356,7 +362,9 @@ export async function dropOutOfScopeEdits(db: Db, projectId: string, build: Dail
   if (!first) return [];
   const baseline = first.files as Record<string, string>;
   const current = await loadFiles(db, projectId);
-  const { files, dropped } = guardEdits(baseline, current, allowedSlotFiles(build, baseline, assembleProduct(build)));
+  // src/contracts/ is GoodBuild's own (the ABI modules, and the addresses written into them once the day is counted).
+  const platform = Object.keys(current).filter((p) => p.startsWith(PLATFORM_DIR));
+  const { files, dropped } = guardEdits(baseline, current, [...allowedSlotFiles(build, baseline, assembleProduct(build)), ...platform]);
   if (dropped.length) await checkpoint(db, { projectId, files, summary: `Put back GoodBuild's version of ${dropped.length} file${dropped.length === 1 ? "" : "s"} outside your highlighted parts` });
   return dropped;
 }
@@ -459,6 +467,8 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     await t.update(projects).set({ status: "deployed" } as Partial<typeof projects.$inferInsert>).where(eq(projects.id, project.id));
     return row;
   });
+  // The person's own contract address goes into the project's ABI modules, so the preview and any later publish point at it (D212).
+  if (tx.predicted) await syncContractModules(db, project.id).catch((error: unknown) => console.warn("[daily-build] address sync failed:", project.id, (error as Error).message));
   return { completion, naira: nairaFor(completion.streak, dailySettings(env)) };
 }
 
