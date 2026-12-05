@@ -17,7 +17,7 @@ const LIVE = ["/home", "/home/daily", "/showcase", "/credits", "/home/referrals"
 const ROUTES = process.argv.includes("--live") ? LIVE : routesIdx > 0 ? process.argv[routesIdx + 1].split(",") : [
   "/dev/preview?daily=home", "/dev/preview?daily=home-done", "/dev/preview?daily=path", "/dev/preview?daily=done", "/dev/preview?daily=deep",
   "/dev/preview?daily=fresh", "/dev/preview?daily=unverified", "/dev/preview?daily=finished", "/dev/preview?daily=day", "/dev/preview?daily=reward",
-  "/dev/preview?cashout=confirm", "/dev/preview?cashout=add-bank", "/dev/preview?airtime=form", "/dev/preview?airtime=done",
+  "/dev/preview?cashout=confirm", "/dev/preview?cashout=add-bank", "/dev/preview?cashout=ready", "/dev/preview?cashout=edit", "/dev/preview?cashout=short", "/dev/preview?cashout=not-verified", "/dev/preview?cashout=paid", "/dev/preview?cashout=refunded", "/dev/preview?airtime=form", "/dev/preview?airtime=done",
   "/dev/preview?header=signed-in",
 ];
 const WIDTHS = [360, 390, 430, 1280];

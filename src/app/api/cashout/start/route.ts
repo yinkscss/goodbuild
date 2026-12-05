@@ -2,19 +2,40 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { errorResponse, requireSession } from "@/server/auth/http";
+import { start as startGoodCash } from "@/server/cashout/goodcash";
 import { startCashOut } from "@/server/cashout/one-tap";
+import { cashOutProvider } from "@/server/cashout/provider";
 import { getDb } from "@/server/db/client";
 import { cashOutErrorResponse } from "../_errors";
 
-const body = z.object({ naira: z.number().int().positive().max(5_000_000) });
+const paycrest = z.object({ naira: z.number().int().positive().max(5_000_000) });
+const goodcash = z.object({
+  amountG: z.number().int().positive().max(10_000_000),
+  /** The quote's fee percent the person was shown; the cash out is refused if it no longer equals the fee charged. */
+  feePercentShown: z.number().min(0).max(100),
+  /** One per tap: the idempotency key and our reference. */
+  attemptKey: z.string().regex(/^[A-Za-z0-9_-]{8,48}$/),
+});
+const noStore = { "Cache-Control": "no-store" };
 
-/** Create the Paycrest order and the wallet call for a one-tap cash out (D201). The refund address is the session's wallet. */
+/**
+ * Create the cash out and the wallet call for one tap. `CASHOUT_PROVIDER=goodcash` (default, D210): an order whose one
+ * `transferAndCall` the server has already checked. `paycrest` (D201): the Paycrest order and GoodBuildCashout call.
+ * The wallet is always the session's, never a value from the request.
+ */
 export async function POST(request: Request) {
   try {
     const session = await requireSession();
-    const parsed = body.safeParse(await request.json().catch(() => null));
-    if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
+    const raw = await request.json().catch(() => null);
     try {
+      if (cashOutProvider() === "goodcash") {
+        const parsed = goodcash.safeParse(raw);
+        if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: noStore });
+        const cashOut = await startGoodCash(await getDb(), { id: session.user.id, wallet: session.user.wallet }, parsed.data);
+        return NextResponse.json({ cashOut }, { status: 201, headers: noStore });
+      }
+      const parsed = paycrest.safeParse(raw);
+      if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
       const started = await startCashOut(await getDb(), session.user.id, session.user.wallet as `0x${string}`, parsed.data.naira);
       return NextResponse.json({ cashOut: started }, { status: 201 });
     } catch (error) {

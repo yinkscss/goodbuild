@@ -132,8 +132,37 @@ export const cashoutAccounts = pgTable("cashout_accounts", {
   institutionName: text("institution_name").notNull(),
   accountIdentifier: text("account_identifier").notNull(),
   accountName: text("account_name").notNull(),
+  /** Whose bank codes `institution` holds (D210): the two providers' codes differ, so a row only fits its own provider. */
+  provider: text("provider").notNull().default("paycrest"),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/**
+ * `streak_cashouts` (D210): one row per cash out of the 28-day build's G$ through GoodCash. The person's wallet signs
+ * one `transferAndCall`; GoodCash's status and webhook move `status`. `goodcash_id` is GoodCash's id (unique).
+ * Only the bank name, the account name and the last 4 digits are kept here.
+ */
+export const streakCashouts = pgTable(
+  "streak_cashouts",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    wallet: text("wallet").notNull(),
+    goodcashId: text("goodcash_id").notNull(),
+    mode: text("mode").notNull(),
+    amountG: text("amount_g").notNull(),
+    naira: integer("naira").notNull(),
+    status: text("status").notNull().default("awaiting_signature"),
+    txHash: text("tx_hash"),
+    bankName: text("bank_name").notNull(),
+    accountName: text("account_name").notNull(),
+    accountLast4: text("account_last4").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("streak_cashouts_goodcash").on(t.goodcashId), index("streak_cashouts_user").on(t.userId, t.createdAt)],
+);
 
 /**
  * `daily_sources` (D206): what GoodBuild shipped for one daily project. Written only by the server when the day starts.
@@ -152,6 +181,7 @@ export const dailySources = pgTable("daily_sources", {
 
 export type DailyCompletion = typeof dailyCompletions.$inferSelect;
 export type DailyReward = typeof dailyRewards.$inferSelect;
+export type StreakCashout = typeof streakCashouts.$inferSelect;
 export type CashoutAccount = typeof cashoutAccounts.$inferSelect;
 
 /**

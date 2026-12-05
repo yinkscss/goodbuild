@@ -309,6 +309,13 @@
       "when": 1796464754329,
       "tag": "0043_daily_bonuses_wallet_alerts",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796470741339,
+      "tag": "0044_streak_cashouts_goodcash",
+      "breakpoints": true
     }
   ]
 }
