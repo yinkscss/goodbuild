@@ -221,3 +221,7 @@ Claude audited the build screen and found 14 places where developer words, raw e
 5. **Admin screen.** Admins see each payout's cash-out line in the ambassador detail, but there is no cash-out list or totals page yet.
 6. **Telegram alert.** Uses the support bot and chat (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_SUPPORT_CHAT_ID`). The owner asked for a Telegram bot; if admins should get it in a separate admin chat, that needs its own chat id.
 
+
+## Q-D208. Disclosure and FlowState sign-off for the 28-day build vote
+- Ideas so far: the vote moves all of a person's FlowState points, including those given to other projects, with no on-screen notice (D208). Options: a one-line notice on Build today, a first-time consent tick, or leave it to /terms. FlowState's written confirmation of the agreement is also not on file. GoodCash must be set in FLOWSTATE_GOODCASH_RECIPIENT and be an active council recipient before any points go to it.
+- Claude's input: a one-line notice plus a "don't move my votes" opt-out would remove the main risk at little cost.
