@@ -24,6 +24,7 @@ export default function TermsPage() {
         <li>Each build is published to GoodBuild&apos;s app listing, so anyone can open it.</li>
         <li>By taking part, your FlowState voting points for each weekly round are allocated 50/50 to GoodBuildIt and GoodCash as part of each build. This includes points you had given to other projects. Your wallet signs that vote; GoodBuild never holds your keys.</li>
         <li>G$ rewards are how GoodBuild pays people for taking part.</li>
+        <li>If you send a screenshot to claim the follow bonus, an automated AI model checks it and we don&apos;t store the picture.</li>
       </ul>
       <h2>Published apps</h2>
       <p>Published apps are public and made by their creators, not by GoodBuild. We can take down an app that breaks these terms. That removes its page, not its contracts.</p>

@@ -1,5 +1,5 @@
 import { qualifyAmbassador } from "@/server/ambassador/service";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
 import type { Address, Hex } from "viem";
@@ -22,6 +22,7 @@ import { gasGrantDeps } from "@/server/gas-grant/runtime";
 import { SUPPORT_TELEGRAM_URL } from "@/config/site-links";
 import { FreeGrantError, claimWelcome, freePolicy } from "@/server/credits/free-grants";
 import { readGoodIdentityOnCelo, syncGoodId } from "@/server/goodid";
+import { payVoteBonusAfterVote } from "@/server/daily-build/runtime";
 import { hasUnsettledInvite, settleInviteOnVote } from "@/server/referrals/referrals";
 import type { ResolvedSession } from "@/server/auth/service";
 const headers = { "Cache-Control": "no-store" };
@@ -215,6 +216,12 @@ export async function POST(request: Request) {
     } catch (e) {
       // Never fails the vote: the next confirmation tries again.
       console.error("[flowstate] invite bonus after vote failed", e instanceof Error ? e.name : "unknown");
+    }
+    // The 28-day build's +₦50 vote bonus (D209), after the response so a slow payout never holds the vote. Never fails the vote.
+    try {
+      after(() => payVoteBonusAfterVote(db, s.user));
+    } catch {
+      void payVoteBonusAfterVote(db, s.user); // outside a request scope (tests, scripts)
     }
     return NextResponse.json({ ...confirmed, welcomeMicro, inviteMicro }, { headers });
   } catch (e) {

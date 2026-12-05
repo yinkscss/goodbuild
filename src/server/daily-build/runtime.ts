@@ -12,6 +12,8 @@ import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
+import { claimVoteBonus } from "./bonus";
+import { dailyBuildEnabled } from "./rules";
 import { DAILY_ABI, readCompletion } from "./contract";
 import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
@@ -80,6 +82,21 @@ export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { 
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });
+
+/**
+ * Pay the +₦50 vote bonus (D209) as soon as a hackathon vote is confirmed on the server (`flowstate_voters`, set only by the
+ * hackathon vote route). Best effort: a person who isn't in the 28-day build, isn't verified, or can't be paid now simply
+ * isn't paid here, and the "Claim" button on the streak page stays as the fallback. The automatic FlowState vote on each
+ * build (`daily_votes`, D208) is never read by the bonus. Never throws.
+ */
+export async function payVoteBonusAfterVote(db: Db, user: { id: string; wallet: string }): Promise<void> {
+  try {
+    if (!dailyBuildEnabled()) return;
+    await claimVoteBonus(db, user, { ...payDeps(), readIdentity });
+  } catch (error) {
+    if (!(error instanceof DailyError)) console.error("[daily-build] vote bonus after vote failed:", (error as Error).message);
+  }
+}
 
 export function dailyErrorResponse(error: unknown): { body: { error: string; message: string }; status: number } | null {
   if (!(error instanceof DailyError)) return null;

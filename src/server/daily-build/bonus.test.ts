@@ -10,7 +10,7 @@ vi.mock("server-only", () => ({}));
 
 import { scriptedModel } from "@/server/agent/fake-model";
 import { createTestDb, type Db } from "@/server/db/client";
-import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyFollowClaims, dailyRewards, dailyVotes } from "@/server/db/daily-build-schema";
 import { flowstateVoters } from "@/server/db/hackathon-schema";
 import { users } from "@/server/db/schema";
 import { appSettings } from "@/server/db/settings-schema";
@@ -74,6 +74,15 @@ describe("the vote bonus", () => {
     // It is part of what the person has earned.
     const status = await dailyStatus(db, u.id, new Date(), ENV);
     expect(status).toMatchObject({ earnedGd: first.amountGd, bonusesClaimed: ["vote"], hasVoted: true });
+  });
+
+  it("does not count the automatic FlowState vote of a daily build (D208) as a hackathon vote", async () => {
+    await setSwitch("on");
+    const u = await person();
+    const [c] = await db.insert(dailyCompletions).values({ userId: u.id, root: u.root!.toLowerCase(), gdDay: "2026-12-05", day: 1, wallet: u.wallet, txHash: `0x${"a".repeat(64)}`, streak: 1 }).returning();
+    await db.insert(dailyVotes).values({ completionId: c.id, userId: u.id, wallet: u.wallet, gdDay: "2026-12-05", status: "confirmed", txHash: `0x${"b".repeat(64)}` });
+    await expect(claimVoteBonus(db, u, deps(u.root))).rejects.toMatchObject({ code: "not_voted" });
+    expect((await dailyStatus(db, u.id, new Date(), ENV)).hasVoted).toBe(false);
   });
 
   it("pays nothing, and records nothing, while rewards are off; the person can claim after they come back", async () => {
