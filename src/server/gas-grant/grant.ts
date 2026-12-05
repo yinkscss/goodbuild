@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, gte, sql } from "drizzle-orm";
 import { formatEther, keccak256, type Address, type Hex, type PublicClient } from "viem";
 
+import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
 import type { Db } from "@/server/db/client";
 import { gasGrants, type GasGrant } from "@/server/db/gas-grant-schema";
 import { appSettings } from "@/server/db/settings-schema";
@@ -29,8 +30,6 @@ import { readGoodIdRoot } from "@/server/goodid";
 export const GRANT_TARGET_WEI = BigInt("300000000000000000"); // 0.3 CELO
 export const GRANTS_PER_DAY = 50;
 export const GAS_GRANTS_KEY = "gas_grants";
-/** The owner hears about it when the wallet can fund fewer than this many more full grants. */
-export const LOW_BALANCE_GRANTS = 5;
 /** Unmined this long after signing: stop and ask the owner instead of guessing. */
 const STUCK_AFTER_MS = 10 * 60_000;
 /** Someone else's transfer unmined this long: pause new grants until it lands. */
@@ -103,7 +102,8 @@ export interface GrantDeps {
   chain: GrantChain;
   /** null when the key file isn't installed: grants are then off. */
   signer: GrantSigner | null;
-  alert(text: string): Promise<void>;
+  /** Tell the owner. Resolve `false` when the message could not be delivered. */
+  alert(text: string): Promise<boolean | void>;
   now?: () => Date;
   sleep?: (ms: number) => Promise<void>;
   /** How long to wait for the transfer to be mined before telling the person to try again. */
@@ -220,7 +220,7 @@ async function claimAndSign(
   const amount = a.rule.targetWei - balance;
   const cost = amount + TRANSFER_GAS * fees.maxFeePerGas;
   if (gasBalance < cost) {
-    await deps.alert(`GoodBuild gas wallet ${signer.address} is out of CELO (${formatEther(gasBalance)} left). Grants are paused until it's refilled.`).catch(() => {});
+    await alertWalletLow(db, { wallet: "gas", low: true, message: `GoodBuild: gas wallet out of CELO — ${formatEther(gasBalance)} left, so grants are paused. Top up ${signer.address}.`, send: deps.alert }).catch(() => {});
     throw new GasGrantError("Our network-fee fund is empty right now. Message us on Telegram and we’ll top it up.", "empty");
   }
 
@@ -302,9 +302,8 @@ async function claimAndSign(
 
   if (!row) throw new GasGrantError(SLOW, "pending", false);
   if (row.status === "signed" && row.amountWei && BigInt(row.amountWei) === amount) {
-    const left = gasBalance - cost;
-    if (gasBalance >= GRANT_TARGET_WEI * BigInt(LOW_BALANCE_GRANTS) && left < GRANT_TARGET_WEI * BigInt(LOW_BALANCE_GRANTS))
-      await deps.alert(`GoodBuild gas wallet ${signer.address} is running low: about ${formatEther(left)} CELO left, enough for fewer than ${LOW_BALANCE_GRANTS} grants.`).catch(() => {});
+    // D209: after every grant, a cheap check of what the gas wallet has left (no extra chain read), at most one alert per 6 hours.
+    await checkGasWallet(db, signer.address, gasBalance - cost, deps.alert).catch(() => {});
   }
   return { kind: "signed", row };
 }

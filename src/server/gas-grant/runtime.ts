@@ -45,6 +45,7 @@ export function gasGrantDeps(): GrantDeps {
     alert: async (text) => {
       const sent = await sendTelegram(text, process.env, fetch);
       if (!sent) console.error("[gas-grant] owner alert not delivered:", text);
+      return sent;
     },
   };
 }

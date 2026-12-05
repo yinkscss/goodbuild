@@ -1,7 +1,7 @@
 import type { FeeLine, Quote } from "@/lib/goodcash/cashout";
 
 /**
- * Pure pieces of the 28-day build's cash out through GoodCash (D209). Safe in the browser: no secrets, no I/O.
+ * Pure pieces of the 28-day build's cash out through GoodCash (D210). Safe in the browser: no secrets, no I/O.
  * The sheet and the server agree on these: the steps a person sees, the fee lines, the minimum, the plain-word errors.
  */
 
@@ -29,7 +29,7 @@ const FEE_WORDS: Record<string, string> = {
 
 /**
  * One fee line in our own words. The amount and the percent are GoodCash's, untouched; only the name is ours, so no
- * provider is named in the app (D209). An unknown type falls back to GoodCash's label with the provider's name removed.
+ * provider is named in the app (D210). An unknown type falls back to GoodCash's label with the provider's name removed.
  */
 export function feeLabel(line: FeeLine): string {
   const name = FEE_WORDS[line.type] ?? line.label.replace(/goodcash/gi, "Service").replace(/\s+/g, " ").trim();

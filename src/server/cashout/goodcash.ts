@@ -13,7 +13,7 @@ import { cashOutApi, cashOutMode, GoodCashError, type GcCashOut } from "@/server
 import { viemCashoutReader, type ChainReader } from "./one-tap";
 
 /**
- * The 28-day build's cash out through GoodCash (D209; reuses D179's client, `checkCashOutTx` and webhook). The person's
+ * The 28-day build's cash out through GoodCash (D210; reuses D179's client, `checkCashOutTx` and webhook). The person's
  * own wallet signs ONE `G$.transferAndCall(GoodCashRouterV2, amount, data)`; GoodCash's router swaps, pays the bank and
  * returns any surplus. GoodBuild holds nothing. The server checks the transaction before it leaves for the browser, and
  * the browser checks it again against the amount it asked for.

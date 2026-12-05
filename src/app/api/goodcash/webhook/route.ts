@@ -19,7 +19,7 @@ export async function POST(request: Request) {
   // A test event never touches a live cash out, and the other way round.
   if ((event.mode && event.mode !== mode) || !event.type?.startsWith("cashout.") || event.type === "cashout.test" || !event.data?.id) return NextResponse.json({ ok: true });
   try {
-    // An id belongs to one of the two: an ambassador's payout (D179) or a streak cash out (D209).
+    // An id belongs to one of the two: an ambassador's payout (D179) or a streak cash out (D210).
     const db = await getDb();
     if (!(await applyWebhookCashOut(db, event.data))) await applyStreakWebhook(db, event.data);
   } catch (e) {

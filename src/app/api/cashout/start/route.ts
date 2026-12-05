@@ -19,7 +19,7 @@ const goodcash = z.object({
 const noStore = { "Cache-Control": "no-store" };
 
 /**
- * Create the cash out and the wallet call for one tap. `CASHOUT_PROVIDER=goodcash` (default, D209): an order whose one
+ * Create the cash out and the wallet call for one tap. `CASHOUT_PROVIDER=goodcash` (default, D210): an order whose one
  * `transferAndCall` the server has already checked. `paycrest` (D201): the Paycrest order and GoodBuildCashout call.
  * The wallet is always the session's, never a value from the request.
  */

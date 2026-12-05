@@ -6,7 +6,7 @@ import { quote } from "@/server/cashout/goodcash";
 import { cashOutProvider } from "@/server/cashout/provider";
 import { cashOutErrorResponse } from "../_errors";
 
-/** GET ?amountG=5200 → the naira the bank gets and each fee line, for the amount in G$ (D209; GoodCash only). */
+/** GET ?amountG=5200 → the naira the bank gets and each fee line, for the amount in G$ (D210; GoodCash only). */
 export async function GET(request: Request) {
   try {
     await requireSession();

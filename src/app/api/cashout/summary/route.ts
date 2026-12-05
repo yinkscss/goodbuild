@@ -20,7 +20,7 @@ export async function GET() {
   try {
     const session = await requireSession();
     if (cashOutProvider() === "goodcash") {
-      // D209: the amount is in G$, the minimum is GoodCash's (read live) and the sheet gets the open cash out, if any.
+      // D210: the amount is in G$, the minimum is GoodCash's (read live) and the sheet gets the open cash out, if any.
       const sum = await goodCashSummary(await getDb(), { id: session.user.id, wallet: session.user.wallet });
       return NextResponse.json({ ...sum, airtime: jaraEnabled() }, { headers: { "Cache-Control": "no-store" } });
     }

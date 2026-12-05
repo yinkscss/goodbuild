@@ -17,9 +17,9 @@ proposed in [Calebux/jara#6](https://github.com/Calebux/jara/pull/6) (their doc:
 - **Jara's side:** merge #6, set `PARTNER_KEYS=goodbuild:<sha256 of the key>`, optionally `PARTNER_DAILY_NGN` (default ₦200,000 a day across our orders), and keep bills live.
 - **Not verified:** the API on Jara's production server (it exists only in the PR until they merge and deploy it), and a real purchase on Celo.
 
-## GoodCash: cash out G$ to a Nigerian bank (D179, D209)
+## GoodCash: cash out G$ to a Nigerian bank (D179, D210)
 - **What:** GoodCash (open source, `github.com/OtowoSamuel/goodcash`, partner docs in `docs/partners/`) converts the G$ itself. The person's own wallet signs ONE `G$.transferAndCall(GoodCashRouterV2, amount, data)` on Celo; the router swaps and pays the bank, and any surplus goes back. GoodCash checks the person is GoodDollar-verified (`not_verified`).
-- **Where we use it:** ambassador payouts (D179, Referrals page) and the 28-day streak's cash-out sheet (D209, the default; `CASHOUT_PROVIDER=paycrest` switches the streak back to the Paycrest path). One client, `src/server/goodcash/client.ts`; one transaction check, `checkCashOutTx`.
+- **Where we use it:** ambassador payouts (D179, Referrals page) and the 28-day streak's cash-out sheet (D210, the default; `CASHOUT_PROVIDER=paycrest` switches the streak back to the Paycrest path). One client, `src/server/goodcash/client.ts`; one transaction check, `checkCashOutTx`.
 - **Env (server only):** `GOODCASH_SECRET_KEY` (`gc_sk_live_`/`gc_sk_test_`), `GOODCASH_PUBLISHABLE_KEY`, `GOODCASH_WEBHOOK_SECRET` (optional: status is also asked from GoodCash), `CASHOUT_PROVIDER` (`goodcash` default | `paycrest`).
 - **Fees (FEES.md):** GoodDollar's 10% exit contribution, GoodCash 1%, our optional app fee (0), about $0.02 bank fee, a network fee in CELO. Fees plus ours are capped at 5%. The fee shown must equal the fee charged: we show `quote.fees` and send the quote's `feePercent` as `feePercentShown` (`fee_mismatch` otherwise). Minimum about 5,050 G$ (`quote.minimumG`, `/v1/limits`).
 - **Attribution:** the docs ask for none (README, FEES.md, go-live.md), so the app never names GoodCash; fee lines use our own names by `type`.

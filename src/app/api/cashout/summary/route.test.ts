@@ -30,7 +30,7 @@ describe("GET /api/cashout/summary: the airtime switch (Paycrest fallback)", () 
   });
 });
 
-describe("GET /api/cashout/summary: the provider switch (D209)", () => {
+describe("GET /api/cashout/summary: the provider switch (D210)", () => {
   it("answers from GoodCash by default, with the airtime flag, and from Paycrest only when switched back", async () => {
     vi.stubEnv("JARA_PARTNER_KEY", "k_live");
     expect(await (await GET()).json()).toMatchObject({ provider: "goodcash", minimumG: 5050, airtime: true });

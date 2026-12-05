@@ -6,6 +6,7 @@ import { Dialog as D } from "radix-ui";
 import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
+import { BonusCards } from "./bonus-card";
 import { useNameGuard } from "./name-gate";
 import { VerifyStep } from "./verify-step";
 import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-daily";
@@ -14,7 +15,7 @@ import { gd, naira, timeOf, type DailyJson, type DailyProductJson } from "./use-
  * The 28-day build's main page (D205): the streak and earnings, one big card for today, and a small strip of days.
  * Everything here is `min-w-0` and wraps instead of scrolling sideways, so it fits a 360 px phone.
  */
-export function StreakView({ data, onOpenDay, onCashOut, onVerified }: { data: DailyJson; onOpenDay: (day: number) => void; onCashOut: () => void; onVerified?: () => unknown }) {
+export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }: { data: DailyJson; onOpenDay: (day: number) => void; onCashOut: () => void; onReload?: () => void; onVerified?: () => unknown }) {
   const { status, products } = data;
   const [all, setAll] = React.useState(false);
   const byDay = (day: number | null) => (day ? products.find((p) => p.day === day) : undefined);
@@ -29,6 +30,8 @@ export function StreakView({ data, onOpenDay, onCashOut, onVerified }: { data: D
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       <Scoreboard data={data} onCashOut={onCashOut} />
       <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
+
+      <BonusCards status={status} onClaimed={onReload} />
 
       <section aria-label="Your days" className="min-w-0 rounded-card bg-surface p-4 shadow-card">
         {doneDays.length > 0 && (

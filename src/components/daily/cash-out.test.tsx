@@ -53,7 +53,7 @@ const quote = {
   ],
 };
 
-describe("the streak cash-out sheet (D209)", () => {
+describe("the streak cash-out sheet (D210)", () => {
   it("shows every fee line with its naira, then what the bank gets, and never names the provider", async () => {
     const onCashOut = vi.fn();
     const { container } = render(<CashOutView state={{ kind: "ready-gc", summary: gc, amountG: 52_000, quote, quoting: false, editing: false }} h={{ ...H, onCashOut }} airtime />);
