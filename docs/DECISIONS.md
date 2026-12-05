@@ -2534,6 +2534,9 @@ The owner approved implementing all five parts of the first-build fix and openin
 - **Not verified:** a real mainnet day; the live preview of a person's own version (static images only).
 
 
+### D207. Unverified people verify inline on the streak page (5 Dec 2026; decided by owner)
+The "do your face check first, then come back" dead ends on the 28-day build (streak page, day page, Home card) are replaced by one shared `VerifyStep` (`src/components/daily/verify-step.tsx`) that reuses `useGoodIdVerify`; once verified it reloads the daily status so Start enables without a page reload. Start stays below it, disabled. The server still enforces verification on `/api/daily/start`.
+
 ### D208. The 28-day build tap also publishes the app and sets the FlowState vote (5 Dec 2026; builds on D196, D199, D206)
 - **Decided by:** the owner (5 Dec 2026), per their agreement with FlowState at the last FlowState meeting. The agreement is not verifiable from this repo; it is recorded as the owner stated it. The design is Claude's.
 - **One tap, nothing more to do:** the person taps Build today; the deploy, the count, the G$ reward, the app listing and the vote all follow with no extra screen or tap.

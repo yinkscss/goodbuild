@@ -671,8 +671,9 @@ export async function walletAndBoard(page: Page, options: { board: boolean }): P
   }
   if (score <= 0) return { issues, note: [...notes, "the rounds scored 0, so no score was posted"].join(", ") };
   const name = page.locator("#board-name");
-  if (!(await name.isVisible({ timeout: 1_500 }).catch(() => false))) {
-    await page.waitForTimeout(800);
+  // The game-over screen can take a few seconds to show the post form on a busy machine (CI flaked at ~2 s).
+  if (!(await name.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false))) {
+    await page.waitForTimeout(1_500);
     if (!(await name.isVisible().catch(() => false))) {
       issues.push("After a game over with a score there's no way to post it: show <PostScore board={board} score={score} /> (src/game/Leaderboard.tsx) on the game-over screen.");
       return { issues, note: notes.join(", ") };
