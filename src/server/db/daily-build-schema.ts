@@ -49,7 +49,10 @@ export const dailyRewards = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     idempotencyKey: text("idempotency_key").notNull(),
-    completionId: uuid("completion_id").notNull().references(() => dailyCompletions.id, { onDelete: "restrict" }),
+    /** The counted day this pays; null for a one-off bonus (D209). */
+    completionId: uuid("completion_id").references(() => dailyCompletions.id, { onDelete: "restrict" }),
+    /** "day" for a day's reward, or the bonus: "vote", "follow_x" (D209). A bonus's key is `daily-bonus:<kind>:<root>`. */
+    kind: text("kind").notNull().default("day"),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
     root: text("root").notNull(),
     gdDay: text("gd_day").notNull(),
@@ -185,3 +188,26 @@ export const dailyVotes = pgTable(
 );
 
 export type DailyVote = typeof dailyVotes.$inferSelect;
+
+/**
+ * `daily_follow_claims` (D209): one row per "I followed GoodBuild on X" screenshot check. The screenshot itself is read
+ * in memory and never saved; only its hash and the model's verdict are kept, for audit.
+ *
+ *   rejected  the check said no (counts toward the 3 tries a day)
+ *   pending   no AI key was configured: waits for the owner (counts as a try)
+ *   error     the check could not run (not counted)
+ *   verified  the check said yes; the ₦200 is paid, or will be on the next claim if rewards were off
+ */
+export const dailyFollowClaims = pgTable(
+  "daily_follow_claims",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    root: text("root").notNull(),
+    status: text("status").notNull(),
+    imageHash: text("image_hash").notNull(),
+    verdict: text("verdict"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("daily_follow_claims_root").on(t.root, t.createdAt), index("daily_follow_claims_hash").on(t.imageHash)],
+);

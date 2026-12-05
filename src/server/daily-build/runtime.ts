@@ -9,6 +9,7 @@ import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
 import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, sponsorDeployFee } from "@/server/gas-grant/deploy-grant";
 import { ensureGas } from "@/server/gas-grant/grant";
+import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
 import { DAILY_ABI, readCompletion } from "./contract";
@@ -26,6 +27,15 @@ export const readIdentity = readGoodIdentityOnCelo;
 export function rewriteModel() {
   try {
     return process.env.DEEPSEEK_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GOODBUILD_DEMO_MODEL === "1" ? modelClient() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The cheap vision model that reads the follow screenshot (D209). Null without its key: the claim then waits for the owner. */
+export function followModel() {
+  try {
+    return process.env.DEEPSEEK_API_KEY ? modelClient() : null;
   } catch {
     return null;
   }
@@ -68,10 +78,11 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }) => (comple
 export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }) =>
   runTapExtras(db, user, done, { vote: voteFor(db, user) });
 
-export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd });
+/** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */
+export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });
 
 export function dailyErrorResponse(error: unknown): { body: { error: string; message: string }; status: number } | null {
   if (!(error instanceof DailyError)) return null;
-  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
+  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_voted" ? 403 : error.code === "too_many" ? 429 : error.code === "bad_image" ? 400 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
   return { body: { error: error.code, message: error.message }, status };
 }

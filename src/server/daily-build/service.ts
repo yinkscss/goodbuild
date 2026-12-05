@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
@@ -19,11 +19,12 @@ import { starterFiles } from "@/server/agent/template";
 import { gdDayKey, gdDayStart, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { appSettings } from "@/server/db/settings-schema";
-import { dailyCompletions, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyFollowClaims, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { deployments } from "@/server/db/deploy-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import type { DeployPlan } from "@/server/deploy/service";
 
+import { hasRecordedVote } from "./vote-bonus";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
@@ -31,6 +32,7 @@ import { manifestContracts, personalise, renamePath } from "./rename";
 import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
 import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
+import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { dailyBuildEnabled, dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd, type DailySettings } from "./rules";
 
@@ -45,7 +47,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_voted" | "too_many" | "bad_image";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -72,7 +74,7 @@ export function assembleProduct(build: DailyBuild, chainId = CHAIN_ID): Record<s
   return Object.assign(files, build.files);
 }
 
-async function settingOn(db: Db, key: string): Promise<boolean> {
+export async function settingOn(db: Db, key: string): Promise<boolean> {
   try {
     const [row] = await db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, key)).limit(1);
     return row?.value === "on";
@@ -81,7 +83,7 @@ async function settingOn(db: Db, key: string): Promise<boolean> {
   }
 }
 
-async function verifiedRoot(db: Db, user: { id: string; wallet: string }, readIdentity: (w: Address) => Promise<GoodIdentity>, now: Date): Promise<string> {
+export async function verifiedRoot(db: Db, user: { id: string; wallet: string }, readIdentity: (w: Address) => Promise<GoodIdentity>, now: Date): Promise<string> {
   const identity = await readIdentity(user.wallet as Address);
   if (!identity.root) {
     const [row] = await db.select({ verifiedAt: users.verifiedAt }).from(users).where(eq(users.id, user.id)).limit(1);
@@ -110,6 +112,12 @@ export interface DailyStatus {
   todayNaira: number;
   /** G$ paid so far, in whole G$. */
   earnedGd: number;
+  /** One-off bonuses (D209) this person has already been paid or has in flight. */
+  bonusesClaimed: string[];
+  /** The person has a recorded hackathon vote, so the vote bonus can be claimed. */
+  hasVoted: boolean;
+  /** A follow screenshot is waiting for the owner (no AI check was available). */
+  followPending: boolean;
   cashOutMinNaira: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
@@ -133,6 +141,9 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
+    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind) : [],
+    followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
+    hasVoted: root ? await hasRecordedVote(db, userId, root) : false,
     cashOutMinNaira: s.cashOutMinNaira,
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
   };
@@ -458,7 +469,19 @@ export interface PayDeps {
   signer: RewardSigner | null;
   chain: RewardChain;
   price: (s: DailySettings) => Promise<number | null>;
+  /** Tells the owner when the rewards wallet runs low (D209). Absent in tests that don't care. */
+  alert?: SendAlert;
   env?: Env;
+}
+
+/** After a payout: a cheap look at the rewards wallet, and one throttled message to the owner if it is low. Never throws. */
+export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "chain" | "alert" | "env">): Promise<void> {
+  if (!deps.signer || !deps.chain.balances || !deps.alert) return;
+  try {
+    await checkRewardsWallet(db, deps.signer.address, await deps.chain.balances(deps.signer.address), deps.alert, deps.env ?? process.env);
+  } catch (error) {
+    console.error("[daily-build] rewards balance check failed:", (error as Error).message);
+  }
 }
 
 export type PayResult = { status: "confirmed" | "signed" | "skipped" | "needs_review"; amountGd: number; reason?: string; txHash?: string };
@@ -508,7 +531,9 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   if (row.status === "skipped") return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
   if (row.status === "confirmed") return { status: "confirmed", amountGd, txHash: row.txHash ?? undefined };
   if (row.status === "needs_review") return { status: "needs_review", amountGd };
-  return sendSigned(db, row.id, deps);
+  const sent = await sendSigned(db, row.id, deps);
+  await checkRewardsLow(db, deps);
+  return sent;
 }
 
 /** Broadcast (or re-broadcast) a saved payout and record what the chain says. */
