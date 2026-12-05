@@ -2,6 +2,14 @@ export type NavKey = "home" | "daily" | "templates" | "hackathon" | "deployments
 
 /** Opens the 28-day build page with the cash-out sheet already open: the one Cash out link every screen size uses. */
 export const CASH_OUT_HREF = "/home/daily?cashout=1";
+/**
+ * Already on that page, the link is a same-route navigation and nothing remounts, so the links also fire this event and
+ * the page opens the sheet. From any other page the `?cashout=1` in the address does it on arrival.
+ */
+export const CASH_OUT_EVENT = "gb:cash-out";
+export const openCashOut = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(CASH_OUT_EVENT));
+};
 
 /** The app's places, shared by the desktop sidebar and the phone menu. */
 export const NAV: { key: NavKey; label: string; href: string }[] = [

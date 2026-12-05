@@ -5,6 +5,7 @@ import Image from "next/image";
 import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trophy } from "lucide-react";
 
 import { useAuth } from "@/lib/auth/context";
+import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
@@ -31,6 +32,11 @@ function DailyPath({ initial, preview }: HomeProps) {
   const [open, setOpen] = React.useState<number | null>(preview?.open ?? null);
   // `?cashout=1` (the Cash out links in the top bar, the menu and Home) opens the sheet straight away.
   const [cashOut, setCashOut] = React.useState(() => typeof window !== "undefined" && new URLSearchParams(window.location.search).has("cashout"));
+  React.useEffect(() => {
+    const open = () => setCashOut(true);
+    window.addEventListener(CASH_OUT_EVENT, open);
+    return () => window.removeEventListener(CASH_OUT_EVENT, open);
+  }, []);
   // A build this browser already sent but never saw counted: count it now, and refresh when it is.
   const { recovering } = useSavedTxRecovery(() => void reload());
 
