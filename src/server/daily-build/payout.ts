@@ -59,6 +59,12 @@ export function viemRewardChain(client: PublicClient = createPublicClient({ chai
   };
 }
 
+/**
+ * Gas limit for a reward transfer. A G$ transfer runs the token's fee and UBI hooks and costs about 215,500 gas on
+ * Celo (measured 5 Dec 2026); the old 120,000 limit ran out and every payout reverted. Unused gas is not charged.
+ */
+export const REWARD_GAS_LIMIT = BigInt(500_000);
+
 /** A signed G$ transfer from the rewards wallet. Signed before anything is saved or sent. */
 export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, input: { token: Address; to: Address; amountWei: bigint; nonce: number }): Promise<Hex> {
   const fees = await chain.fees();
@@ -68,7 +74,7 @@ export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, i
     to: input.token,
     data: encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [input.to, input.amountWei] }),
     nonce: input.nonce,
-    gas: BigInt(120_000),
+    gas: REWARD_GAS_LIMIT,
     maxFeePerGas: (fees.maxFeePerGas * BigInt(12)) / BigInt(10),
     maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
     value: BigInt(0),
