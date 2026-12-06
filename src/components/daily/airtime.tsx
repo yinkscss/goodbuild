@@ -406,10 +406,23 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       if (!alive()) return;
       const asConfirm: boolean = quotedStill && confirms < 12;
       if (asConfirm) confirms += 1;
-      const r: { ok: boolean; status: number; j: { order?: AirtimeOrderView } } = asConfirm && p.txHash ? await call<{ order?: AirtimeOrderView }>("/api/airtime/confirm", { id, txHash: p.txHash }) : await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(id)}`);
+      const r: { ok: boolean; status: number; j: { order?: AirtimeOrderView; message?: string } } = asConfirm && p.txHash ? await call<{ order?: AirtimeOrderView; message?: string }>("/api/airtime/confirm", { id, txHash: p.txHash }) : await call<{ order?: AirtimeOrderView; message?: string }>(`/api/airtime/status?id=${encodeURIComponent(id)}`);
       const order: AirtimeOrderView | undefined = r.j.order;
       if (!alive()) return;
       if (!order) {
+        // A 400 from Jara's confirm endpoint is a deterministic rejection, not a pending transaction. Keep
+        // the saved hash for support and stop hammering the same order; manual recheck remains available.
+        if (asConfirm && r.status === 422) {
+          p = {
+            ...p,
+            waitingForWallet: false,
+            uncertain: true,
+            recoveryError: r.j.message ?? "Jara couldn't match this G$ transfer yet. Don't send G$ again; contact support with your order reference.",
+          };
+          if (p.orderId) store<Pending>(PENDING, { id: p.orderId, txHash: p.txHash, amountNgn: p.amountNgn, phone: p.phone, network: p.network, gd: p.gd ?? "", at: Date.now() });
+          if (alive()) set({ kind: "progress", p });
+          return;
+        }
         // 410 means Jara considers the quote expired; check its status before describing a refund.
         if (r.status === 410) quotedStill = false;
         if (i === 8 && alive()) set({ kind: "progress", p: (p = { ...p, slow: true }) });

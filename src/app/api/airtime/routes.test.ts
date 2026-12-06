@@ -199,6 +199,10 @@ describe("POST /api/airtime/confirm", () => {
     expect(rejectedBody.message).toContain("Don't send G$ again");
     expect(rejectedBody.message).not.toContain("number and amount");
     expect(JSON.stringify(rejectedBody)).not.toContain("SECRET-RAW-TEXT");
+
+    mocks.confirm.mockRejectedValueOnce(new JaraError("bad_request", "That transaction did not pay G$ 680 for this order.", 400));
+    const unmatched = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
+    expect((await json(unmatched)).message).toContain("Jara hasn't matched this G$ transfer to your order yet");
   });
 
   it("does not turn a status rejection during recovery into an invalid-number message", async () => {
