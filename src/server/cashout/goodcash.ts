@@ -100,9 +100,8 @@ export async function summary(db: Db, user: { id: string; wallet: string }, deps
     activeCashOut(db, user.id),
   ]);
   let limits: { minimumG: number; maximumG: number } | null = null;
-  let networkFee: { enough: boolean } | null = null;
   if (open) {
-    [limits, networkFee] = await Promise.all([api.limits().catch(() => null), api.networkFee(user.wallet).then((f) => ({ enough: f.enough })).catch(() => null)]);
+    limits = await api.limits().catch(() => null);
   }
   const whole = balanceWei === null ? null : Number(wholeG(balanceWei));
   const minimumG = limits ? minimumGFor(limits.minimumG, s.cashOutMinNaira, price) : null;
@@ -120,7 +119,6 @@ export async function summary(db: Db, user: { id: string; wallet: string }, deps
     defaultAmountG: whole === null || maximumG === null ? 0 : Math.min(whole, maximumG),
     /** "Cash out opens at ₦X". */
     openAtNaira: minimumG === null ? null : openAtNaira(minimumG, price),
-    networkFeeOk: networkFee ? networkFee.enough : true,
     active: active ? cashOutView(active) : null,
     cashOutMinNaira: s.cashOutMinNaira,
   };

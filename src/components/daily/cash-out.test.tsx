@@ -43,7 +43,7 @@ describe("the airtime entry in the cash-out sheet", () => {
   });
 });
 
-const gc: GoodCashSummary = { provider: "goodcash", open: true, account, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, networkFeeOk: true, active: null, airtime: true };
+const gc: GoodCashSummary = { provider: "goodcash", open: true, account, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, active: null, airtime: true };
 const quote = {
   amountG: 52_000, naira: 6_281, feePercent: 1, expiresAt: "2099-01-01T00:00:00.000Z", enough: true, minimumG: 5_050,
   fees: [

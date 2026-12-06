@@ -41,7 +41,6 @@ export interface GoodCashSummary {
   maximumG: number | null;
   defaultAmountG: number;
   openAtNaira: number | null;
-  networkFeeOk: boolean;
   /** A cash out whose G$ has gone and that hasn't landed yet: the sheet follows it instead of offering another. */
   active: { id: string; step: StreakStep; naira: number; bankName: string; accountName: string; last4: string; txHash: string | null } | null;
   airtime: boolean;
@@ -249,7 +248,7 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
   const max = Math.min(summary.balanceGd ?? 0, summary.maximumG ?? Infinity);
   const short = summary.balanceGd !== null && summary.balanceGd < min;
   const inRange = amountG >= min && amountG <= max;
-  const ok = !short && inRange && !s.quoting && quote !== null && quote.enough && summary.networkFeeOk;
+  const ok = !short && inRange && !s.quoting && quote !== null && quote.enough;
   return (
     <>
       <div className={CARD}>
@@ -316,7 +315,6 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
               Cash out a different amount
             </button>
           )}
-          {!summary.networkFeeOk && <Problem text="Your wallet needs a little CELO to send this. Message us and we'll help." />}
           <p className="px-1 text-center text-xs text-grey-600">Usually in your bank within minutes. If anything fails, the money comes back to your wallet.</p>
         </>
       )}
@@ -498,13 +496,14 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     const amount = s.amount;
     setState({ kind: "progress", step: "sending", amount, account });
     try {
+      const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address;
+      if (!auth.user?.wallet || owner.toLowerCase() !== auth.user.wallet.toLowerCase()) throw new Plain("Your wallet changed. Refresh the page and try again.");
+      if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+      const client = await auth.getWalletClient();
       const res = await fetch("/api/cashout/start", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ naira: amount }) });
       const j = await json<{ cashOut?: Started }>(res);
       if (!res.ok || !j.cashOut) throw new Plain(j.message ?? "Cash out isn't available right now. Try again in a minute.");
       const c = j.cashOut;
-      const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address;
-      if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
-      const client = await auth.getWalletClient();
       setState({ kind: "progress", step: "sending", amount, account, waitingForWallet: true });
       let permit: { value: bigint; deadline: bigint; v: number; r: Hex; s: Hex } | typeof ZERO_PERMIT = ZERO_PERMIT;
       if (c.permit) {
@@ -513,6 +512,9 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
         const p = parseSignature(sig);
         permit = { value: maxUint256, deadline: BigInt(c.permit.deadline), v: Number(p.v ?? BigInt(27 + (p.yParity ?? 0))), r: p.r, s: p.s };
       }
+      const feeRes = await fetch("/api/cashout/fee", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ orderId: c.id, permit: { value: permit.value.toString(), deadline: permit.deadline.toString(), v: permit.v, r: permit.r, s: permit.s } }) });
+      const fee = await json<{ message?: string }>(feeRes);
+      if (!feeRes.ok) throw new Plain(fee.message ?? "Network fee needed. Add a little CELO, or try again in a moment.");
       const hash = await client.writeContract({
         account: owner,
         chain: celo,
@@ -561,6 +563,10 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     let hash: Hex | undefined;
     let id: string | undefined;
     try {
+      const owner = await auth.ensureWallet();
+      if (!auth.user?.wallet || owner.address.toLowerCase() !== auth.user.wallet.toLowerCase()) throw new Plain("Your wallet changed. Refresh the page and try again.");
+      if (owner.chainId !== celo.id) await auth.switchChain(celo.id);
+      const client = await auth.getWalletClient();
       const res = await fetch("/api/cashout/start", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ amountG, feePercentShown: quote.feePercent, attemptKey }) });
       const j = await json<{ cashOut?: StartedGc; error?: string }>(res);
       if (!res.ok || !j.cashOut) {
@@ -574,9 +580,6 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       const check = checkCashOutTx(c.transaction, c.order, parseUnits(String(amountG), 18), { testMode: c.testMode });
       if (!check.ok) throw new Plain("Something didn't look right with this cash out, so we stopped it. Nothing was sent. Please try again.", "unsafe");
       if (c.testMode) throw new Plain("Cash out is in practice mode right now, so nothing was sent.", "test_mode");
-      const owner = await auth.ensureWallet();
-      if (owner.chainId !== celo.id) await auth.switchChain(celo.id);
-      const client = await auth.getWalletClient();
       setState({ kind: "progress", step: "sending", amount: naira$, account, waitingForWallet: true });
       hash = await client.writeContract({ account: owner.address as Address, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [GOODCASH_ROUTER, check.amountWei, check.data] });
     } catch (e) {

@@ -7,7 +7,7 @@ const TREASURY = "0x00000000000000000000000000000000000000aa";
 const TX = `0x${"ab".repeat(32)}`;
 const RAW = "Provider X rejected the bill: balance too low for SECRET-RAW-TEXT";
 
-const mocks = vi.hoisted(() => ({ quote: vi.fn(), confirm: vi.fn(), status: vi.fn(), balance: vi.fn(), price: vi.fn() }));
+const mocks = vi.hoisted(() => ({ quote: vi.fn(), confirm: vi.fn(), status: vi.fn(), balance: vi.fn(), price: vi.fn(), sponsor: vi.fn() }));
 let session: { user: { id: string; wallet: string } } | null;
 
 vi.mock("server-only", () => ({}));
@@ -30,6 +30,8 @@ vi.mock("@/server/partners/jara", async (original) => ({
 }));
 vi.mock("@/server/cashout/one-tap", () => ({ viemCashoutReader: () => ({ gdBalance: mocks.balance }) }));
 vi.mock("@/server/daily-build/price", () => ({ ngnPerGd: mocks.price }));
+vi.mock("@/server/db/client", () => ({ getDb: async () => ({}) }));
+vi.mock("@/server/gas-grant/payment-grant", () => ({ PaymentFeeError: class PaymentFeeError extends Error {}, sponsorPaymentFee: mocks.sponsor }));
 
 import { JaraError, type JaraOrder } from "@/server/partners/jara";
 import { resetAirtimeLimits } from "./_shared";
@@ -65,6 +67,7 @@ describe("POST /api/airtime/quote", () => {
     expect(mocks.quote).toHaveBeenCalledWith({ phone: "08031234567", amountNgn: 500, payer: WALLET.toLowerCase(), network: "mtn" });
     const body = await json(res);
     expect(body.quote).toEqual({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payTo: TREASURY, expiresAt: "2026-12-04T10:15:00.000Z" });
+    expect(mocks.sponsor).toHaveBeenCalledWith({}, { id: "u1", wallet: WALLET.toLowerCase() }, "airtime", "pa_1", expect.objectContaining({ to: GD }));
     expect(JSON.stringify(body)).not.toContain("SECRET-RAW-TEXT");
   });
 
@@ -103,7 +106,7 @@ describe("POST /api/airtime/quote", () => {
     expect(res.status).toBe(422);
     const body = await json(res);
     expect(body.error).toBe("not_enough_gd");
-    expect(body.message).toBe("You need 2,060 G$ more for this airtime. You have 1,200 G$.");
+    expect(body.message).toBe("You need about 3,260 G$ for this airtime; you have 1,200 G$.");
     expect(body.missingGd).toBe(2060);
   });
 

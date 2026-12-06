@@ -259,7 +259,7 @@ it("the summary reads the minimum live and says when cash out opens", async () =
   const s = server();
   const low = await summary(database.db, u, { api: s.api, reader: { gdBalance: async () => parseUnits("4170", 18) } });
   // 1,000 / 0.15 = 6,667 G$ is higher than GoodCash's 5,050.
-  expect(low).toMatchObject({ provider: "goodcash", open: true, minimumG: 6_667, openAtNaira: 1_001, balanceGd: 4_170, defaultAmountG: 4_170, networkFeeOk: true });
+  expect(low).toMatchObject({ provider: "goodcash", open: true, minimumG: 6_667, openAtNaira: 1_001, balanceGd: 4_170, defaultAmountG: 4_170 });
   // GoodCash's own minimum wins when it is higher.
   const high = await summary(database.db, u, { api: server({}, { limits: { minimumG: 9_000, maximumG: 200_000, feePercent: 11 } }).api, reader: rich });
   expect(high).toMatchObject({ minimumG: 9_000, openAtNaira: 1_350, defaultAmountG: 100_000 });

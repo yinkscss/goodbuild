@@ -9,7 +9,7 @@ import type { QuoteView } from "@/lib/cashout/streak-goodcash";
 const ACCOUNT = { institution: "GTBINGLA", institutionName: "GTBank", last4: "7890", accountName: "ADA OBI" };
 const PAYCREST: PaycrestSummary = { provider: "paycrest", open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_980, cashable: 7_100, minNaira: 1_000, ngnPerGd: 0.1535, airtime: true };
 /** GoodCash (D210): 52,000 G$ at ₦0.1535 is worth ₦7,982; its minimum is 5,050 G$ (about ₦775). */
-const SUMMARY: GoodCashSummary = { provider: "goodcash", open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, networkFeeOk: true, active: null, airtime: true };
+const SUMMARY: GoodCashSummary = { provider: "goodcash", open: true, account: ACCOUNT, balanceGd: 52_000, balanceNaira: 7_982, ngnPerGd: 0.1535, minimumG: 5_050, maximumG: 200_000, defaultAmountG: 52_000, openAtNaira: 776, active: null, airtime: true };
 const QUOTE: QuoteView = {
   amountG: 52_000,
   naira: 6_281,

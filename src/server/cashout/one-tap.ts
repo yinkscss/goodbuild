@@ -151,7 +151,7 @@ export async function startCashOut(db: Db, userId: string, wallet: Address, nair
   const { usdmMax, maxGdIn } = await swapLimits(reader, usdcOut);
   if (balance < maxGdIn) throw new CashOutError("too_small", "You don't have enough G$ for that yet. Try a smaller amount.");
   const orderRef = keccak256(toHex(order.id));
-  await db.update(cashOuts).set({ naira: Math.round(naira), maxGdIn: maxGdIn.toString(), usdmMax: usdmMax.toString(), orderRef, updatedAt: new Date() }).where(eq(cashOuts.paycrestId, order.id));
+  await db.update(cashOuts).set({ wallet: wallet.toLowerCase(), naira: Math.round(naira), maxGdIn: maxGdIn.toString(), usdmMax: usdmMax.toString(), orderRef, updatedAt: new Date() }).where(eq(cashOuts.paycrestId, order.id));
 
   const allowance = await reader.allowance(wallet, contract);
   const permit = allowance >= maxGdIn ? null : { nonce: (await reader.nonce(wallet)).toString(), deadline: String(Math.floor(Date.now() / 1000) + 30 * 60) };

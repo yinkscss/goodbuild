@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
 import { keccak256, parseTransaction, type Address, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 
@@ -11,6 +12,7 @@ import { users } from "@/server/db/schema";
 import { gasGrants } from "@/server/db/gas-grant-schema";
 import { appSettings } from "@/server/db/settings-schema";
 import { ensureGas, GasGrantError, GRANT_TARGET_WEI, GRANTS_PER_DAY, type GrantChain, type GrantDeps } from "./grant";
+import { sponsorPaymentFee } from "./payment-grant";
 
 // A throwaway key that only ever signs in this test. It never touches a network.
 const gasAccount = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
@@ -75,6 +77,32 @@ it("tops a verified, empty wallet up to 0.3 CELO, once", async () => {
   f.balances.set(u.wallet.toLowerCase(), BigInt(0));
   await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "used" });
   expect(f.sent).toHaveLength(1);
+});
+
+it("covers the estimated Jara transaction fee from the payment grant pool", async () => {
+  const u = await newUser();
+  const f = fakeChain();
+  const estimateGas = vi.fn(async () => BigInt(21_000));
+  const tx = { to: "0x0000000000000000000000000000000000000001" as Address, data: "0x1234" as Hex };
+  const result = await sponsorPaymentFee(db, u, "airtime", "jara-order-1", tx, { grant: deps(f.chain), estimateGas });
+  expect(result).toBe("granted");
+  expect(estimateGas).toHaveBeenCalledWith(u.wallet.toLowerCase(), tx);
+  const [row] = await db.select().from(gasGrants).where(eq(gasGrants.reason, "payment"));
+  expect(row).toMatchObject({ status: "confirmed", reason: "payment", wallet: u.wallet.toLowerCase() });
+  expect(row.planKey).toMatch(/^airtime:jara-order-1:/);
+  expect(BigInt(row.amountWei!)).toBeGreaterThan(BigInt(0));
+});
+
+it("does not apply the sponsorship ceiling to a wallet that already has enough CELO", async () => {
+  const u = await newUser();
+  const f = fakeChain();
+  f.balances.set(u.wallet.toLowerCase(), BigInt("600000000000000000"));
+  const result = await sponsorPaymentFee(db, u, "cashout", "paycrest-order-1", {
+    to: "0x0000000000000000000000000000000000000001" as Address,
+    data: "0x1234" as Hex,
+  }, { grant: deps(f.chain), estimateGas: async () => BigInt(1_000_000) });
+  expect(result).toBe("enough");
+  expect(await db.select().from(gasGrants)).toHaveLength(0);
 });
 
 it("tells the owner after a grant leaves the gas wallet under 2 CELO, at most once per 6 hours (D209)", async () => {
