@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import { Check, Loader2 } from "lucide-react";
 
 import { naira, type DailyStatusJson } from "./use-daily";
@@ -34,6 +33,9 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
   const [note, setNote] = React.useState<Note | null>(null);
   const [paid, setPaid] = React.useState(false);
   const [waiting, setWaiting] = React.useState(false);
+  const [addingHackathon, setAddingHackathon] = React.useState(false);
+  const [hackathonAdded, setHackathonAdded] = React.useState(false);
+  const [hackathonNote, setHackathonNote] = React.useState<Note | null>(null);
 
   if (!status.enabled || !status.verified) return null;
 
@@ -68,7 +70,34 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
   const follow = !(status.bonusesClaimed ?? []).includes("follow_x") && (!status.followPending || waiting || paid);
   const showFollow = follow || paid;
   const showHackathon = status.doneToday || status.hackathonPaidToday;
+  const todayProjectId = status.doneToday ? status.completed[0]?.projectId : null;
   if (!showFollow && !showHackathon) return null;
+
+  const addToHackathon = async () => {
+    if (!todayProjectId) {
+      setHackathonNote({ kind: "info", text: "Today's build isn't ready to add yet. Refresh and try again." });
+      return;
+    }
+    setAddingHackathon(true);
+    setHackathonNote(null);
+    try {
+      const res = await fetch("/api/hackathon/projects/from-build", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        body: JSON.stringify({ projectId: todayProjectId }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) throw new Error(json.message ?? "We couldn't add today's build. Try again.");
+      setHackathonAdded(true);
+      setHackathonNote({ kind: "ok", text: "Added to the hackathon." });
+      onClaimed?.();
+    } catch (e) {
+      setHackathonNote({ kind: "info", text: (e as Error).message || "We couldn't add today's build. Try again." });
+    } finally {
+      setAddingHackathon(false);
+    }
+  };
 
   const BTN = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-5 text-sm font-semibold outline-none focus-visible:shadow-focus disabled:opacity-45";
   return (
@@ -83,11 +112,22 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
               <span className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-success">
                 <Check className="size-4" aria-hidden /> Paid
               </span>
+            ) : hackathonAdded ? (
+              <span className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-success">
+                <Check className="size-4" aria-hidden /> Added
+              </span>
             ) : (
-              <Link href="/hackathon" className={`${BTN} bg-tint text-violet`}>
-                Add
-              </Link>
+              <button type="button" disabled={addingHackathon} onClick={() => void addToHackathon()} className={`${BTN} gap-1.5 bg-tint text-violet`}>
+                {addingHackathon ? <><Loader2 className="size-4 animate-spin" aria-label="Adding" /> Adding…</> : "Add"}
+              </button>
             )}
+          </li>
+        )}
+        {showHackathon && hackathonNote && (
+          <li>
+            <p role="status" className={`text-xs ${hackathonNote.kind === "ok" ? "text-success" : "text-grey-600"}`}>
+              {hackathonNote.text}
+            </p>
           </li>
         )}
         {showFollow && (
