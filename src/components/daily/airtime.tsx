@@ -284,6 +284,11 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
           Done
         </button>
       )}
+      {!done && !p.waitingForWallet && (
+        <button type="button" onClick={h.onBack} className="mt-3 inline-flex w-full items-center justify-center gap-1 py-2 text-sm font-medium text-violet">
+          <ChevronLeft className="size-4" /> Back to cash out
+        </button>
+      )}
     </div>
   );
 }
