@@ -156,7 +156,7 @@ function Harness() {
       <button onClick={a.open}>open</button>
       <button onClick={a.reset}>reset</button>
       <button onClick={a.resume}>resume</button>
-      {a.state && <AirtimeView state={a.state} h={a.h} />}
+      {a.state ? <AirtimeView state={a.state} h={a.h} /> : <p>Cash out options ready</p>}
     </div>
   );
 }
@@ -349,6 +349,21 @@ describe("one tap", () => {
     expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
     await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
     expect(confirms).toBe(1);
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX });
+  });
+
+  it("returns to cash out without deleting a pending Airtime order", async () => {
+    await fill();
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") return reply(422, { error: "confirmation_rejected", message: "Jara hasn't matched this G$ transfer to your order yet. Don't send G$ again." });
+      return reply(200, { order: { ...orderView("expired"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't matched this G\$ transfer to your order yet/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Back to cash out" }));
+    expect(screen.getByText("Cash out options ready")).toBeInTheDocument();
+    expect(screen.queryByText(/Buy airtime with your G\$/)).toBeNull();
     expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX });
   });
 
