@@ -244,7 +244,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       <ol className="mt-4 grid gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
-          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "Your payment came in after the price ran out, so it's going back to your wallet." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : step.detail;
+          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ transfer with Jara" : step.detail;
           return (
             <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
               <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
@@ -258,10 +258,10 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
           );
         })}
       </ol>
-      {p.uncertain && !done ? (
+      {(p.uncertain || (p.slow && p.step === "paying")) && !done ? (
         <div className="mt-2 grid gap-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
-          <p>We couldn&apos;t confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don&apos;t try again yet.</p>
-          <AirtimeRecovery disabled={Boolean(p.recovering)} error={p.recoveryError} onRecover={h.onRecover} />
+          <p>{p.txHash ? "Your wallet returned a transaction hash, but Jara hasn't confirmed the G$ transfer yet. We're checking this order. Don't try again." : "We couldn't confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don't try again yet."}</p>
+          <AirtimeRecovery key={p.txHash ?? "unknown"} disabled={Boolean(p.recovering)} error={p.recoveryError} initialTxHash={p.txHash} onRecover={h.onRecover} />
         </div>
       ) : p.slow && !done ? (
         <p className="mt-2 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">This is taking longer than usual. You don&apos;t need to do anything: the airtime arrives, or your G$ comes back.</p>
@@ -288,13 +288,14 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
   );
 }
 
-function AirtimeRecovery({ disabled, error, onRecover }: { disabled: boolean; error?: string; onRecover: (txHash: string) => void }) {
-  const [txHash, setTxHash] = React.useState("");
+function AirtimeRecovery({ disabled, error, initialTxHash, onRecover }: { disabled: boolean; error?: string; initialTxHash?: string; onRecover: (txHash: string) => void }) {
+  const [txHash, setTxHash] = React.useState(initialTxHash ?? "");
   const valid = /^0x[0-9a-fA-F]{64}$/.test(txHash.trim());
   return (
     <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
-      <label htmlFor="airtime-tx-hash" className="font-medium">If your wallet shows a transaction, paste its Celo transaction hash here.</label>
+      <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows a transaction, paste its Celo transaction hash here."}</label>
       <input id="airtime-tx-hash" autoComplete="off" spellCheck={false} value={txHash} onChange={(e) => setTxHash(e.target.value.trim())} placeholder="0x…" className="w-full rounded-[12px] border border-hairline bg-white px-3 py-2 font-mono text-xs text-ink outline-none focus-visible:shadow-focus" aria-invalid={Boolean(txHash) && !valid} />
+      {initialTxHash && <a className="w-fit font-medium text-violet" href={"https://celoscan.io/tx/" + initialTxHash} target="_blank" rel="noreferrer">View this transfer on CeloScan</a>}
       {error && <p role="alert" className="text-danger">{error}</p>}
       <button type="submit" disabled={!valid || disabled} className="w-fit rounded-full bg-ink px-4 py-2 text-xs font-semibold text-canvas disabled:opacity-50">{disabled ? "Checking transfer…" : "Check transfer"}</button>
     </form>
@@ -385,8 +386,12 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
   }, []);
   React.useEffect(() => () => void (run.current += 1), []);
 
-  const reset = React.useCallback(() => set(null), [set]);
+  const reset = React.useCallback(() => {
+    run.current += 1;
+    set(null);
+  }, [set]);
   const open = () => {
+    run.current += 1;
     const last = store<{ phone: string; network: AirtimeNetwork | null }>(LAST);
     set({ kind: "form", form: newForm({ phone: last?.phone, network: last?.network, balanceGd, ngnPerGd }) });
   };
@@ -403,15 +408,26 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       if (asConfirm) confirms += 1;
       const r: { ok: boolean; status: number; j: { order?: AirtimeOrderView } } = asConfirm && p.txHash ? await call<{ order?: AirtimeOrderView }>("/api/airtime/confirm", { id, txHash: p.txHash }) : await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(id)}`);
       const order: AirtimeOrderView | undefined = r.j.order;
+      if (!alive()) return;
       if (!order) {
-        // 410: the price had run out when the payment landed; Jara sends the G$ back, so keep watching the status.
+        // 410 means Jara considers the quote expired; check its status before describing a refund.
         if (r.status === 410) quotedStill = false;
         if (i === 8 && alive()) set({ kind: "progress", p: (p = { ...p, slow: true }) });
         continue;
       }
-      quotedStill = order.status === "quoted" || order.status === "expired";
-      const step = stepFor(order.status);
-      p = { ...p, step, gd: order.gd, txHash: order.txHash ?? p.txHash, uncertain: order.txHash ? false : p.uncertain, waitingForWallet: false, slow: p.slow || i >= 8 };
+      const paymentNeedsCheck = order.status === "quoted" || (order.status === "expired" && Boolean(p.txHash || p.uncertain));
+      quotedStill = paymentNeedsCheck;
+      const step = order.status === "expired" && paymentNeedsCheck ? "paying" : stepFor(order.status);
+      const txHash = order.txHash ?? p.txHash;
+      p = {
+        ...p,
+        step,
+        gd: order.gd,
+        txHash,
+        uncertain: paymentNeedsCheck ? p.uncertain || Boolean(txHash) : false,
+        waitingForWallet: false,
+        slow: p.slow || i >= 8,
+      };
       if (isFinalStep(step)) {
         store(PENDING, null);
         p = { ...p, slow: false };
@@ -420,6 +436,10 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       }
       if (alive()) set({ kind: "progress", p });
       if (isFinalStep(step)) return;
+    }
+    if (alive()) {
+      p = { ...p, waitingForWallet: false, slow: true, uncertain: p.step === "paying" };
+      set({ kind: "progress", p });
     }
   }
 
@@ -463,15 +483,25 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       // Always the G$ contract we know, never a token address a server names.
       hash = await client.writeContract({ account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
     } catch (e) {
-      if (!alive()) return;
       const failure = e instanceof Plain ? null : classifyAirtimeWalletError(e);
-      if (quote && writeStarted && failure?.category === "ambiguous") {
+      const definitelyUnsent = failure !== null && failure.category !== "ambiguous" && failure.category !== "disconnected";
+      if (!alive()) {
+        if (quote && writeStarted && definitelyUnsent) {
+          const pending = store<Pending>(PENDING);
+          if (pending?.id === quote.id) store(PENDING, null);
+        }
+        return;
+      }
+      if (quote && writeStarted && !definitelyUnsent) {
         p = { ...p, waitingForWallet: false, uncertain: true };
         if (alive()) set({ kind: "progress", p });
         await follow(p, quote.id, my);
         return;
       }
-      if (quote && writeStarted) store(PENDING, null);
+      if (quote && writeStarted && definitelyUnsent) {
+        const pending = store<Pending>(PENDING);
+        if (pending?.id === quote.id) store(PENDING, null);
+      }
       const text = e instanceof Plain ? e.message : failure!.message;
       return set({ kind: "form", form: { ...f, error: text } });
     }
@@ -496,34 +526,42 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
   /** Pick up an order a closed sheet or a reload left behind. */
   async function resume() {
     const pend = store<Pending>(PENDING);
-    if (!pend || (pend.txHash && Date.now() - pend.at > 24 * 3600_000)) return void store(PENDING, null);
+    if (!pend) return;
+    const my = ++run.current;
+    const alive = () => run.current === my;
     const r = await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(pend.id)}`);
+    if (!alive()) return;
     if (!r.j.order) {
-      if (r.status === 404 && pend.txHash) store(PENDING, null);
-      if (!pend.txHash) set({ kind: "progress", p: { step: "paying", orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, uncertain: true, recoveryError: r.j.message } });
+      const recoveryError = r.status === 404
+        ? pend.txHash
+          ? "We couldn't find this order with Jara. Your transaction hash is still saved; contact support before trying again."
+          : "We couldn't find this order with Jara. Your pending airtime order is saved; contact support before trying again."
+        : r.j.message ?? "We couldn't check this order right now. Your pending airtime order is saved.";
+      set({ kind: "progress", p: { step: "paying", orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash, uncertain: true, recoveryError } });
       return;
     }
     const step = stepFor(r.j.order.status);
     if (isFinalStep(step)) return void store(PENDING, null);
-    const my = ++run.current;
-    const p: AirtimeProgress = { step, orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash, uncertain: !pend.txHash };
+    const p: AirtimeProgress = { step: r.j.order.status === "expired" ? "paying" : step, orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash, uncertain: !pend.txHash || r.j.order.status === "expired" };
     set({ kind: "progress", p });
     await follow(p, pend.id, my);
   }
 
   async function recover(txHash: string) {
     const current = stateRef.current;
-    if (current?.kind !== "progress" || !current.p.uncertain) return;
+    if (current?.kind !== "progress" || (!current.p.uncertain && !(current.p.slow && current.p.step === "paying"))) return;
     const orderId = current.p.orderId ?? store<Pending>(PENDING)?.id;
     if (!orderId) return set({ kind: "progress", p: { ...current.p, recoveryError: "We lost the order reference. Contact support before trying again." } });
-    const my = run.current;
+    const my = ++run.current;
     const pending = store<Pending>(PENDING);
     const base = { ...current.p, orderId, recovering: true, recoveryError: undefined };
     set({ kind: "progress", p: base });
     const result = await call<{ order?: AirtimeOrderView; pending?: boolean }>("/api/airtime/confirm", { id: orderId, txHash });
+    if (my !== run.current) return;
     if (result.j.order) {
-      const step = stepFor(result.j.order.status);
-      const next: AirtimeProgress = { ...base, step, txHash: result.j.order.txHash ?? txHash, uncertain: false, recovering: false };
+      const paymentNeedsCheck = result.j.order.status === "quoted" || result.j.order.status === "expired";
+      const step = result.j.order.status === "expired" && paymentNeedsCheck ? "paying" : stepFor(result.j.order.status);
+      const next: AirtimeProgress = { ...base, step, txHash: result.j.order.txHash ?? txHash, uncertain: paymentNeedsCheck, recovering: false };
       if (isFinalStep(step)) store(PENDING, null);
       else store<Pending>(PENDING, { id: orderId, txHash, amountNgn: base.amountNgn, phone: base.phone, network: base.network, gd: base.gd ?? "", at: pending?.at ?? Date.now() });
       set({ kind: "progress", p: next });
@@ -543,10 +581,14 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
   const h: AirtimeHandlers = {
     onChange: (patch) => set(stateRef.current?.kind === "form" ? { kind: "form", form: patchForm(stateRef.current.form, patch) } : stateRef.current),
     onBuy: () => void buy(),
-    onBack: () => set(null),
+    onBack: () => {
+      run.current += 1;
+      set(null);
+    },
     onRetry: open,
     onRecover: (txHash) => void recover(txHash),
     onDone: () => {
+      run.current += 1;
       set(null);
       onClose();
     },

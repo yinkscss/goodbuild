@@ -154,6 +154,8 @@ function Harness() {
   return (
     <div>
       <button onClick={a.open}>open</button>
+      <button onClick={a.reset}>reset</button>
+      <button onClick={a.resume}>resume</button>
       {a.state && <AirtimeView state={a.state} h={a.h} />}
     </div>
   );
@@ -237,6 +239,40 @@ describe("one tap", () => {
     expect(screen.getByRole("button", { name: /Buy ₦500 airtime/ })).toBeEnabled();
   });
 
+  it("clears only its quoted order when a closed wallet prompt is definitively cancelled", async () => {
+    await fill();
+    let rejectWrite!: (error: Error) => void;
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    mocks.write.mockImplementation(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1" });
+    fireEvent.click(screen.getByRole("button", { name: "reset" }));
+    await act(async () => rejectWrite(new Error("User rejected the request.")));
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+  });
+
+  it("keeps a pending order when the wallet disconnects after submission started", async () => {
+    await fill();
+    let rejectWrite!: (error: Error) => void;
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    mocks.write.mockImplementation(() => new Promise((_resolve, reject) => { rejectWrite = reject; }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByRole("button", { name: "reset" }));
+    await act(async () => rejectWrite(new Error("Provider disconnected")));
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1" });
+  });
+
+  it("preserves an old order and shows recovery guidance when Jara no longer finds it", async () => {
+    window.localStorage.setItem("gb:airtime:pending", JSON.stringify({ id: "pa_old", txHash: TX, amountNgn: 100, phone: "0912•••672", network: "airtel", gd: "657", at: Date.now() - 25 * 60 * 60_000 }));
+    mocks.fetch.mockResolvedValue(reply(404, { message: "We couldn't find that airtime order." }));
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/transaction hash is still saved/);
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_old", txHash: TX });
+  });
+
   it("keeps an ambiguous wallet submission pending and checks the Jara order instead of retrying", async () => {
     await fill();
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -272,6 +308,41 @@ describe("one tap", () => {
     fireEvent.click(screen.getByRole("button", { name: "Check transfer" }));
     expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+  });
+
+  it("offers the same transaction for recheck when Jara still reports a quoted order", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let confirms = 0;
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") {
+        confirms++;
+        return reply(200, { order: confirms === 1 ? { ...orderView("quoted"), txHash: null } : orderView("done") });
+      }
+      return reply(200, { order: { ...orderView("quoted"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't confirmed the G\$ transfer yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
+    expect(screen.getByRole("link", { name: "View this transfer on CeloScan" })).toHaveAttribute("href", "https://celoscan.io/tx/" + TX);
+    fireEvent.click(screen.getByRole("button", { name: "Check transfer" }));
+    expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(confirms).toBe(2);
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+  });
+
+  it("doesn't claim an expired quote is being refunded until Jara confirms the payment", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      return reply(200, { order: { ...orderView("expired"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't confirmed the G[$] transfer yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
+    expect(screen.queryByText(/going back to your wallet/i)).toBeNull();
   });
 
   it("shows the refund when the airtime can't be bought", async () => {

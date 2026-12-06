@@ -418,9 +418,10 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
 
   const { running, reset, resume } = air;
   React.useEffect(() => {
-    // A closed sheet starts fresh, unless an airtime order is still on its way.
-    if (open && !running) reset();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the sheet opens: finishing an order must not wipe its receipt
+    // Stop hidden polling when the sheet closes; the saved order resumes from the same ID/hash when reopened.
+    if (!open) reset();
+    else if (!running) reset();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on sheet open/close transitions
   }, [open]);
   const wantsResume = open && summary?.airtime === true;
   React.useEffect(() => {
