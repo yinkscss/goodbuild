@@ -43,6 +43,7 @@ export function AirtimePreview({ state }: { state: string }) {
     onBuy: noop,
     onBack: noop,
     onRetry: noop,
+    onRecover: noop,
     onDone: noop,
   };
   return (

@@ -15,12 +15,12 @@ vi.mock("viem", async (original) => ({
 }));
 
 import { AIRTIME_MIN, detectNetwork, normalisePhone } from "@/lib/airtime";
-import { AirtimeView, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
+import { AirtimeView, airtimeWalletError, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
 
 const TX = `0x${"cd".repeat(32)}`;
 const base = { balanceGd: 52_000, ngnPerGd: 0.1535 };
 const noop = () => {};
-const H: AirtimeHandlers = { onChange: noop, onBuy: noop, onBack: noop, onRetry: noop, onDone: noop };
+const H: AirtimeHandlers = { onChange: noop, onBuy: noop, onBack: noop, onRetry: noop, onRecover: noop, onDone: noop };
 const progress = (p: Partial<Extract<AirtimeState, { kind: "progress" }>["p"]>): AirtimeState => ({ kind: "progress", p: { step: "paying", amountNgn: 500, phone: "0803•••567", network: "mtn", ...p } });
 
 describe("phone numbers and networks", () => {
@@ -103,8 +103,24 @@ describe("the form", () => {
     expect(screen.getByRole("button", { name: /Buy/ })).toBeDisabled();
   });
   it("shows a problem in plain words", () => {
-    render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled it in your wallet. Nothing was sent." } }} h={H} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was sent");
+    render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled in your wallet. No transfer was submitted." } }} h={H} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("No transfer was submitted");
+  });
+});
+
+describe("wallet failures", () => {
+  it("explains fee, G$ balance, chain and disconnected-wallet failures", () => {
+    expect(airtimeWalletError(new Error("insufficient funds for gas * price + value"))).toMatch(/Celo network fee/);
+    expect(airtimeWalletError(new Error("ERC20InsufficientBalance"))).toMatch(/G\$ balance may have changed/);
+    expect(classifyAirtimeWalletError(new Error("insufficient funds")).category).toBe("ambiguous");
+    expect(airtimeWalletError(new Error("unsupported chain id"))).toMatch(/Switch to Celo/);
+    expect(airtimeWalletError(new Error("Provider disconnected"))).toMatch(/wallet disconnected/i);
+  });
+
+  it("does not claim nothing was sent after an ambiguous provider error", () => {
+    const message = airtimeWalletError(new Error("RPC request timed out"));
+    expect(message).toMatch(/Check wallet activity/);
+    expect(message).not.toMatch(/Nothing (left|was sent)/i);
   });
 });
 
@@ -217,8 +233,45 @@ describe("one tap", () => {
     mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
     mocks.write.mockRejectedValue(new Error("User rejected the request."));
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled it in your wallet. Nothing was sent.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled in your wallet. No transfer was submitted.");
     expect(screen.getByRole("button", { name: /Buy ₦500 airtime/ })).toBeEnabled();
+  });
+
+  it("keeps an ambiguous wallet submission pending and checks the Jara order instead of retrying", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      return reply(200, { order: { ...orderView("quoted"), txHash: null } });
+    });
+    mocks.write.mockRejectedValue(new Error("RPC request timed out"));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Check wallet activity and wait while we check the airtime order/)).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", amountNgn: 500 });
+    expect(screen.queryByRole("button", { name: /Buy ₦500 airtime/ })).toBeNull();
+  });
+
+  it("lets the person recover an ambiguous payment by confirming its wallet transaction hash", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let confirms = 0;
+    mocks.fetch.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") {
+        confirms++;
+        const body = JSON.parse(String(init?.body));
+        expect(body).toEqual({ id: "pa_1", txHash: TX });
+        return reply(200, { order: orderView(confirms > 1 ? "done" : "paid") });
+      }
+      return reply(200, { order: { ...orderView("quoted"), txHash: null } });
+    });
+    mocks.write.mockRejectedValue(new Error("RPC request timed out"));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    const hashInput = await screen.findByLabelText(/transaction hash/i);
+    fireEvent.change(hashInput, { target: { value: TX } });
+    fireEvent.click(screen.getByRole("button", { name: "Check transfer" }));
+    expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
   });
 
   it("shows the refund when the airtime can't be bought", async () => {

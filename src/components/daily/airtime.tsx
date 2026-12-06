@@ -35,6 +35,7 @@ export interface AirtimeForm {
 export type AirtimeStep = "paying" | "sending" | "done" | "refunding" | "refunded" | "late" | "failed";
 export interface AirtimeProgress {
   step: AirtimeStep;
+  orderId?: string;
   amountNgn: number;
   /** Masked: 0803•••567. */
   phone: string;
@@ -42,6 +43,10 @@ export interface AirtimeProgress {
   gd?: string;
   txHash?: string;
   waitingForWallet?: boolean;
+  /** The wallet RPC failed after submission began, so the payment must be checked before another try. */
+  uncertain?: boolean;
+  recovering?: boolean;
+  recoveryError?: string;
   /** It is taking longer than usual; nothing for the person to do. */
   slow?: boolean;
 }
@@ -52,6 +57,7 @@ export interface AirtimeHandlers {
   onBuy: () => void;
   onBack: () => void;
   onRetry: () => void;
+  onRecover: (txHash: string) => void;
   onDone: () => void;
 }
 
@@ -252,7 +258,14 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
           );
         })}
       </ol>
-      {p.slow && !done && <p className="mt-2 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">This is taking longer than usual. You don&apos;t need to do anything: the airtime arrives, or your G$ comes back.</p>}
+      {p.uncertain && !done ? (
+        <div className="mt-2 grid gap-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
+          <p>We couldn&apos;t confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don&apos;t try again yet.</p>
+          <AirtimeRecovery disabled={Boolean(p.recovering)} error={p.recoveryError} onRecover={h.onRecover} />
+        </div>
+      ) : p.slow && !done ? (
+        <p className="mt-2 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">This is taking longer than usual. You don&apos;t need to do anything: the airtime arrives, or your G$ comes back.</p>
+      ) : null}
       {done && (
         <div className="mt-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
           {naira(p.amountNgn)} {labelOf(p.network)} airtime sent to {p.phone}.{p.gd ? ` You paid ${gdText(Number(p.gd))}.` : ""}
@@ -275,10 +288,55 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
   );
 }
 
+function AirtimeRecovery({ disabled, error, onRecover }: { disabled: boolean; error?: string; onRecover: (txHash: string) => void }) {
+  const [txHash, setTxHash] = React.useState("");
+  const valid = /^0x[0-9a-fA-F]{64}$/.test(txHash.trim());
+  return (
+    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
+      <label htmlFor="airtime-tx-hash" className="font-medium">If your wallet shows a transaction, paste its Celo transaction hash here.</label>
+      <input id="airtime-tx-hash" autoComplete="off" spellCheck={false} value={txHash} onChange={(e) => setTxHash(e.target.value.trim())} placeholder="0x…" className="w-full rounded-[12px] border border-hairline bg-white px-3 py-2 font-mono text-xs text-ink outline-none focus-visible:shadow-focus" aria-invalid={Boolean(txHash) && !valid} />
+      {error && <p role="alert" className="text-danger">{error}</p>}
+      <button type="submit" disabled={!valid || disabled} className="w-fit rounded-full bg-ink px-4 py-2 text-xs font-semibold text-canvas disabled:opacity-50">{disabled ? "Checking transfer…" : "Check transfer"}</button>
+    </form>
+  );
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // The flow: server, wallet and follow-up. Only the hook below touches the network.
 
 class Plain extends Error {}
+/** Convert wallet/RPC failures to useful, non-sensitive copy. Some providers wrap the original in `cause`. */
+export function classifyAirtimeWalletError(error: unknown): { category: "cancelled" | "fee" | "gd_balance" | "chain" | "disconnected" | "ambiguous"; message: string } {
+  const messages: string[] = [];
+  let current: unknown = error;
+  for (let i = 0; i < 5 && current && typeof current === "object"; i++) {
+    const e = current as { message?: unknown; shortMessage?: unknown; cause?: unknown; code?: unknown };
+    if (typeof e.shortMessage === "string") messages.push(e.shortMessage);
+    if (typeof e.message === "string") messages.push(e.message);
+    if (typeof e.code === "number" || typeof e.code === "string") messages.push(String(e.code));
+    current = e.cause;
+  }
+  const text = messages.join(" ").toLowerCase();
+  if (/user rejected|user denied|request rejected|cancelled by user|canceled by user|4001|action_rejected/.test(text)) {
+    return { category: "cancelled", message: "You cancelled in your wallet. No transfer was submitted." };
+  }
+  if (/erc20insufficientbalance|transfer amount exceeds balance|insufficient token|token balance|not enough g\$/.test(text)) {
+    return { category: "gd_balance", message: "Your G$ balance may have changed. Refresh your balance and check it before trying again." };
+  }
+  if (/insufficient funds for gas|insufficient gas|insufficient.*gas|gas.*insufficient|(?:gas|fee).*(not enough|exceed)|exceeds the balance of the account|intrinsic gas too low|fee cap less than block base fee/.test(text)) {
+    return { category: "fee", message: "Your wallet couldn't cover the Celo network fee. Wait a moment for the fee top-up, then check your wallet before trying again." };
+  }
+  if (/4901|unsupported chain|wrong chain|chain id|switch.*chain/.test(text)) {
+    return { category: "chain", message: "Your wallet isn't on Celo. Switch to Celo and try again." };
+  }
+  if (/4900|disconnected|not connected|provider not found|no wallet|wallet is not connected/.test(text)) {
+    return { category: "disconnected", message: "Your wallet disconnected. Reconnect it, then check wallet activity before trying again." };
+  }
+  // A timeout or unrecognised provider error can happen after the wallet broadcast the transaction.
+  return { category: "ambiguous", message: "We couldn't confirm whether your wallet sent this. Check wallet activity and wait before trying again." };
+}
+export const airtimeWalletError = (error: unknown) => classifyAirtimeWalletError(error).message;
+
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const LAST = "gb:airtime:last";
 const PENDING = "gb:airtime:pending";
@@ -295,7 +353,7 @@ function store<T>(key: string, value?: T | null): T | null {
 }
 interface Pending {
   id: string;
-  txHash: string;
+  txHash?: string;
   amountNgn: number;
   phone: string;
   network: AirtimeNetwork;
@@ -353,10 +411,12 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       }
       quotedStill = order.status === "quoted" || order.status === "expired";
       const step = stepFor(order.status);
-      p = { ...p, step, gd: order.gd, txHash: order.txHash ?? p.txHash, waitingForWallet: false, slow: p.slow || i >= 8 };
+      p = { ...p, step, gd: order.gd, txHash: order.txHash ?? p.txHash, uncertain: order.txHash ? false : p.uncertain, waitingForWallet: false, slow: p.slow || i >= 8 };
       if (isFinalStep(step)) {
         store(PENDING, null);
         p = { ...p, slow: false };
+      } else if (p.orderId) {
+        store<Pending>(PENDING, { id: p.orderId, txHash: p.txHash, amountNgn: p.amountNgn, phone: p.phone, network: p.network, gd: p.gd ?? "", at: Date.now() });
       }
       if (alive()) set({ kind: "progress", p });
       if (isFinalStep(step)) return;
@@ -377,8 +437,9 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
     set({ kind: "progress", p });
     store(LAST, { phone: r.phone, network });
 
-    let quote: AirtimeQuote;
+    let quote: AirtimeQuote | undefined;
     let hash: Hex;
+    let writeStarted = false;
     try {
       const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address | undefined;
       if (!owner) throw new Plain("Sign in again to buy airtime.");
@@ -394,15 +455,27 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       // A price that is nearly out of time would be paid too late (and refunded): ask for a fresh one, once.
       if (Date.parse(quote.expiresAt) - Date.now() < 60_000) quote = await getQuote();
       if (!alive()) return;
-      p = { ...p, gd: quote.gd, phone: quote.phone || p.phone, waitingForWallet: true };
+      p = { ...p, orderId: quote.id, gd: quote.gd, phone: quote.phone || p.phone, waitingForWallet: true };
       set({ kind: "progress", p });
+      // Save the order before asking the wallet to send. If its RPC times out after broadcasting, never create a second order blindly.
+      store<Pending>(PENDING, { id: quote.id, amountNgn, phone: p.phone, network, gd: quote.gd, at: Date.now() });
+      writeStarted = true;
       // Always the G$ contract we know, never a token address a server names.
       hash = await client.writeContract({ account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
     } catch (e) {
       if (!alive()) return;
-      const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
+      const failure = e instanceof Plain ? null : classifyAirtimeWalletError(e);
+      if (quote && writeStarted && failure?.category === "ambiguous") {
+        p = { ...p, waitingForWallet: false, uncertain: true };
+        if (alive()) set({ kind: "progress", p });
+        await follow(p, quote.id, my);
+        return;
+      }
+      if (quote && writeStarted) store(PENDING, null);
+      const text = e instanceof Plain ? e.message : failure!.message;
       return set({ kind: "form", form: { ...f, error: text } });
     }
+    if (!quote) return;
 
     // The G$ has left the wallet. From here on nothing is "cancelled": we keep going until the airtime is there or the G$ is back.
     store<Pending>(PENDING, { id: quote.id, txHash: hash, amountNgn, phone: p.phone, network, gd: quote.gd, at: Date.now() });
@@ -423,15 +496,48 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
   /** Pick up an order a closed sheet or a reload left behind. */
   async function resume() {
     const pend = store<Pending>(PENDING);
-    if (!pend || Date.now() - pend.at > 24 * 3600_000) return void store(PENDING, null);
+    if (!pend || (pend.txHash && Date.now() - pend.at > 24 * 3600_000)) return void store(PENDING, null);
     const r = await call<{ order?: AirtimeOrderView }>(`/api/airtime/status?id=${encodeURIComponent(pend.id)}`);
-    if (!r.j.order) return r.status === 404 ? void store(PENDING, null) : undefined;
+    if (!r.j.order) {
+      if (r.status === 404 && pend.txHash) store(PENDING, null);
+      if (!pend.txHash) set({ kind: "progress", p: { step: "paying", orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, uncertain: true, recoveryError: r.j.message } });
+      return;
+    }
     const step = stepFor(r.j.order.status);
     if (isFinalStep(step)) return void store(PENDING, null);
     const my = ++run.current;
-    const p: AirtimeProgress = { step, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash };
+    const p: AirtimeProgress = { step, orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash, uncertain: !pend.txHash };
     set({ kind: "progress", p });
     await follow(p, pend.id, my);
+  }
+
+  async function recover(txHash: string) {
+    const current = stateRef.current;
+    if (current?.kind !== "progress" || !current.p.uncertain) return;
+    const orderId = current.p.orderId ?? store<Pending>(PENDING)?.id;
+    if (!orderId) return set({ kind: "progress", p: { ...current.p, recoveryError: "We lost the order reference. Contact support before trying again." } });
+    const my = run.current;
+    const pending = store<Pending>(PENDING);
+    const base = { ...current.p, orderId, recovering: true, recoveryError: undefined };
+    set({ kind: "progress", p: base });
+    const result = await call<{ order?: AirtimeOrderView; pending?: boolean }>("/api/airtime/confirm", { id: orderId, txHash });
+    if (result.j.order) {
+      const step = stepFor(result.j.order.status);
+      const next: AirtimeProgress = { ...base, step, txHash: result.j.order.txHash ?? txHash, uncertain: false, recovering: false };
+      if (isFinalStep(step)) store(PENDING, null);
+      else store<Pending>(PENDING, { id: orderId, txHash, amountNgn: base.amountNgn, phone: base.phone, network: base.network, gd: base.gd ?? "", at: pending?.at ?? Date.now() });
+      set({ kind: "progress", p: next });
+      if (!isFinalStep(step)) await follow(next, orderId, my);
+      return;
+    }
+    if (result.j.pending) {
+      const next = { ...base, txHash, uncertain: false, recovering: false };
+      store<Pending>(PENDING, { id: orderId, txHash, amountNgn: base.amountNgn, phone: base.phone, network: base.network, gd: base.gd ?? "", at: pending?.at ?? Date.now() });
+      set({ kind: "progress", p: next });
+      await follow(next, orderId, my);
+      return;
+    }
+    set({ kind: "progress", p: { ...base, recovering: false, recoveryError: result.j.message ?? "We couldn't verify that transaction. Check the hash and try again." } });
   }
 
   const h: AirtimeHandlers = {
@@ -439,6 +545,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
     onBuy: () => void buy(),
     onBack: () => set(null),
     onRetry: open,
+    onRecover: (txHash) => void recover(txHash),
     onDone: () => {
       set(null);
       onClose();
