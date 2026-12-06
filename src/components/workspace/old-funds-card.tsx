@@ -35,6 +35,7 @@ function ExitButton({ contract, exit, chainId, onDone }: { contract: OldContract
       if (wallet.chainId !== chainId) await auth.switchChain(chainId);
       const hash = await runExit({
         client: await auth.getWalletClient(),
+        wallet,
         account: wallet.address,
         chainId,
         embedded: wallet.kind === "embedded",

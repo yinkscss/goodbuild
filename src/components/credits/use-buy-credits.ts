@@ -6,6 +6,7 @@ import { createPublicClient, custom, encodeAbiParameters } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { forgetPending, redeemTx, retryPending, savePending } from "./pending-payments";
 
 const GD_ABI = [{ type: "function", name: "transferAndCall", stateMutability: "nonpayable", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }, { name: "data", type: "bytes" }], outputs: [{ type: "bool" }] }] as const;
@@ -113,6 +114,7 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
         if (auth.wallet?.chainId !== info.chainId) await auth.switchChain(info.chainId);
         const client = await auth.getWalletClient();
         const chain = info.chainId === celoSepolia.id ? celoSepolia : celo;
+        const connectedWallet = auth.wallet ?? await auth.ensureWallet();
         const have = await createPublicClient({ chain, transport: custom(client.transport) }).readContract({ address: info.goodDollar, abi: BALANCE_ABI, functionName: "balanceOf", args: [wallet as `0x${string}`] }).catch(() => null);
         if (have !== null && have < BigInt(q.gdAmount)) {
           setPhase({ name: "error", needsGd: true, message: `You have ${formatGd(have)} G$ in this wallet and need ${formatGd(BigInt(q.gdAmount))} G$. Nothing was charged.` });
@@ -125,7 +127,7 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
         let direct = allowed !== null;
         if (direct && allowed! < quote.gdAmount) {
           try {
-            const approval = await client.writeContract({ account, chain, address: info.goodDollar, abi: ALLOWANCE_ABI, functionName: "approve", args: [info.contract, quote.gdAmount > ALLOWANCE_WEI ? quote.gdAmount : ALLOWANCE_WEI] });
+            const approval = await writeWalletContract(client, connectedWallet, { account, chain, address: info.goodDollar, abi: ALLOWANCE_ABI, functionName: "approve", args: [info.contract, quote.gdAmount > ALLOWANCE_WEI ? quote.gdAmount : ALLOWANCE_WEI] });
             await reader.waitForTransactionReceipt({ hash: approval });
           } catch (e) {
             // Only a refusal stops the purchase; any other approval trouble falls back to the one-signature path below.
@@ -133,11 +135,11 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
             direct = false;
           }
         }
-        const viaToken = () => client.writeContract({ account, chain, address: info.goodDollar!, abi: GD_ABI, functionName: "transferAndCall", args: [info.contract!, quote.gdAmount, encodeAbiParameters(QUOTE_TUPLE, [quote, signed.signature!])] });
+        const viaToken = () => writeWalletContract(client, connectedWallet, { account, chain, address: info.goodDollar!, abi: GD_ABI, functionName: "transferAndCall", args: [info.contract!, quote.gdAmount, encodeAbiParameters(QUOTE_TUPLE, [quote, signed.signature!])] });
         let hash: `0x${string}`;
         if (direct) {
           try {
-            hash = await client.writeContract({ account, chain, address: info.contract, abi: BUY_ABI, functionName: "buy", args: [quote, signed.signature] });
+            hash = await writeWalletContract(client, connectedWallet, { account, chain, address: info.contract, abi: BUY_ABI, functionName: "buy", args: [quote, signed.signature] });
           } catch (e) {
             // A refusal stops here. Any other failure of `buy` (the quote is still unused) goes through the one-signature path.
             if (/user rejected|denied|rejected the request/i.test((e as Error).message ?? "")) throw e;

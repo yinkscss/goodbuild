@@ -8,6 +8,7 @@ import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "luc
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { useAuth } from "@/lib/auth/context";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
 import { endedText, type QuoteView, type StreakStep } from "@/lib/cashout/streak-goodcash";
 import { GOODCASH_ROUTER, TRANSFER_AND_CALL_ABI, checkCashOutTx, type CashOutOrder, type CashOutTx } from "@/lib/goodcash/cashout";
@@ -505,6 +506,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       const j = await json<{ cashOut?: Started }>(res);
       if (!res.ok || !j.cashOut) throw new Plain(j.message ?? "Cash out isn't available right now. Try again in a minute.");
       const c = j.cashOut;
+      const connectedWallet = auth.wallet ?? await auth.ensureWallet();
       setState({ kind: "progress", step: "sending", amount, account, waitingForWallet: true });
       let permit: { value: bigint; deadline: bigint; v: number; r: Hex; s: Hex } | typeof ZERO_PERMIT = ZERO_PERMIT;
       if (c.permit) {
@@ -516,7 +518,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       const feeRes = await fetch("/api/cashout/fee", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ orderId: c.id, permit: { value: permit.value.toString(), deadline: permit.deadline.toString(), v: permit.v, r: permit.r, s: permit.s } }) });
       const fee = await json<{ message?: string }>(feeRes);
       if (!feeRes.ok) throw new Plain(fee.message ?? "Network fee needed. Add a little CELO, or try again in a moment.");
-      const hash = await client.writeContract({
+      const hash = await writeWalletContract(client, connectedWallet, {
         account: owner,
         chain: celo,
         address: c.call.contract,
@@ -582,7 +584,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       if (!check.ok) throw new Plain("Something didn't look right with this cash out, so we stopped it. Nothing was sent. Please try again.", "unsafe");
       if (c.testMode) throw new Plain("Cash out is in practice mode right now, so nothing was sent.", "test_mode");
       setState({ kind: "progress", step: "sending", amount: naira$, account, waitingForWallet: true });
-      hash = await client.writeContract({ account: owner.address as Address, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [GOODCASH_ROUTER, check.amountWei, check.data] });
+      hash = await writeWalletContract(client, owner, { account: owner.address as Address, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [GOODCASH_ROUTER, check.amountWei, check.data] });
     } catch (e) {
       if (!hash) {
         attemptRef.current = null;

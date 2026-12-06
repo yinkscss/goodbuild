@@ -327,6 +327,8 @@ describe("existing projects and the build check", () => {
     expect(starter[LIVE_PATH]).toContain("export function markChanged");
     expect(starter["src/lib/hooks.ts"]).toContain("subscribeChanges");
     expect(starter["src/lib/chain.ts"]).toContain('markChanged("tx")');
+    expect(starter["src/lib/chain.ts"]).toContain('type: "legacy"');
+    expect(starter["src/lib/chain.ts"]).toContain("feeCurrency");
     expect(starter["src/components/ui/refresh-button.tsx"]).toContain("export function RefreshButton");
 
     const { HOOKS_BEFORE_LIVE, CHAIN_BEFORE_LIVE } = await import("./fixtures/live-before");

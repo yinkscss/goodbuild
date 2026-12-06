@@ -17,6 +17,7 @@
 import { createHash } from "node:crypto";
 
 import { goodDollarAddress } from "@/config/gooddollar";
+import { STABLECOINS } from "@/config/stablecoins";
 import { LIVE, LIVE_PATH } from "./live-template";
 
 export const WALLET_DIR = "src/lib/goodbuild/";
@@ -951,10 +952,10 @@ export const WALLET_HELPERS: Record<string, string> = walletHelpersFor();
 
 // --- Starter files that use the layer. The builder may edit these; untouched old copies are upgraded.
 
-export const CHAIN = String.raw`import { createPublicClient, createWalletClient, custom, http, type Abi, type Address } from "viem";
+export const CHAIN = String.raw`import { createPublicClient, createWalletClient, custom, erc20Abi, http, type Abi, type Address } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 import { markChanged } from "./goodbuild/live";
-import { requireWallet } from "./goodbuild/wallet";
+import { isMiniPay, requireWallet } from "./goodbuild/wallet";
 
 // The wallet itself (finding wallets, the wallet list, WalletConnect, MiniPay) is GoodBuild's,
 // in src/lib/goodbuild/. These are the parts this app uses.
@@ -965,6 +966,22 @@ export const chain = celoSepolia;
 export const chains = { [celoSepolia.id]: celoSepolia, [celo.id]: celo } as const;
 
 export const publicClient = createPublicClient({ chain, transport: http() });
+const FEE_COINS: Record<string, { address: Address; decimals: number; feeCurrency: Address }[]> = __FEE_COINS__;
+
+/** Pick a configured Celo fee coin when MiniPay has at least a cent available. */
+async function miniPayFeeCurrency(account: Address): Promise<Address | undefined> {
+  let best: { balance: bigint; feeCurrency: Address } | undefined;
+  for (const coin of FEE_COINS[String(chain.id)] ?? []) {
+    try {
+      const balance = await publicClient.readContract({ address: coin.address, abi: erc20Abi, functionName: "balanceOf", args: [account] } as never) as bigint;
+      const normalized = balance * 10n ** BigInt(18 - coin.decimals);
+      if (!best || normalized > best.balance) best = { balance: normalized, feeCurrency: coin.feeCurrency };
+    } catch {
+      // Try the next configured fee coin.
+    }
+  }
+  return best && best.balance >= 10n ** 16n ? best.feeCurrency : undefined;
+}
 
 /**
  * Send a contract write from the connected wallet (connecting first if needed) and wait for the receipt.
@@ -979,8 +996,14 @@ export async function writeContract(args: {
 }) {
   const { provider, account } = await requireWallet();
   const wallet = createWalletClient({ account, chain, transport: custom(provider) });
-  const { request } = await publicClient.simulateContract({ ...args, account } as never);
-  const hash = await wallet.writeContract(request as never);
+  const miniPay = isMiniPay();
+  const feeCurrency = miniPay ? await miniPayFeeCurrency(account) : undefined;
+  const { request } = await publicClient.simulateContract({ ...args, account, ...(feeCurrency ? { feeCurrency } : {}) } as never);
+  const legacyRequest = { ...request } as Record<string, unknown>;
+  delete legacyRequest.maxFeePerGas;
+  delete legacyRequest.maxPriorityFeePerGas;
+  const txRequest = miniPay ? { ...legacyRequest, type: "legacy", ...(feeCurrency ? { feeCurrency } : {}) } : request;
+  const hash = await wallet.writeContract(txRequest as never);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   void markChanged("tx");
   return receipt;
@@ -989,7 +1012,10 @@ export async function writeContract(args: {
 
 /** The chain helper is rendered per project, retaining both networks for contract address maps. */
 export function chainSourceFor(chainId = SEPOLIA_CHAIN_ID): string {
-  return CHAIN.replace("export const chain = celoSepolia;", `export const chain = ${chainExportName(chainId)};`);
+  const feeCoins = Object.fromEntries(Object.entries(STABLECOINS).map(([id, coins]) => [id, Object.values(coins).map((coin) => ({ address: coin.address, decimals: coin.decimals, feeCurrency: coin.feeCurrency }))]));
+  return CHAIN
+    .replace("export const chain = celoSepolia;", `export const chain = ${chainExportName(chainId)};`)
+    .replace("__FEE_COINS__", JSON.stringify(feeCoins));
 }
 
 const hash = (source: string) => createHash("sha256").update(source).digest("hex");
@@ -999,6 +1025,7 @@ const hash = (source: string) => createHash("sha256").update(source).digest("hex
  */
 const CHAIN_TEMPLATE_HASHES = new Set([
   hash(CHAIN),
+  hash(chainSourceFor(SEPOLIA_CHAIN_ID)),
   hash(chainSourceFor(MAINNET_CHAIN_ID)),
   // Before D159 (no markChanged after the receipt): Celo Sepolia, then Celo.
   "6b3e857c02a9b67195573fd4afa2a298bc92324f45f40179ccebf4ba2aa3c03b",

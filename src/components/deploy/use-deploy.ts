@@ -4,6 +4,7 @@ import * as React from "react";
 import { createPublicClient, formatEther, http, type Address, type Hex } from "viem";
 
 import { useAuth } from "@/lib/auth/context";
+import { sendWalletTransaction, writeWalletContract } from "@/lib/auth/wallet-transactions";
 import type { WalletState } from "@/lib/auth/types";
 import { celoChainFor } from "@/lib/auth/wallet-client";
 import { classifyDeployError, errorDetail, type ClassifiedError } from "@/lib/deploy/errors";
@@ -156,7 +157,7 @@ export function useDeploy({ projectId, chainId, onDeployed }: { projectId: strin
             // GB-03: remember the nonce the transaction goes out with, so a later check can tell slow from dropped.
             // A resend after a drop asks for the same nonce; a wallet may still pick its own (UNVERIFIED for MetaMask).
             const next = nonce ?? (await publicClient.getTransactionCount({ address: account, blockTag: "pending" }).catch(() => undefined));
-            const hash = await walletClient.sendTransaction({ account, chain: celoChainFor(plan.chainId), data, to, ...fees, ...(nonce !== undefined ? { nonce } : {}) });
+            const hash = await sendWalletTransaction(walletClient, wallet, { account, chain: celoChainFor(plan.chainId), data, to, ...fees, ...(nonce !== undefined ? { nonce } : {}) });
             const seen = await publicClient.getTransaction({ hash }).then((t) => t.nonce, () => undefined);
             return { hash, nonce: seen ?? next };
           },
@@ -253,7 +254,7 @@ export function useDeploy({ projectId, chainId, onDeployed }: { projectId: strin
     const wallet = await auth.ensureWallet();
     if (wallet.chainId !== plan.chainId) await auth.switchChain(plan.chainId);
     const client = await auth.getWalletClient();
-    const hash = await client.writeContract({
+    const hash = await writeWalletContract(client, wallet, {
       address: plan.gooddollar,
       abi: [{ type: "function", name: "faucet", stateMutability: "nonpayable", inputs: [], outputs: [] }] as const,
       functionName: "faucet",
@@ -290,7 +291,7 @@ export function useDeploy({ projectId, chainId, onDeployed }: { projectId: strin
       const wallet = await auth.ensureWallet();
       if (wallet.chainId !== plan.chainId) await auth.switchChain(plan.chainId);
       const client = await auth.getWalletClient();
-      const hash = await client.writeContract({ address: proxy.admin, abi: proxyAdminAbi, functionName: "renounceOwnership", account: wallet.address, chain: celoChainFor(plan.chainId) });
+      const hash = await writeWalletContract(client, wallet, { address: proxy.admin, abi: proxyAdminAbi, functionName: "renounceOwnership", account: wallet.address, chain: celoChainFor(plan.chainId) });
       await publicClientFor(plan.chainId).waitForTransactionReceipt({ hash });
       setState((s) => (s.plan?.proxies?.[name] ? { ...s, plan: { ...s.plan, proxies: { ...s.plan.proxies, [name]: { ...s.plan.proxies[name], authority: "locked" } } } } : s));
     },

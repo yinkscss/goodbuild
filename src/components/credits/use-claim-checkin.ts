@@ -5,6 +5,7 @@ import { createPublicClient, custom, keccak256, parseEther, toBytes } from "viem
 import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 
 const CLAIM_ABI = [{ type: "function", name: "claim", stateMutability: "nonpayable", inputs: [{ name: "kind", type: "bytes32" }], outputs: [] }] as const;
 /** Enough CELO for one check-in (about 30,000 gas). Below this we skip the check-in rather than ask for a fee. */
@@ -27,12 +28,13 @@ export function useClaimCheckIn() {
         const chainInfo = info?.chains?.find((c) => c.chainId === preferred && c.claims) ?? info?.chains?.find((c) => c.chainId === celo.id && c.claims);
         if (!chainInfo?.claims) return false;
         if (auth.wallet?.chainId !== chainInfo.chainId) await auth.switchChain(chainInfo.chainId);
+        const connectedWallet = auth.wallet ?? await auth.ensureWallet();
         const client = await auth.getWalletClient();
         const chain = chainInfo.chainId === celoSepolia.id ? celoSepolia : celo;
         const reader = createPublicClient({ chain, transport: custom(client.transport) });
         const balance = await reader.getBalance({ address: wallet });
         if (balance < MIN_CELO) return false;
-        const hash = await client.writeContract({ account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
+        const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
         await reader.waitForTransactionReceipt({ hash });
         return true;
       } catch {

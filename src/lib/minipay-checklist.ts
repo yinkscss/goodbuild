@@ -31,6 +31,9 @@ export function miniAppChecks(files: Record<string, string>): CheckIssue[] {
     if (/\b(maxFeePerGas|maxPriorityFeePerGas)\b/.test(content)) {
       issues.push({ file, line: line(/\b(maxFeePerGas|maxPriorityFeePerGas)\b/), source: "guardrail", message: "MiniPay takes plain (legacy) transactions. Remove maxFeePerGas and maxPriorityFeePerGas, and use sendCoin or type: \"legacy\" with feeCurrency." });
     }
+    if (/\.(writeContract|sendTransaction)\s*\(/.test(content) && !/\btype\s*:\s*["']legacy["']/.test(content)) {
+      issues.push({ file, line: line(/\.(writeContract|sendTransaction)\s*\(/), source: "guardrail", message: "Use GoodBuild's writeContract helper, or send this MiniPay call as type: \"legacy\" with a supported feeCurrency." });
+    }
     if (/target\s*=\s*\{?\s*["']_blank["']/.test(content)) {
       issues.push({ file, line: line(/target\s*=\s*\{?\s*["']_blank["']/), source: "guardrail", message: "MiniPay has no tabs, so a link that opens a new tab goes nowhere. Remove target=\"_blank\" and use an in-app route or a plain link." });
     }
