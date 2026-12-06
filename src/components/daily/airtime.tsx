@@ -382,6 +382,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
     try {
       const owner = (auth.wallet?.address ?? auth.user?.wallet) as Address | undefined;
       if (!owner) throw new Plain("Sign in again to buy airtime.");
+      if (!auth.user?.wallet || owner.toLowerCase() !== auth.user.wallet.toLowerCase()) throw new Plain("Your wallet changed. Refresh the page and try again.");
       if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
       const client = await auth.getWalletClient();
       const getQuote = async () => {

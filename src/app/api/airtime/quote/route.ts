@@ -8,6 +8,10 @@ import { viemCashoutReader } from "@/server/cashout/one-tap";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
 import { quoteAirtime } from "@/server/partners/jara";
+import { getDb } from "@/server/db/client";
+import { sponsorPaymentFee, PaymentFeeError } from "@/server/gas-grant/payment-grant";
+import { encodeFunctionData, type Address } from "viem";
+import { ERC20_ABI } from "@/lib/cashout/contract";
 import { airtimeOff, jaraFailure, plain, tooOften } from "../_shared";
 
 const body = z.object({
@@ -56,12 +60,19 @@ export async function POST(request: Request) {
       const balance = await viemCashoutReader().gdBalance(wallet).catch(() => null);
       if (balance !== null && balance < gdWei) {
         const have = Number(balance / BigInt(10) ** BigInt(14)) / 10_000;
-        return plain("not_enough_gd", `You need ${gdText(gd - have)} more for this airtime. You have ${gdText(have)}.`, 422, { needGd: gd, haveGd: have, missingGd: Math.max(0, gd - have) });
+        return plain("not_enough_gd", `You need about ${gdText(gd)} for this airtime; you have ${gdText(have)}.`, 422, { needGd: gd, haveGd: have, missingGd: Math.max(0, gd - have) });
       }
+
+      const tx = {
+        to: CELO.gd as Address,
+        data: encodeFunctionData({ abi: ERC20_ABI, functionName: "transfer", args: [order.payTo as Address, gdWei] }),
+      };
+      await sponsorPaymentFee(await getDb(), { id: session.user.id, wallet }, "airtime", order.id, tx);
 
       const quote: AirtimeQuote = { id: order.id, network: order.network as AirtimeNetwork, phone: order.phone, amountNgn: order.amountNgn, gd: order.gd, gdWei: order.gdWei, payTo: order.payTo, expiresAt: order.expiresAt };
       return NextResponse.json({ quote }, { status: 201, headers: { "Cache-Control": "no-store" } });
     } catch (error) {
+      if (error instanceof PaymentFeeError) return plain(error.code, error.message, error.status);
       return jaraFailure(error) ?? errorResponse(error);
     }
   } catch (error) {

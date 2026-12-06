@@ -104,6 +104,8 @@ export const cashOuts = pgTable(
     token: text("token").notNull(),
     /** Token units the person sends, as Paycrest's decimal string. */
     amountToTransfer: text("amount_to_transfer").notNull(),
+    /** Wallet bound to the one-tap call; nullable only for legacy Paycrest orders. */
+    wallet: text("wallet"),
     receiveAddress: text("receive_address").notNull(),
     validUntil: timestamp("valid_until", { withTimezone: true }),
     institution: text("institution").notNull(),

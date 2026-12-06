@@ -7,6 +7,9 @@ import { startCashOut } from "@/server/cashout/one-tap";
 import { cashOutProvider } from "@/server/cashout/provider";
 import { getDb } from "@/server/db/client";
 import { cashOutErrorResponse } from "../_errors";
+import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
+import { sponsorPaymentFee, PaymentFeeError } from "@/server/gas-grant/payment-grant";
+import type { Address, Hex } from "viem";
 
 const paycrest = z.object({ naira: z.number().int().positive().max(5_000_000) });
 const goodcash = z.object({
@@ -31,7 +34,15 @@ export async function POST(request: Request) {
       if (cashOutProvider() === "goodcash") {
         const parsed = goodcash.safeParse(raw);
         if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400, headers: noStore });
-        const cashOut = await startGoodCash(await getDb(), { id: session.user.id, wallet: session.user.wallet }, parsed.data);
+        const db = await getDb();
+        const cashOut = await startGoodCash(db, { id: session.user.id, wallet: session.user.wallet }, parsed.data);
+        if (!cashOut.testMode) {
+          await sponsorPaymentFee(db, { id: session.user.id, wallet: session.user.wallet }, "cashout", cashOut.cashOut.id, {
+            to: GOODDOLLAR_MAINNET as Address,
+            data: cashOut.transaction.data as Hex,
+            value: BigInt(cashOut.transaction.value || "0"),
+          });
+        }
         return NextResponse.json({ cashOut }, { status: 201, headers: noStore });
       }
       const parsed = paycrest.safeParse(raw);
@@ -39,6 +50,7 @@ export async function POST(request: Request) {
       const started = await startCashOut(await getDb(), session.user.id, session.user.wallet as `0x${string}`, parsed.data.naira);
       return NextResponse.json({ cashOut: started }, { status: 201 });
     } catch (error) {
+      if (error instanceof PaymentFeeError) return NextResponse.json({ error: error.code, message: error.message }, { status: error.status, headers: noStore });
       return cashOutErrorResponse(error) ?? errorResponse(error);
     }
   } catch (error) {

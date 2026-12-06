@@ -4,12 +4,12 @@ import { sql } from "drizzle-orm";
 import { users } from "./schema";
 
 /**
- * One row per network-fee top-up the gas wallet sends to a GoodDollar-verified person (D41, D124, D157).
+ * One row per network-fee top-up the gas wallet sends to a GoodDollar-verified person (D41, D124, D157, D213).
  *
  * Vote grants (`reason = hackathon_vote`): `goodid_root` is unique among them, so a person gets one
  * however many wallets or tabs they use; the insert decides who wins a race. Deploy grants
  * (`reason = deploy`, D157): many per person, at most one per `plan_key` (project, chain, source, day).
- * Both kinds share this table so one lock and one nonce sequence cover everything the gas wallet signs. The signed transaction is saved before it is broadcast, so a crash or an
+ * Payment grants (`reason = payment`, D213) are idempotent per cashout/airtime operation. Both kinds share this table so one lock and one nonce sequence cover everything the gas wallet signs. The signed transaction is saved before it is broadcast, so a crash or an
  * unclear answer resends the SAME transaction (same nonce: it can land only once), never a new payment.
  *
  *   claimed      row taken, nothing signed yet. A crash here leaves nothing on-chain; the next try re-signs.
@@ -41,12 +41,12 @@ export const gasGrants = pgTable(
   },
   (t) => [
     check("gas_grants_status_known", sql`${t.status} in ('claimed', 'signed', 'confirmed', 'needs_review')`),
-    check("gas_grants_reason_known", sql`${t.reason} in ('hackathon_vote', 'deploy')`),
+    check("gas_grants_reason_known", sql`${t.reason} in ('hackathon_vote', 'deploy', 'payment')`),
     index("gas_grants_created_idx").on(t.createdAt),
     uniqueIndex("gas_grants_vote_root_unique").on(t.goodidRoot).where(sql`${t.reason} = 'hackathon_vote'`),
     uniqueIndex("gas_grants_plan_unique").on(t.goodidRoot, t.planKey).where(sql`${t.planKey} is not null`),
     index("gas_grants_root_day_idx").on(t.goodidRoot, t.createdAt),
-    check("gas_grants_plan_key_check", sql`(${t.reason} = 'deploy') = (${t.planKey} is not null)`),
+    check("gas_grants_plan_key_check", sql`(${t.reason} in ('deploy', 'payment')) = (${t.planKey} is not null)`),
   ],
 );
 

@@ -39,7 +39,7 @@ const CELO_CHAIN_ID = 42220;
 /** Lock ids for pg_advisory_xact_lock. Arbitrary, but fixed and unique to this module. */
 const LOCK_GRANTS = 4_104_201;
 
-export type GrantReason = "hackathon_vote" | "deploy";
+export type GrantReason = "hackathon_vote" | "deploy" | "payment";
 
 /** What differs between a vote grant and a deploy grant. Everything else (lock, nonce, signing) is shared. */
 export interface GrantRule {
@@ -190,7 +190,7 @@ export async function ensureGas(
 
 /** The person's existing grant row for this rule: their one vote grant, or the one for this plan. */
 function findGrant(db: Pick<Db, "select">, root: string, rule: GrantRule) {
-  const same = rule.planKey === null ? and(eq(gasGrants.reason, "hackathon_vote")) : eq(gasGrants.planKey, rule.planKey);
+  const same = rule.planKey === null ? eq(gasGrants.reason, "hackathon_vote") : and(eq(gasGrants.reason, rule.reason), eq(gasGrants.planKey, rule.planKey));
   return db.select().from(gasGrants).where(and(eq(gasGrants.goodidRoot, root), same)).limit(1);
 }
 

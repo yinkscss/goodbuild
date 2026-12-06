@@ -316,6 +316,13 @@
       "when": 1796470741339,
       "tag": "0044_streak_cashouts_goodcash",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796538000000,
+      "tag": "0045_payment_gas_grants",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,98 @@
+import "server-only";
+
+import { createPublicClient, http, type Address, type Hex, type PublicClient } from "viem";
+import { celo } from "viem/chains";
+
+import type { Db } from "@/server/db/client";
+import { ensureGas, GasGrantError, type GrantDeps, type GrantRule } from "./grant";
+import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY } from "./deploy-grant";
+import { gasGrantDeps } from "./runtime";
+
+const FEE_BUFFER_NUM = BigInt(13);
+const FEE_BUFFER_DEN = BigInt(10);
+export const PAYMENT_MAX_FEE_WEI = BigInt("300000000000000000"); // 0.3 CELO
+
+export type PaymentAction = "airtime" | "cashout";
+export type PaymentTx = { to: Address; data: Hex; value?: bigint };
+export type PaymentFeeDeps = {
+  grant: GrantDeps;
+  estimateGas: (wallet: Address, tx: PaymentTx) => Promise<bigint>;
+  now?: () => Date;
+};
+
+export class PaymentFeeError extends Error {
+  readonly code = "network_fee";
+  readonly status = 422;
+  constructor(message: string) {
+    super(message);
+  }
+}
+
+export function paymentFeeRule(action: PaymentAction, operationId: string, wallet: string, needWei: bigint): GrantRule {
+  return {
+    reason: "payment",
+    targetWei: needWei,
+    planKey: `${action}:${operationId}:${wallet.toLowerCase()}`,
+    dayLimit: DEPLOY_GRANTS_PER_DAY,
+    scope: "person",
+    dayBudgetWei: DEPLOY_DAY_BUDGET_WEI,
+  };
+}
+
+export function paymentFeeDeps(client?: PublicClient): PaymentFeeDeps {
+  const feeClient = client ?? createPublicClient({ chain: celo, transport: http(process.env.CELO_RPC_URL || undefined) }) as PublicClient;
+  return {
+    grant: gasGrantDeps(),
+    estimateGas: (wallet, tx) => feeClient.estimateGas({ account: wallet, to: tx.to, data: tx.data, value: tx.value ?? BigInt(0) }),
+  };
+}
+
+/** Cover the exact Celo transaction the person is about to sign, while they still sign and send that transaction. */
+export async function sponsorPaymentFee(
+  db: Db,
+  user: { id: string; wallet: string },
+  action: PaymentAction,
+  operationId: string,
+  tx: PaymentTx,
+  deps: PaymentFeeDeps = paymentFeeDeps(),
+): Promise<"enough" | "granted"> {
+  const wallet = user.wallet.toLowerCase() as Address;
+  let gas: bigint;
+  let maxFeePerGas: bigint;
+  try {
+    [gas, { maxFeePerGas }] = await Promise.all([deps.estimateGas(wallet, tx), deps.grant.chain.fees()]);
+  } catch {
+    throw new PaymentFeeError("We couldn't estimate the network fee. Try again in a moment.");
+  }
+  const needWei = (gas * maxFeePerGas * FEE_BUFFER_NUM + FEE_BUFFER_DEN - BigInt(1)) / FEE_BUFFER_DEN;
+  if (needWei <= BigInt(0)) {
+    throw new PaymentFeeError("The network fee could not be estimated. Try again in a moment.");
+  }
+  try {
+    if ((await deps.grant.chain.getBalance(wallet)) >= needWei) return "enough";
+  } catch {
+    throw new PaymentFeeError("We couldn't check your network-fee balance. Try again in a moment.");
+  }
+  if (needWei > PAYMENT_MAX_FEE_WEI) {
+    throw new PaymentFeeError("The network fee is too high to cover right now. Add a little CELO or try again later.");
+  }
+  try {
+    const outcome = await ensureGas(
+      db,
+      { id: user.id, wallet },
+      needWei,
+      "payment",
+      { ...deps.grant, now: deps.now ?? deps.grant.now },
+      paymentFeeRule(action, operationId, wallet, needWei),
+    );
+    return outcome.kind === "enough" ? "enough" : "granted";
+  } catch (error) {
+    if (error instanceof GasGrantError && error.code === "not_verified") {
+      throw new PaymentFeeError("Verify with GoodDollar to get network fees covered, or add a little CELO to your wallet.");
+    }
+    if (error instanceof GasGrantError && error.code === "pending") {
+      throw new PaymentFeeError("Your network-fee top-up is still confirming. Wait a moment and try again.");
+    }
+    throw new PaymentFeeError("Network fee needed. Add a little CELO to your wallet, or try again in a moment.");
+  }
+}
