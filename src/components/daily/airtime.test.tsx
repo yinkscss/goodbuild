@@ -332,6 +332,26 @@ describe("one tap", () => {
     expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
   });
 
+  it("stops automatic confirms after Jara rejects the transfer and keeps the hash for support", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let confirms = 0;
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") {
+        confirms++;
+        return reply(422, { error: "confirmation_rejected", message: "Jara hasn't matched this G$ transfer to your order yet. Don't send G$ again." });
+      }
+      return reply(200, { order: { ...orderView("expired"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't matched this G\$ transfer to your order yet/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
+    await act(async () => { await vi.advanceTimersByTimeAsync(20_000); });
+    expect(confirms).toBe(1);
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX });
+  });
+
   it("doesn't claim an expired quote is being refunded until Jara confirms the payment", async () => {
     await fill();
     vi.useFakeTimers({ shouldAdvanceTime: true });
