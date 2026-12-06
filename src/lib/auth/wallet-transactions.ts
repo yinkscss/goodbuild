@@ -68,9 +68,9 @@ export function walletTransactionError(error: unknown, externalId: ExternalWalle
   if (externalId !== "minipay") return null;
   const value = error as { shortMessage?: string; message?: string; cause?: { shortMessage?: string; message?: string } };
   const text = [value?.shortMessage, value?.message, value?.cause?.shortMessage, value?.cause?.message].filter(Boolean).join(" ").toLowerCase();
-  if (/user rejected|denied|rejected the request|cancel/.test(text)) return "You cancelled it in MiniPay. No transaction was confirmed. (MP-CANCEL)";
-  if (/insufficient funds|gas required exceeds|fee currency|not enough.*(celo|gas)/.test(text)) return "Add a little CELO or a supported dollar coin for the network fee, then try again. (MP-FEE)";
-  if (/estimate|internal error|rpc|provider/.test(text)) return "MiniPay couldn't prepare this Celo transaction. Check your connection and fee balance, then try again. (MP-PREPARE)";
+  if (["user rejected", "denied", "rejected the request", "cancel"].some((part) => text.includes(part))) return "You cancelled it in MiniPay. No transaction was confirmed. (MP-CANCEL)";
+  if (["insufficient funds", "gas required exceeds", "fee currency"].some((part) => text.includes(part)) || (text.includes("not enough") && (text.includes("celo") || text.includes("gas")))) return "Add a little CELO or a supported dollar coin for the network fee, then try again. (MP-FEE)";
+  if (["estimate", "internal error", "rpc", "provider"].some((part) => text.includes(part))) return "MiniPay couldn't prepare this Celo transaction. Check your connection and fee balance, then try again. (MP-PREPARE)";
   return "MiniPay couldn't send this Celo transaction. Check your connection and try again. (MP-SEND)";
 }
 

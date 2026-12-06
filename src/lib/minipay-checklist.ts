@@ -15,6 +15,23 @@ export function hasMiniPayKit(files: Record<string, string>): boolean {
   }
 }
 
+function walletWriteLine(content: string): number {
+  for (const method of [".writeContract", ".sendTransaction"]) {
+    let from = 0;
+    while (from < content.length) {
+      const found = content.indexOf(method, from);
+      if (found < 0) break;
+      let next = found + method.length;
+      while ([" ", "\n", "\r", "\t"].includes(content[next] ?? "")) next++;
+      if (content[next] === "(") return content.slice(0, found).split("\n").length;
+      from = next;
+    }
+  }
+  return 0;
+}
+
+const hasLegacyTransaction = (content: string) => content.includes('type: "legacy"') || content.includes("type: 'legacy'");
+
 export function miniAppChecks(files: Record<string, string>): CheckIssue[] {
   const issues: CheckIssue[] = [];
   for (const [file, content] of Object.entries(files)) {
@@ -31,8 +48,9 @@ export function miniAppChecks(files: Record<string, string>): CheckIssue[] {
     if (/\b(maxFeePerGas|maxPriorityFeePerGas)\b/.test(content)) {
       issues.push({ file, line: line(/\b(maxFeePerGas|maxPriorityFeePerGas)\b/), source: "guardrail", message: "MiniPay takes plain (legacy) transactions. Remove maxFeePerGas and maxPriorityFeePerGas, and use sendCoin or type: \"legacy\" with feeCurrency." });
     }
-    if (/\.(writeContract|sendTransaction)\s*\(/.test(content) && !/\btype\s*:\s*["']legacy["']/.test(content)) {
-      issues.push({ file, line: line(/\.(writeContract|sendTransaction)\s*\(/), source: "guardrail", message: "Use GoodBuild's writeContract helper, or send this MiniPay call as type: \"legacy\" with a supported feeCurrency." });
+    const walletLine = walletWriteLine(content);
+    if (walletLine && !hasLegacyTransaction(content)) {
+      issues.push({ file, line: walletLine, source: "guardrail", message: "Use GoodBuild's writeContract helper, or send this MiniPay call as type: \"legacy\" with a supported feeCurrency." });
     }
     if (/target\s*=\s*\{?\s*["']_blank["']/.test(content)) {
       issues.push({ file, line: line(/target\s*=\s*\{?\s*["']_blank["']/), source: "guardrail", message: "MiniPay has no tabs, so a link that opens a new tab goes nowhere. Remove target=\"_blank\" and use an in-app route or a plain link." });
