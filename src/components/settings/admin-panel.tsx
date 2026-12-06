@@ -43,7 +43,7 @@ function FunctionCard({ contract, fn, owner }: { contract: AdminContract; fn: Ad
     try {
       const wallet = await auth.ensureWallet(); // reconnects the signed-in wallet if the page lost it
       if (wallet.chainId !== contract.chainId) await auth.switchChain(contract.chainId);
-      const hash = await runAdminCall({ client: await auth.getWalletClient(), account: wallet.address, chainId: contract.chainId, embedded: wallet.kind === "embedded", contract: contract.address as Address, fn: fn.abi, callArgs: parsed.args });
+      const hash = await runAdminCall({ client: await auth.getWalletClient(), wallet, account: wallet.address, chainId: contract.chainId, embedded: wallet.kind === "embedded", contract: contract.address as Address, fn: fn.abi, callArgs: parsed.args });
       setDone(hash);
       setConfirming(false);
     } catch (e) {

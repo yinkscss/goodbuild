@@ -32,6 +32,8 @@ export interface WalletState {
   /** Numeric chain id, or null if the wallet didn't report one. */
   chainId: number | null;
   kind: WalletKind;
+  /** Stable identifier for the connected external wallet; fee handling must not depend on its display label. */
+  externalId?: ExternalWalletId;
   /** e.g. "MetaMask", "Email wallet". */
   label: string;
 }

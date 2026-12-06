@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { CountError, STILL_CONFIRMING, countDay, settleStart, type Post } from "./count-day";
+import { CountError, STILL_CONFIRMING, countDay, recoverDailyBeforeRetry, settleStart, type Post } from "./count-day";
 
 const hash = `0x${"a".repeat(64)}` as const;
 const reward = { status: "confirmed", amountGd: 100 };
@@ -48,6 +48,17 @@ describe("countDay", () => {
     const t = run([reply(409, { error: "mismatch", message: "That transaction didn't deploy this product." }), reply(200, { counted: true, streak: 3, naira: 250, reward })]);
     expect(await t.result()).toMatchObject({ kind: "done", data: { streak: 3 } });
     expect(t.post.mock.calls.map((c) => c[0])).toEqual(["/api/daily/complete", "/api/daily/recover"]);
+  });
+
+  it("checks for a prior on-chain completion before a retry", async () => {
+    const t = run([reply(200, { counted: false, pending: true })]);
+    await expect(recoverDailyBeforeRetry(t.post)).resolves.toBe("retry");
+    expect(t.post.mock.calls.map((c) => c[0])).toEqual(["/api/daily/recover"]);
+  });
+
+  it("does not retry when the recovery check is unavailable", async () => {
+    const post = vi.fn(async () => { throw new Error("network down"); });
+    await expect(recoverDailyBeforeRetry(post)).resolves.toBe("retry");
   });
 
   it("forgets a transaction that can never count, once recovery finds nothing", async () => {

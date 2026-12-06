@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import {
   FLOWSTATE_ABI,
   FLOWSTATE_CHAIN_ID,
@@ -170,7 +171,8 @@ export function FlowstateVote({
     const [account] = await client.getAddresses();
     if (account?.toLowerCase() !== wallet.toLowerCase())
       throw new Error("Switch back to the wallet you signed in with.");
-    return { client, account };
+    const connectedWallet = auth.wallet ?? await auth.ensureWallet();
+    return { client, account, connectedWallet };
   }
   /** Turns voting on for this wallet (one signature), then waits for FlowState to show it. */
   async function enable(): Promise<FlowstateStatus> {
@@ -201,7 +203,7 @@ export function FlowstateVote({
     if (current.spreadFull && BigInt(current.support) === BigInt(0))
       throw new Error("Your ballot already supports the maximum number of projects. Free a spot on FlowState first.");
     setBusy("Getting your vote ready… this can take up to 30 seconds.");
-    const { client, account } = await signer();
+    const { client, account, connectedWallet } = await signer();
     const ready: Review = await request({ action: "prepare", additional: current.available });
     const after = BigInt(ready.after);
     // An older API instance may still price a split vote during rollout.
@@ -209,7 +211,7 @@ export function FlowstateVote({
       throw new Error("We couldn’t prepare all your points for GoodBuildIt. Try again in a moment.");
     }
     setBusy("Confirm the vote in your wallet…");
-    const hash = await client.writeContract({
+    const hash = await writeWalletContract(client, connectedWallet, {
       account,
       chain: celo,
       address: FLOWSTATE_COUNCIL,

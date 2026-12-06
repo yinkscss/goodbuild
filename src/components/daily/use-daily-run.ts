@@ -6,7 +6,8 @@ import { celo } from "viem/chains";
 
 import { useClaimUbi } from "@/components/credits/use-claim-ubi";
 import { useAuth } from "@/lib/auth/context";
-import { CountError, countDay, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
+import { sendWalletTransaction, walletTransactionError } from "@/lib/auth/wallet-transactions";
+import { CountError, STILL_CONFIRMING, countDay, recoverDailyBeforeRetry, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
 
 export type StepState = "pending" | "run" | "ok" | "skipped" | "failed";
 export interface RunStep {
@@ -133,8 +134,9 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
       try {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}`;
         if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+        const connectedWallet = auth.wallet ?? await auth.ensureWallet();
         const client = await auth.getWalletClient();
-        const hash = await client.sendTransaction({ account: wallet, chain: celo, to: vote.to, data: vote.data });
+        const hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: vote.to, data: vote.data });
         await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 120_000 });
         await post("/api/daily/vote", { id: vote.id, txHash: hash });
       } catch (e) {
@@ -150,6 +152,8 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
       setError(null);
       setResult(null);
       setSteps(STEPS);
+      let walletExternalId = auth.wallet?.externalId;
+      let walletSendStarted = false;
       try {
         const wallet = walletOf();
         // A transaction already sent and not counted: pick it up, never start again (this tab was reloaded, or a retry).
@@ -200,29 +204,46 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
           setSteps((s) => s.map((x) => (x.key === "edit" && x.state === "run" ? { ...x, state: edited || sent ? "ok" : "skipped", detail: sent ? "Done" : edited ? "Done" : "Nothing changed: the finished version goes live" } : x)));
           mark("check", "ok");
 
-          // 2. Today's UBI, when it's due: it counts toward the day. Never blocks the build, and never runs again for a build already sent.
+          // 2. If a previous wallet request returned ambiguously, recover its on-chain completion before opening the wallet again.
           const saved = readSavedTx(wallet);
-          if (!saved) await claimUbi().catch(() => undefined);
-
-          // 3. The one transaction.
-          mark("live", "run");
-          let hash = saved?.projectId === projectId ? saved.hash : null;
-          if (!hash) {
-            const prepared = await post("/api/daily/prepare", { projectId });
-            const plan = prepared.json as unknown as { to: `0x${string}`; data: Hex; chainId: number; message?: string };
-            if (!prepared.ok) throw new Error(plan.message ?? DEPLOY_RETRY);
-            if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
-            const client = await auth.getWalletClient();
-            hash = await client.sendTransaction({ account: wallet, chain: celo, to: plan.to, data: plan.data });
-            // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
-            save(wallet, projectId, hash);
-            await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
+          if (!saved) {
+            const recovered = await recoverDailyBeforeRetry(post);
+            if (recovered === "retry") throw new CountError(STILL_CONFIRMING);
+            if (recovered) {
+              outcome = recovered;
+              mark("live", "ok", "Your build is already on Celo");
+              mark("pay", "run");
+            }
           }
-          mark("live", "ok");
 
-          // 4. The server counts it (once it is a few blocks deep) and pays. The same transaction is asked about until it counts.
-          mark("pay", "run");
-          outcome = await countDay({ post, wait, projectId, hash });
+          if (!outcome) {
+            // Today's UBI, when it's due: it counts toward the day and never blocks the build.
+            if (!saved) await claimUbi().catch(() => undefined);
+
+            // 3. The one transaction.
+            mark("live", "run");
+            let hash = saved?.projectId === projectId ? saved.hash : null;
+            if (!hash) {
+              const prepared = await post("/api/daily/prepare", { projectId });
+              const plan = prepared.json as unknown as { to: `0x${string}`; data: Hex; chainId: number; message?: string };
+              if (!prepared.ok) throw new Error(plan.message ?? DEPLOY_RETRY);
+              if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+              const connectedWallet = auth.wallet ?? await auth.ensureWallet();
+              walletExternalId = connectedWallet.externalId;
+              walletSendStarted = true;
+              const client = await auth.getWalletClient();
+              hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: plan.to, data: plan.data });
+              walletSendStarted = false;
+              // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
+              save(wallet, projectId, hash);
+              await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
+            }
+            mark("live", "ok");
+
+            // 4. The server counts it (once it is a few blocks deep) and pays. The same transaction is asked about until it counts.
+            mark("pay", "run");
+            outcome = await countDay({ post, wait, projectId, hash });
+          }
         }
         if (!outcome) throw new Error("We couldn't count today's build.");
         save(wallet, projectId ?? "", null);
@@ -258,7 +279,15 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
           save(walletOf(), "", null);
           project.current = null;
         }
-        setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
+        const safeWalletError = walletSendStarted ? walletTransactionError(e, walletExternalId) : null;
+        if (safeWalletError) {
+          const code = /\((MP-[A-Z]+)\)/.exec(safeWalletError)?.[1] ?? "MP-SEND";
+          const reference = globalThis.crypto?.randomUUID?.().replaceAll("-", "").slice(0, 8).toUpperCase() ?? Math.random().toString(36).slice(2, 10).toUpperCase();
+          setError(`${safeWalletError} Reference: ${reference}.`);
+          void post("/api/daily/diagnostic", { reference, code, stage: "send", chainId: celo.id }).catch(() => undefined);
+        } else {
+          setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
+        }
         setSteps((s) => s.map((x) => (x.state === "run" ? { ...x, state: "failed" } : x)));
       } finally {
         setRunning(false);

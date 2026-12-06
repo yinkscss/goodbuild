@@ -96,6 +96,20 @@ async function recoverOnce(o: { post: Post }): Promise<CountOutcome | "retry" | 
   return null;
 }
 
+/** Check the wallet for an earlier completion before asking it to submit again after an ambiguous send. */
+export async function recoverDailyBeforeRetry(post: Post): Promise<CountOutcome | "retry" | null> {
+  try {
+    const r = await post("/api/daily/recover", {});
+    if (r.ok && r.json.counted) return r.json.reward ? { kind: "done", data: r.json as CountedDay } : { kind: "already" };
+    if (r.ok && r.json.pending) return "retry";
+    if (r.ok) return null;
+    if (r.json.error && COUNTED.includes(r.json.error)) return { kind: "already" };
+  } catch {
+    // No response means we cannot safely know whether the last wallet request landed.
+  }
+  return "retry";
+}
+
 /**
  * Called when the server refused to start a build because it found one already on Celo: counted (`already_counted`, which
  * carries the reward) or still confirming (`pending`, which polls /api/daily/recover until it counts).

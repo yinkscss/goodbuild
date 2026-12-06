@@ -1,6 +1,8 @@
 import { createPublicClient, http, type Address, type Hex, type WalletClient } from "viem";
 
 import { celoChainFor } from "@/lib/auth/wallet-client";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
+import type { WalletState } from "@/lib/auth/types";
 import type { ExitFunction } from "./exit-functions";
 import { classifyDeployError } from "./errors";
 
@@ -14,6 +16,7 @@ export function withdrawErrorMessage(error: unknown): string {
 /** Simulate first, so a call the contract would refuse never reaches the wallet. */
 export async function runExit(args: {
   client: WalletClient;
+  wallet?: WalletState | null;
   account: Address;
   chainId: number;
   embedded: boolean;
@@ -28,7 +31,7 @@ export async function runExit(args: {
   await publicClient.simulateContract(call);
   // Email wallets get explicit gas and fees, as deploys do: left to itself, Magic can fail on a custom network.
   const fees = args.embedded ? { gas: (await publicClient.estimateContractGas(call) * BigInt(13)) / BigInt(10), ...(await publicClient.estimateFeesPerGas()) } : {};
-  const hash = await args.client.writeContract({ ...call, chain, ...fees } as never);
+  const hash = await writeWalletContract(args.client, args.wallet, { ...call, chain, ...fees });
   const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 120_000 });
   if (receipt.status !== "success") throw Object.assign(new Error("execution reverted"), { code: "reverted" });
   return hash;

@@ -8,6 +8,7 @@ import { ArrowRight, Check, ChevronLeft, Loader2, RotateCcw } from "lucide-react
 import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, NETWORKS, detectNetwork, gdText, normalisePhone, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
 import { CELO, ERC20_ABI } from "@/lib/cashout/contract";
 import { useAuth } from "@/lib/auth/context";
+import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { cn } from "@/lib/utils";
 import { BTN, CARD, FIELD, Problem } from "./sheet-ui";
 import { naira } from "./use-daily";
@@ -483,6 +484,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       if (!owner) throw new Plain("Sign in again to buy airtime.");
       if (!auth.user?.wallet || owner.toLowerCase() !== auth.user.wallet.toLowerCase()) throw new Plain("Your wallet changed. Refresh the page and try again.");
       if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
+      const connectedWallet = auth.wallet ?? await auth.ensureWallet();
       const client = await auth.getWalletClient();
       const getQuote = async () => {
         const q = await call<{ quote?: AirtimeQuote }>("/api/airtime/quote", { phone: r.phone, amountNgn, network });
@@ -499,7 +501,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       store<Pending>(PENDING, { id: quote.id, amountNgn, phone: p.phone, network, gd: quote.gd, at: Date.now() });
       writeStarted = true;
       // Always the G$ contract we know, never a token address a server names.
-      hash = await client.writeContract({ account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
+      hash = await writeWalletContract(client, connectedWallet, { account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
     } catch (e) {
       const failure = e instanceof Plain ? null : classifyAirtimeWalletError(e);
       const definitelyUnsent = failure !== null && failure.category !== "ambiguous" && failure.category !== "disconnected";

@@ -42,6 +42,7 @@ interface Connected {
   address: `0x${string}`;
   chainId: number | null;
   kind: "embedded" | "external";
+  externalId?: ExternalWalletId;
   label: string;
 }
 
@@ -176,13 +177,13 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
           }
           wcClientRef.current = Object.assign(wc, { withQr: wcClientRef.current?.withQr || prompt });
           const address = wc.accounts?.[0] as `0x${string}` | undefined;
-          if (wc.session && address) found = { provider: wc as unknown as EIP1193Provider, address, chainId: wc.chainId ?? null, kind: "external", label: "WalletConnect" };
+          if (wc.session && address) found = { provider: wc as unknown as EIP1193Provider, address, chainId: wc.chainId ?? null, kind: "external", externalId: "walletconnect", label: "WalletConnect" };
         } else {
           // No remembered wallet (cleared storage, another browser): when asked, try the one wallet that is here.
           const id = last ?? (prompt ? (["minipay", "okx", "metamask"] as const).find((w) => pickInjected(w)) : undefined);
           const injected = id ? pickInjected(id) : undefined;
           const address = injected ? await readAccount(injected, prompt ? "eth_requestAccounts" : "eth_accounts") : null;
-          if (id && injected && address) found = { provider: injected, address, chainId: await readChainId(injected), kind: "external", label: walletLabel(id) };
+          if (id && injected && address) found = { provider: injected, address, chainId: await readChainId(injected), kind: "external", externalId: id, label: walletLabel(id) };
         }
       }
       if (found && !sameAddress(found.address, u.wallet)) {
@@ -286,7 +287,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
   );
 
   const api: AuthApi = React.useMemo(() => {
-    const walletState: WalletState | null = conn ? { address: conn.address, chainId: conn.chainId, kind: conn.kind, label: conn.label } : null;
+    const walletState: WalletState | null = conn ? { address: conn.address, chainId: conn.chainId, kind: conn.kind, externalId: conn.externalId, label: conn.label } : null;
     return {
       configured: true,
       ready: sessionChecked,
@@ -429,7 +430,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
           } catch {
             /* private mode */
           }
-          const wallet: Connected = { provider, address, chainId: await readChainId(provider), kind: "external", label };
+          const wallet: Connected = { provider, address, chainId: await readChainId(provider), kind: "external", externalId: id, label };
           setConn(wallet);
           await signInWith(wallet, attestation);
         } catch (e) {
@@ -490,7 +491,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
 
       async ensureWallet() {
         const c = await ensureConnected();
-        return { address: c.address, chainId: c.chainId, kind: c.kind, label: c.label };
+        return { address: c.address, chainId: c.chainId, kind: c.kind, externalId: c.externalId, label: c.label };
       },
 
       async getWalletClient() {

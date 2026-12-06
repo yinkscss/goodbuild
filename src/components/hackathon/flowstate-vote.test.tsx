@@ -55,6 +55,7 @@ function setup() {
       value={{
         ...unconfiguredAuth,
         user: { id: "u", wallet, walletKind: "embedded", verified: true },
+        wallet: { address: wallet as `0x${string}`, chainId: 42220, kind: "embedded", label: "Email wallet" },
         switchChain: vi.fn(),
         getWalletClient: vi.fn(async () => client as never),
       }}
@@ -149,6 +150,7 @@ it("turns voting on and then votes, all from one tap", async () => {
       value={{
         ...unconfiguredAuth,
         user: { id: "u", wallet, walletKind: "embedded", verified: true },
+        wallet: { address: wallet as `0x${string}`, chainId: 42220, kind: "embedded", label: "Email wallet" },
         switchChain: vi.fn(),
         getWalletClient: vi.fn(async () => client as never),
       }}
@@ -191,6 +193,7 @@ it("never asks someone who already used every vote to vote again: it confirms th
       value={{
         ...unconfiguredAuth,
         user: { id: "u", wallet, walletKind: "embedded", verified: true },
+        wallet: { address: wallet as `0x${string}`, chainId: 42220, kind: "embedded", label: "Email wallet" },
         switchChain: vi.fn(),
         getWalletClient: vi.fn(async () => client as never),
       }}
