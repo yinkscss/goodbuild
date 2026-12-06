@@ -38,6 +38,7 @@ export function maskEmail(email: string): string {
 }
 
 const EMPTY = { alias: "", title: "", pitch: "", liveUrl: "", sourceUrl: "" };
+type BuildChoice = { id: string; name: string };
 export function SubmissionForm() {
   const { user } = useAuth();
   return <Submission key={user?.id ?? "guest"} />;
@@ -54,6 +55,9 @@ function Submission() {
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState<string | null>(null);
   const [projectId, setProjectId] = React.useState<string | null>(null);
+  const [builds, setBuilds] = React.useState<BuildChoice[]>([]);
+  const [addingBuild, setAddingBuild] = React.useState<string | null>(null);
+  const [buildError, setBuildError] = React.useState("");
   /** Submitting needs verify and vote first (D131). */
   const [voted, setVoted] = React.useState(false);
   React.useEffect(() => {
@@ -62,8 +66,9 @@ function Submission() {
     void Promise.all([
       jsonRequest("/api/hackathon/projects?mine=1"),
       jsonRequest("/api/hackathon/participants"),
+      jsonRequest("/api/projects"),
     ])
-      .then(([entry, participant]) => {
+      .then(([entry, participant, projectList]) => {
         if (stopped) return;
         if (entry) {
           setFields(entry);
@@ -74,6 +79,7 @@ function Submission() {
           setEmailLocked(true);
         }
         setVoted(participant?.flowstate === "voted");
+        setBuilds(projectList.projects ?? []);
       })
       .catch((e) => {
         if (!stopped) setError(e.message);
@@ -85,6 +91,22 @@ function Submission() {
       stopped = true;
     };
   }, [user]);
+  async function addBuild(id: string) {
+    setAddingBuild(id);
+    setBuildError("");
+    setSaved(null);
+    try {
+      const entry = await jsonRequest("/api/hackathon/projects/from-build", { projectId: id });
+      setSaved(entry.id);
+      setProjectId(entry.id);
+      setEmailLocked(true);
+      setFields({ alias: entry.alias, title: entry.title, pitch: entry.pitch, liveUrl: entry.liveUrl, sourceUrl: entry.sourceUrl });
+    } catch (e) {
+      setBuildError((e as Error).message);
+    } finally {
+      setAddingBuild(null);
+    }
+  }
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setBusy(true);
@@ -142,6 +164,30 @@ function Submission() {
       <h2 id="submission-heading" className="text-2xl font-bold">
         Your builder profile & project
       </h2>
+      <section className="rounded-2xl border border-violet/15 bg-violet-soft/40 p-5" aria-labelledby="add-build-heading">
+        <h3 id="add-build-heading" className="font-semibold">Add a GoodBuild app in one tap</h3>
+        <p className="mt-1 text-sm text-grey-600">
+          {projectId
+            ? "This updates your existing entry with the app name and the request you built it from. Your saved email and source code link stay with it."
+            : "Uses your saved GoodBuild email privately, plus the app name and the request you built it from."}
+        </p>
+        {builds.length ? (
+          <ul className="mt-4 max-h-96 space-y-2 overflow-y-auto">
+            {builds.map((build) => (
+              <li key={build.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/80 px-4 py-3">
+                <span className="min-w-0 truncate text-sm font-medium">{build.name}</span>
+                <button type="button" className={styles.btnV} disabled={addingBuild !== null} onClick={() => void addBuild(build.id)}>
+                  {addingBuild === build.id ? "Saving…" : projectId ? "Update with this app" : "Add to hackathon"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="mt-3 text-sm text-grey-600">Your GoodBuild apps will show up here.</p>
+        )}
+        {buildError && <p role="alert" className="mt-3 text-sm text-danger">{buildError}</p>}
+      </section>
+      <p className="text-center text-xs font-medium text-grey-600">Or edit the project details yourself</p>
       <div>
         <label htmlFor="builder-alias">Name or Web3 alias (required)</label>
         <input
