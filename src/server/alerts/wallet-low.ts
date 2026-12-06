@@ -1,4 +1,4 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, lte, sql } from "drizzle-orm";
 import { formatEther, parseEther, type Address } from "viem";
 
 import type { Db } from "@/server/db/client";
@@ -35,7 +35,7 @@ export async function takeAlertSlot(db: Db, wallet: WalletName, now = new Date()
   const rows = await db
     .insert(walletAlerts)
     .values({ wallet, lastAlertAt: now })
-    .onConflictDoUpdate({ target: walletAlerts.wallet, set: { lastAlertAt: now }, setWhere: sql`${walletAlerts.lastAlertAt} <= ${cutoff}` })
+    .onConflictDoUpdate({ target: walletAlerts.wallet, set: { lastAlertAt: now }, setWhere: lte(walletAlerts.lastAlertAt, cutoff) })
     .returning({ wallet: walletAlerts.wallet });
   return rows.length > 0;
 }

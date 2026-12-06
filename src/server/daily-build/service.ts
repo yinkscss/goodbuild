@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { and, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
 import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
@@ -513,7 +513,7 @@ export async function recoverDay(db: Db, user: { id: string; wallet: string }, d
     await db
       .select({ id: projects.id, templateId: projects.templateId })
       .from(projects)
-      .where(and(eq(projects.ownerId, user.id), sql`${projects.templateId} like ${`${DAILY_TEMPLATE_PREFIX}%`}`, sql`${projects.createdAt} > ${new Date(now.getTime() - 48 * 3600_000)}`, sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
+      .where(and(eq(projects.ownerId, user.id), sql`${projects.templateId} like ${`${DAILY_TEMPLATE_PREFIX}%`}`, gt(projects.createdAt, new Date(now.getTime() - 48 * 3600_000)), sql`not exists (select 1 from ${dailyCompletions} where ${dailyCompletions.projectId} = ${projects.id})`))
       .orderBy(desc(projects.createdAt))
       .limit(6)
   ).flatMap((p) => {
