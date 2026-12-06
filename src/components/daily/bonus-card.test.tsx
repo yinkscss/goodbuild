@@ -48,16 +48,23 @@ describe("BonusCards", () => {
     expect(await screen.findByText(/We'll look at your screenshot/)).toBeInTheDocument();
   });
 
-  it("points to the hackathon for the +₦15 once today's build is done, and shows it paid", () => {
+  it("adds today's build to the hackathon in place with one tap, and shows when it's paid", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ id: "entry-1" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const onClaimed = vi.fn();
     const { rerender } = render(<BonusCards status={status({ bonusesClaimed: ["follow_x"] })} />);
     expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();
-    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true })} />);
+    rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true, completed: [{ day: 1, projectId: "project-1", gdDay: "2026-12-07", deployed: null }] })} onClaimed={onClaimed} />);
     expect(screen.getByText(/Add today's build to the hackathon/)).toBeInTheDocument();
     expect(screen.getByText(/\+₦15/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add" })).toHaveAttribute("href", "/hackathon");
+    await userEvent.click(screen.getByRole("button", { name: "Add" }));
+    expect(fetchMock).toHaveBeenCalledWith("/api/hackathon/projects/from-build", expect.objectContaining({ method: "POST", body: JSON.stringify({ projectId: "project-1" }) }));
+    expect(await screen.findByText("Added")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add" })).toBeNull();
+    expect(onClaimed).toHaveBeenCalled();
     rerender(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true, hackathonPaidToday: true })} />);
     expect(screen.getByText("Paid")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Add" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
   it("shows nothing when not verified", () => {
