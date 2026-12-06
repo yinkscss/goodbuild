@@ -55,6 +55,23 @@ export function jaraFailure(error: unknown) {
   }
 }
 
+/** Recovery errors happen after G$ may have moved, so never reuse quote-specific invalid-number copy here. */
+export function jaraRecoveryFailure(error: unknown, operation: "confirm" | "status", orderId: string) {
+  if (!(error instanceof JaraError)) return null;
+  if (error.status !== 400 && error.status !== 410) return jaraFailure(error);
+
+  console.error("[airtime] Jara recovery rejected", { operation, orderId, code: error.code, status: error.status });
+
+  const detail = error.status === 410
+    ? "This airtime quote has expired. Jara still needs to resolve the G$ transfer."
+    : "Jara couldn't verify this G$ transfer yet.";
+  return plain(
+    error.status === 410 ? "quote_expired" : "confirmation_rejected",
+    detail + " Don't send G$ again. Your order is saved; contact support with reference " + orderId + ".",
+    422,
+  );
+}
+
 /** The order as the browser may see it. Jara's `message`, treasury and refund hash stay behind. */
 export function viewOf(order: JaraOrder): AirtimeOrderView {
   return { id: order.id, status: order.status, network: order.network as AirtimeNetwork, phone: order.phone, amountNgn: order.amountNgn, gd: order.gd, txHash: order.txHash };

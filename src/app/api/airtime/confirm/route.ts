@@ -2,8 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { errorResponse, requireSession } from "@/server/auth/http";
-import { JaraError, airtimeStatus, confirmAirtime } from "@/server/partners/jara";
-import { airtimeOff, jaraFailure, ownedBy, plain, tooOften, viewOf } from "../_shared";
+import { JaraError, airtimeStatus, confirmAirtime, type JaraOrder } from "@/server/partners/jara";
+import { airtimeOff, jaraRecoveryFailure, ownedBy, plain, tooOften, viewOf } from "../_shared";
 
 const body = z.object({ id: z.string().min(1).max(100), txHash: z.string().regex(/^0x[0-9a-fA-F]{64}$/) });
 
@@ -22,17 +22,22 @@ export async function POST(request: Request) {
     if (!parsed.success) return plain("invalid", "That payment couldn't be checked.", 400);
     const { id, txHash } = parsed.data;
 
+    let current: JaraOrder;
     try {
-      const current = await airtimeStatus(id);
-      if (!ownedBy(current, session.user.wallet)) return plain("not_found", "We couldn't find that airtime order.", 404);
-      // Once Jara holds the payment, repeating the confirm would only spend our shared budget. "quoted" and "expired" still
-      // need it: a payment that landed after the price ran out is only refunded once Jara is told which transaction it was.
-      if (current.status !== "quoted" && current.status !== "expired") return NextResponse.json({ order: viewOf(current) }, { headers: { "Cache-Control": "no-store" } });
+      current = await airtimeStatus(id);
+    } catch (error) {
+      return jaraRecoveryFailure(error, "status", id) ?? errorResponse(error);
+    }
+    if (!ownedBy(current, session.user.wallet)) return plain("not_found", "We couldn't find that airtime order.", 404);
+    // Once Jara holds the payment, repeating the confirm would only spend our shared budget. "quoted" and "expired" still
+    // need it: a payment that landed after the price ran out is only refunded once Jara is told which transaction it was.
+    if (current.status !== "quoted" && current.status !== "expired") return NextResponse.json({ order: viewOf(current) }, { headers: { "Cache-Control": "no-store" } });
+    try {
       const order = await confirmAirtime(id, txHash as `0x${string}`);
       return NextResponse.json({ order: viewOf(order) }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       if (error instanceof JaraError && error.code === "retry") return NextResponse.json({ pending: true }, { status: 202, headers: { "Cache-Control": "no-store" } });
-      return jaraFailure(error) ?? errorResponse(error);
+      return jaraRecoveryFailure(error, "confirm", id) ?? errorResponse(error);
     }
   } catch (error) {
     return errorResponse(error);

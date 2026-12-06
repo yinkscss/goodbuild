@@ -180,7 +180,7 @@ describe("POST /api/airtime/confirm", () => {
     expect(((await json(res)).order as { status: string }).status).toBe("refund_pending");
   });
 
-  it("answers 202 while the payment isn't on Celo yet, and 410 for an expired price", async () => {
+  it("answers 202 while the payment isn't on Celo yet, and gives recovery-safe copy for Jara rejections", async () => {
     mocks.status.mockResolvedValue(order());
     mocks.confirm.mockRejectedValueOnce(new JaraError("retry", RAW, 409));
     const wait = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
@@ -188,8 +188,28 @@ describe("POST /api/airtime/confirm", () => {
     expect(await json(wait)).toEqual({ pending: true });
     mocks.confirm.mockRejectedValueOnce(new JaraError("bad_request", RAW, 410));
     const gone = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
-    expect(gone.status).toBe(410);
-    expect(JSON.stringify(await json(gone))).not.toContain("SECRET-RAW-TEXT");
+    expect(gone.status).toBe(422);
+    const goneBody = await json(gone);
+    expect(JSON.stringify(goneBody)).toContain("Jara still needs to resolve the G$ transfer");
+    expect(JSON.stringify(goneBody)).not.toContain("SECRET-RAW-TEXT");
+    mocks.confirm.mockRejectedValueOnce(new JaraError("bad_request", RAW, 400));
+    const rejected = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
+    const rejectedBody = await json(rejected);
+    expect(rejected.status).toBe(422);
+    expect(rejectedBody.message).toContain("Don't send G$ again");
+    expect(rejectedBody.message).not.toContain("number and amount");
+    expect(JSON.stringify(rejectedBody)).not.toContain("SECRET-RAW-TEXT");
+  });
+
+  it("does not turn a status rejection during recovery into an invalid-number message", async () => {
+    mocks.status.mockRejectedValueOnce(new JaraError("bad_request", RAW, 400));
+    const res = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
+    const body = await json(res);
+    expect(res.status).toBe(422);
+    expect(body.message).toContain("Jara couldn't verify this G$ transfer yet");
+    expect(body.message).not.toContain("number and amount");
+    expect(JSON.stringify(body)).not.toContain("SECRET-RAW-TEXT");
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
 
   it("refuses a malformed hash", async () => {
