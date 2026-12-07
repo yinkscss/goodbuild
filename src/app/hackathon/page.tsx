@@ -84,7 +84,7 @@ export default function HackathonPage() {
             ))}
           </OnView>
           <div className={styles.strip}>
-            <span>Shared reserve · approval top-ups are additional</span>
+            <span>One fixed pool · never exceeded</span>
             <b>{HACKATHON.poolGd.toLocaleString("en-US")} G$</b>
           </div>
         </section>
@@ -143,7 +143,7 @@ export default function HackathonPage() {
         <section id="vote" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Vote for a project</h2>
-            <p>Each verified person gets 3 approvals. Put them all on one project or spread them around. Pick a project and we’ll walk you through three steps: connect your email, verify with GoodDollar, then support GoodBuildIt on FlowState using the votes you have left.</p>
+            <p>Each verified person gets 3 approvals. Put them all on one project or spread them around. To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then support GoodBuildIt on FlowState. Claiming credits isn’t needed to approve.</p>
           </div>
           <VoteList />
         </section>
@@ -310,5 +310,5 @@ function Poster() {
 }
 
 function PrizeCard({ prize: p }: { prize: Prize }) {
-  return <div className={cn(styles.card, styles.prize, styles.pThird)}><p className={styles.eyebrow}>{p.label}</p><p className={styles.prizeNote}>{p.note}</p><p className="text-sm font-medium text-violet">Rankings and earnings update with approvals</p></div>;
+  return <div className={cn(styles.card, styles.prize, styles.pThird)}><p className={styles.eyebrow}>{p.label}</p><p className={styles.prizeNote}>{p.note}</p>{p.id === "approvals" && <p className="text-sm font-medium text-violet">Rankings and earnings update with approvals</p>}</div>;
 }

@@ -32,6 +32,9 @@ export function HeroCard() {
             <BlurText text="Ship it." trigger="load" delay={160} color="#592E81" />
           </div>
         </div>
+        <p className="mt-3 max-w-md text-base font-medium text-violet-ink/80">
+          Got an idea for a G$ app? Describe it and get a live app on Celo. No Solidity needed.
+        </p>
       </div>
     </section>
   );

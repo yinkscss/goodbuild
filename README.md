@@ -9,7 +9,7 @@ GoodBuild never holds your keys. Deploys and admin calls are signed in your wall
 ## What works today
 - **Sign in** with email (Magic wallet) or an external wallet (MetaMask, WalletConnect, MiniPay). See [AUTH.md](docs/AUTH.md).
 - **Build with AI.** A plan-first chat, then generated contracts and front end with a live Sandpack preview. Claude Sonnet 5.5 does the planning and code; DeepSeek Flash handles cheap tasks and fallback.
-- **Template gallery.** 41 landing-page and app templates with screenshots; one click starts a build from a brief. See [TEMPLATES.md](docs/TEMPLATES.md).
+- **Template gallery.** Landing-page, app and game templates with screenshots (the site shows the live count); one click starts a build from a brief. See [TEMPLATES.md](docs/TEMPLATES.md).
 - **Deploy to Celo** (mainnet and Celo Sepolia), with Sourcify verification, redeploy warnings, and optional upgradeable (proxy) contracts. See [CONTRACTS_AND_DEPLOYMENT.md](docs/CONTRACTS_AND_DEPLOYMENT.md).
 - **Publish** an app to its own subdomain, with wallet connection built in.
 - **App data.** Published apps can save visitor data (forms, records) under rules the builder writes. Owners read it in the Backend window. See [APP_DATA.md](docs/APP_DATA.md).
