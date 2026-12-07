@@ -141,6 +141,13 @@ async function Stats() {
         </div>
       </section>
 
+      <AppUsage usage={stats.mainnet.appUsage} />
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Funnel funnel={stats.funnel} />
+        <Retention retention={stats.retention} />
+      </div>
+
       <section id="verify" aria-labelledby="verify-h" className="scroll-mt-24 rounded-card bg-surface p-6 shadow-card md:p-8">
         <div className="flex flex-col justify-between gap-3 md:flex-row md:items-end">
           <div>
@@ -180,7 +187,10 @@ async function Stats() {
                       </span>
                     )}
                   </div>
-                  <span className="text-grey-600">{day(c.deployedAt)}</span>
+                  <span className="text-grey-600">
+                    {day(c.deployedAt)}
+                    {c.usedByOthers !== null && ` · ${c.usedByOthers === 0 ? "not used by others yet" : `used ${fmt(c.usedByOthers)} ${c.usedByOthers === 1 ? "time" : "times"} by others`}`}
+                  </span>
                 </div>
                 <div className="flex shrink-0 items-center gap-4">
                   <a href={explorerAddressUrl(chainId, c.address)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-mono text-[13px] text-violet hover:underline">
@@ -231,7 +241,9 @@ async function Stats() {
           <li>Transactions are contract deploys (two for an upgradeable contract), upgrades (two each) and credit purchases.</li>
           <li>&quot;Signed in&quot; counts each person once, however often they came back.</li>
           <li>Contracts from projects their owners deleted aren&apos;t counted, though they stay on Celo.</li>
-          <li>Numbers refresh at most every 10 minutes.</li>
+          <li>App use counts successful transactions sent straight to each app&apos;s contract on Celoscan, not its deploy. Calls through another contract aren&apos;t seen, so it&apos;s a floor.</li>
+          <li>&quot;Came back&quot; means starting a build, deploying or finishing a 28-day day 7 or more days after signing up.</li>
+          <li>Numbers refresh at most every 10 minutes; app use is re-read from Celoscan through the day.</li>
         </ul>
       </section>
     </div>
@@ -265,5 +277,131 @@ function Split({ label, value }: { label: string; value: number }) {
       <dt className="text-sm text-white/70">{label}</dt>
       <dd className="display text-[28px] font-bold">{fmt(value)}</dd>
     </div>
+  );
+}
+
+function AppUsage({ usage }: { usage: PublicStats["mainnet"]["appUsage"] }) {
+  return (
+    <section aria-labelledby="usage-h" className="grid gap-6 rounded-card bg-surface p-6 shadow-card md:grid-cols-[1fr_2fr] md:p-8">
+      <div>
+        <p id="usage-h" className="eyebrow">People using the apps</p>
+        {usage ? (
+          <>
+            <p className="display mt-3 text-[40px] font-extrabold sm:text-[58px]">
+              {usage.atLeast && <span className="text-[28px] align-middle">at least </span>}
+              {fmt(usage.byOthers.transactions)}
+            </p>
+            <p className="text-sm text-grey-600">transactions on Celo to apps built here, by wallets other than the builder</p>
+          </>
+        ) : (
+          <p className="mt-3 text-sm text-grey-600">Not counted yet. The first count from Celoscan shows here within the hour.</p>
+        )}
+      </div>
+      {usage && (
+        <div className="grid content-end gap-4">
+          <dl className="grid gap-4 sm:grid-cols-3">
+            <UsageSplit label="Wallets, other than the builder" value={usage.byOthers.wallets} />
+            <UsageSplit label="Apps used by someone else" value={usage.byOthers.contractsUsed} />
+            <UsageSplit label="All transactions to the apps" value={usage.transactions} />
+          </dl>
+          <p className="text-xs text-grey-400">
+            From {fmt(usage.contractsChecked)} contracts on Celo mainnet, read {relativeTime(new Date(usage.checkedAt))}. Wallets are counted once per app.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function UsageSplit({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex flex-col-reverse">
+      <dt className="text-sm text-grey-600">{label}</dt>
+      <dd className="display text-[28px] font-bold text-violet">{fmt(value)}</dd>
+    </div>
+  );
+}
+
+function Funnel({ funnel }: { funnel: PublicStats["funnel"] }) {
+  const steps = [
+    { label: "Signed up", value: funnel.signedUp },
+    { label: "Started a project", value: funnel.startedProject },
+    { label: "Got a finished build", value: funnel.finishedBuild },
+    { label: "Deployed a contract", value: funnel.deployed },
+    { label: "Has a live app", value: funnel.liveApp },
+  ];
+  const top = Math.max(1, funnel.signedUp);
+  return (
+    <section aria-labelledby="funnel-h" className="rounded-card bg-surface p-6 shadow-card md:p-8">
+      <p id="funnel-h" className="eyebrow">From sign-up to live app</p>
+      <h2 className="display mt-3 text-[24px] font-bold sm:text-[28px]">How far people get</h2>
+      <ol className="mt-6 grid gap-4">
+        {steps.map((step) => {
+          const pct = Math.round((step.value / top) * 100);
+          return (
+            <li key={step.label}>
+              <div className="flex items-baseline justify-between gap-4 text-sm">
+                <span className="font-medium">{step.label}</span>
+                <span className="text-grey-600">
+                  <b className="font-semibold text-ink">{fmt(step.value)}</b> · {pct}%
+                </span>
+              </div>
+              <div className="mt-1.5 h-2.5 rounded-full bg-tint" aria-hidden>
+                <div className="h-full rounded-full bg-violet" style={{ width: `${Math.max(pct, step.value ? 2 : 0)}%` }} />
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-4 text-xs text-grey-400">Each step counts people, as a share of everyone who signed up.</p>
+    </section>
+  );
+}
+
+function Retention({ retention }: { retention: PublicStats["retention"] }) {
+  const pct = retention.eligible ? Math.round((retention.cameBack / retention.eligible) * 100) : 0;
+  const cohorts = retention.cohorts.filter((c) => c.signups > 0);
+  const label = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+  return (
+    <section aria-labelledby="retention-h" className="rounded-card bg-surface p-6 shadow-card md:p-8">
+      <p id="retention-h" className="eyebrow">Coming back</p>
+      <h2 className="display mt-3 text-[24px] font-bold sm:text-[28px]">Active again a week later</h2>
+      {retention.eligible === 0 ? (
+        <p className="mt-6 text-sm text-grey-600">Nobody has been signed up for a week yet.</p>
+      ) : (
+        <>
+          <p className="display mt-4 text-[40px] font-extrabold">{pct}%</p>
+          <p className="text-sm text-grey-600">
+            {fmt(retention.cameBack)} of {fmt(retention.eligible)} people who joined at least a week ago built, deployed or did a 28-day day again 7+ days later.
+          </p>
+          {cohorts.length > 0 && (
+            <table className="mt-6 w-full text-sm">
+              <caption className="sr-only">Came back, by sign-up week</caption>
+              <thead>
+                <tr className="text-left text-grey-600">
+                  <th scope="col" className="pb-2 font-medium">Joined week of</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Joined</th>
+                  <th scope="col" className="pb-2 text-right font-medium">Came back</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-hairline">
+                {cohorts.map((c) => (
+                  <tr key={c.weekStart}>
+                    <th scope="row" className="py-2 text-left font-medium">
+                      {label(c.weekStart)}
+                      {!c.complete && <span className="ml-2 text-xs font-normal text-grey-400">still counting</span>}
+                    </th>
+                    <td className="py-2 text-right">{fmt(c.signups)}</td>
+                    <td className="py-2 text-right">
+                      {fmt(c.cameBack)} <span className="text-grey-600">({Math.round((c.cameBack / c.signups) * 100)}%)</span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </>
+      )}
+    </section>
   );
 }

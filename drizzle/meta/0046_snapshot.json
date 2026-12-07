@@ -1,5 +1,5 @@
 {
-  "id": "4804a2f7-2406-4f8c-b538-5c76b9e1d619",
+  "id": "bdda4527-e478-4915-89b0-f5e18c57afea",
   "prevId": "cc05689e-1e6a-4e92-8387-aa023e7f8b2f",
   "version": "7",
   "dialect": "postgresql",
@@ -1676,6 +1676,79 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.contract_activity": {
+      "name": "contract_activity",
+      "schema": "",
+      "columns": {
+        "chain_id": {
+          "name": "chain_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "address": {
+          "name": "address",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "transactions": {
+          "name": "transactions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "other_transactions": {
+          "name": "other_transactions",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "wallets": {
+          "name": "wallets",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "other_wallets": {
+          "name": "other_wallets",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "last_tx_at": {
+          "name": "last_tx_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capped": {
+          "name": "capped",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.contract_upgrades": {
       "name": "contract_upgrades",
       "schema": "",
@@ -2056,6 +2129,19 @@
         },
         "verified_at": {
           "name": "verified_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "verify_attempts": {
+          "name": "verify_attempts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "verify_checked_at": {
+          "name": "verify_checked_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -4932,11 +5018,11 @@
         },
         "gas_grants_reason_known": {
           "name": "gas_grants_reason_known",
-          "value": "\"gas_grants\".\"reason\" in ('hackathon_vote', 'deploy', 'payment', 'fee_coin')"
+          "value": "\"gas_grants\".\"reason\" in ('hackathon_vote', 'deploy', 'payment')"
         },
         "gas_grants_plan_key_check": {
           "name": "gas_grants_plan_key_check",
-          "value": "(\"gas_grants\".\"reason\" in ('deploy', 'payment', 'fee_coin')) = (\"gas_grants\".\"plan_key\" is not null)"
+          "value": "(\"gas_grants\".\"reason\" in ('deploy', 'payment')) = (\"gas_grants\".\"plan_key\" is not null)"
         }
       },
       "isRLSEnabled": false
@@ -5884,6 +5970,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "wallet": {
+          "name": "wallet",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "receive_address": {
           "name": "receive_address",
           "type": "text",
@@ -5958,12 +6050,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
-        },
-        "wallet": {
-          "name": "wallet",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {

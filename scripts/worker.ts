@@ -8,6 +8,8 @@ import { sweepFreeExpiry } from "../src/server/credits/free-expiry";
 import { sweepRankSnapshot } from "../src/server/hackathon/ranks";
 
 import { enqueueTakedowns, flushRegistry } from "../src/server/registry/outbox";
+import { sweepUnverified } from "../src/server/deploy/verify-sweep";
+import { refreshAppActivity } from "../src/server/stats/app-activity";
 
 if (!process.env.DATABASE_URL) {
   console.error("pnpm worker needs DATABASE_URL (Postgres). PGlite can't be shared with the web server.");
@@ -34,6 +36,16 @@ sweepRanks();
 const flush = () => void getDb().then(async (db) => { await enqueueTakedowns(db); return flushRegistry(db); }).catch((e) => console.warn(`[worker] registry: ${(e as Error).message}`));
 setInterval(flush, 2 * 60 * 1000).unref();
 flush();
+
+// Every 15 minutes: retry source verification for mainnet contracts left pending or failed, with backoff (D213).
+const sweepVerify = () => void getDb().then((db) => sweepUnverified(db)).catch((e) => console.warn(`[worker] verify retry: ${(e as Error).message}`));
+setInterval(sweepVerify, 15 * 60 * 1000).unref();
+sweepVerify();
+
+// Every 30 minutes: count transactions to the apps' mainnet contracts from Celoscan, for /stats (D213). Needs ETHERSCAN_API_KEY.
+const sweepActivity = () => void getDb().then((db) => refreshAppActivity(db)).catch((e) => console.warn(`[worker] app activity: ${(e as Error).message}`));
+setInterval(sweepActivity, 30 * 60 * 1000).unref();
+sweepActivity();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

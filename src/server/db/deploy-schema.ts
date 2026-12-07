@@ -1,4 +1,4 @@
-import { bigint, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
 
@@ -55,6 +55,9 @@ export const deployments = pgTable(
     verifyProvider: text("verify_provider"),
     verifyDetail: text("verify_detail"),
     verifiedAt: timestamp("verified_at", { withTimezone: true }),
+    /** How many times the background sweep has retried verification (verify-sweep.ts), and when it last did. */
+    verifyAttempts: integer("verify_attempts").notNull().default(0),
+    verifyCheckedAt: timestamp("verify_checked_at", { withTimezone: true }),
     /** Set for a contract behind a proxy (D33). An upgrade updates this row, because the address stays. */
     proxy: jsonb("proxy").$type<ProxyRecord>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -127,3 +130,21 @@ export const deployReviews = pgTable(
 );
 
 export type DeployReview = typeof deployReviews.$inferSelect;
+
+/**
+ * Use of each mainnet contract by anyone, read from Celoscan's transaction list (app-activity.ts). One row per
+ * contract address. Counts only direct transactions to the address that succeeded, leaving out the deploy itself.
+ * `otherWallets` leaves out the wallet that deployed it, so it counts people other than the builder.
+ */
+export const contractActivity = pgTable("contract_activity", {
+  chainId: integer("chain_id").notNull(),
+  address: text("address").primaryKey(),
+  transactions: integer("transactions").notNull().default(0),
+  otherTransactions: integer("other_transactions").notNull().default(0),
+  wallets: integer("wallets").notNull().default(0),
+  otherWallets: integer("other_wallets").notNull().default(0),
+  lastTxAt: timestamp("last_tx_at", { withTimezone: true }),
+  /** True when Celoscan's first page was full, so the counts are a floor. */
+  capped: boolean("capped").notNull().default(false),
+  checkedAt: timestamp("checked_at", { withTimezone: true }).notNull().defaultNow(),
+});
