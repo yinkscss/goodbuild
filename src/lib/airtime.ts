@@ -1,5 +1,7 @@
+import { keccak256, parseAbi, toBytes } from "viem";
+
 /**
- * Airtime for G$ (D198, D203). Shared by the cash-out sheet and the API routes: the networks, how a Nigerian number is
+ * Airtime for G$ (D198, D203, D215). Shared by the cash-out sheet and the API routes: the networks, how a Nigerian number is
  * cleaned up, and which network a number most likely belongs to. Pure, no server imports.
  */
 
@@ -50,7 +52,20 @@ export const gdText = (n: number) => `${Math.ceil(n).toLocaleString("en-US")} G$
 /** Where an order is, as Jara reports it. */
 export type AirtimeStatus = "quoted" | "paid" | "submitted" | "done" | "refund_pending" | "refunded" | "expired";
 
-/** What /api/airtime/quote returns: just what the wallet needs to pay. The browser always pays the G$ contract it knows. */
+/**
+ * Jara's JaraPartnerPay on Celo (D215): every airtime order is paid through it, never by a plain G$ transfer. The wallet
+ * approves exactly the order's G$ for this contract, then calls `pay(orderRef, gdWei)`; the G$ goes straight to Jara's
+ * treasury and the `Paid` event ties it to that one order. Checked on Celo 7 Dec 2026: token() is G$, treasury() is
+ * 0xcDEbe3A2442cfDa4Df27C675768e55702b1d0a7B. The server may override it with JARA_PAY_CONTRACT.
+ */
+export const JARA_PAY_CONTRACT = "0xc454fB9fe5Cb627b7970a93E8BDE58A5461CB378" as const;
+export const JARA_PAY_ABI = parseAbi(["function pay(bytes32 orderId, uint256 amount)", "function paid(bytes32 key) view returns (bool)"]);
+/** The order id as JaraPartnerPay sees it: keccak256 of the id's bytes (Jara's `orderRefOf`). */
+export const orderRefOf = (id: string): `0x${string}` => keccak256(toBytes(id));
+/** Gas for `pay`, which can't be estimated until the approve is mined (transferFrom has no allowance yet). Generous. */
+export const JARA_PAY_GAS = BigInt(250_000);
+
+/** What /api/airtime/quote returns: just what the wallet needs to pay. The browser always approves the G$ contract it knows. */
 export interface AirtimeQuote {
   id: string;
   network: AirtimeNetwork;
@@ -58,7 +73,10 @@ export interface AirtimeQuote {
   amountNgn: number;
   gd: string;
   gdWei: string;
-  payTo: `0x${string}`;
+  /** JaraPartnerPay, already checked by our server against the pinned address. */
+  payContract: `0x${string}`;
+  /** keccak256 of the order id, already checked by our server. */
+  orderRef: `0x${string}`;
   expiresAt: string;
 }
 

@@ -49,6 +49,7 @@ export const CASHOUT_ABI = parseAbi([
 
 export const ERC20_ABI = parseAbi([
   "function allowance(address owner, address spender) view returns (uint256)",
+  "function approve(address spender, uint256 amount) returns (bool)",
   "function balanceOf(address a) view returns (uint256)",
   "function nonces(address owner) view returns (uint256)",
   "function transfer(address to, uint256 amount) returns (bool)",

@@ -1,12 +1,15 @@
 import "server-only";
 
+import { JARA_PAY_CONTRACT } from "@/lib/airtime";
+
 /**
- * Jara airtime (D198). Jara (usejara.xyz, a GoodBuilders S5 partner) sells Nigerian airtime for G$. Its partner API
- * (Calebux/jara PR #6, `docs/partner-airtime.md` there) lets a GoodBuild user pay from their own wallet with no Jara
+ * Jara airtime (D198, D215). Jara (usejara.xyz, a GoodBuilders S5 partner) sells Nigerian airtime for G$. Its partner API
+ * (Calebux/jara PR #8, `docs/partner-airtime.md` there) lets a GoodBuild user pay from their own wallet with no Jara
  * account:
- *   1. `quoteAirtime` → G$ amount, Jara's treasury (`payTo`) and the paying wallet, valid 15 minutes
- *   2. the user's wallet sends exactly `gdWei` G$ to `payTo` (GoodBuild never touches the money)
- *   3. `confirmAirtime(id, txHash)` → Jara reads that transfer on Celo and buys the airtime
+ *   1. `quoteAirtime` → G$ amount, the paying wallet, `payContract` (JaraPartnerPay) and `orderRef`, valid 15 minutes
+ *   2. the user's wallet approves exactly `gdWei` G$ for `payContract`, then calls `pay(orderRef, gdWei)` on it
+ *      (GoodBuild never touches the money). A plain G$ transfer is never accepted (Jara answers 400).
+ *   3. `confirmAirtime(id, payTxHash)` → Jara reads the `Paid` event of that pay transaction on Celo and buys the airtime
  *   4. `airtimeStatus(id)` until `done` or `refunded`
  * Server only: JARA_PARTNER_KEY is the key Jara gives us (they keep only its hash). JARA_BASE_URL defaults to
  * https://usejara.xyz. The cash-out sheet offers airtime only when `jaraEnabled()`: a key is set and JARA_PARTNER isn't "off"
@@ -32,6 +35,12 @@ export interface JaraOrder {
   payer: `0x${string}`;
   /** The G$ token contract. */
   token: `0x${string}`;
+  /** JaraPartnerPay: the wallet pays through it. Null when Jara hasn't deployed it. */
+  payContract?: `0x${string}` | null;
+  /** keccak256 of `id`: the order as JaraPartnerPay sees it. */
+  orderRef?: `0x${string}`;
+  /** Jara's two wallet calls (approve, then pay). We build our own and only compare. */
+  calls?: { to: string; data: string }[];
   expiresAt: string;
   txHash: string | null;
   refundHash: string | null;
@@ -57,6 +66,12 @@ function config() {
   const key = process.env.JARA_PARTNER_KEY?.trim();
   if (!key) throw new JaraError("not_configured", "Airtime through Jara isn't set up yet.", 503);
   return { key, base: (process.env.JARA_BASE_URL?.trim() || DEFAULT_BASE).replace(/\/$/, "") };
+}
+
+/** The JaraPartnerPay address we pay, pinned (JARA_PAY_CONTRACT overrides the known deployment). */
+export function jaraPayContract(env: Record<string, string | undefined> = process.env): `0x${string}` {
+  const a = env.JARA_PAY_CONTRACT?.trim();
+  return (a && /^0x[0-9a-fA-F]{40}$/.test(a) ? a : JARA_PAY_CONTRACT) as `0x${string}`;
 }
 
 /** True when the server can talk to Jara. */

@@ -13,7 +13,8 @@ const FEE_BUFFER_DEN = BigInt(10);
 export const PAYMENT_MAX_FEE_WEI = BigInt("300000000000000000"); // 0.3 CELO
 
 export type PaymentAction = "airtime" | "cashout";
-export type PaymentTx = { to: Address; data: Hex; value?: bigint };
+/** One call the person will sign. `gas` fixes its gas when it can't be estimated yet (it depends on an earlier call). */
+export type PaymentTx = { to: Address; data: Hex; value?: bigint; gas?: bigint };
 export type PaymentFeeDeps = {
   grant: GrantDeps;
   estimateGas: (wallet: Address, tx: PaymentTx) => Promise<bigint>;
@@ -47,20 +48,23 @@ export function paymentFeeDeps(client?: PublicClient): PaymentFeeDeps {
   };
 }
 
-/** Cover the exact Celo transaction the person is about to sign, while they still sign and send that transaction. */
+/** Cover the exact Celo transaction(s) the person is about to sign, while they still sign and send them. Several calls are covered together, once. */
 export async function sponsorPaymentFee(
   db: Db,
   user: { id: string; wallet: string },
   action: PaymentAction,
   operationId: string,
-  tx: PaymentTx,
+  tx: PaymentTx | PaymentTx[],
   deps: PaymentFeeDeps = paymentFeeDeps(),
 ): Promise<"enough" | "granted"> {
   const wallet = user.wallet.toLowerCase() as Address;
   let gas: bigint;
   let maxFeePerGas: bigint;
   try {
-    [gas, { maxFeePerGas }] = await Promise.all([deps.estimateGas(wallet, tx), deps.grant.chain.fees()]);
+    const txs = Array.isArray(tx) ? tx : [tx];
+    const gasEach = await Promise.all(txs.map((t) => (t.gas !== undefined ? Promise.resolve(t.gas) : deps.estimateGas(wallet, t))));
+    gas = gasEach.reduce((a, b) => a + b, BigInt(0));
+    ({ maxFeePerGas } = await deps.grant.chain.fees());
   } catch {
     throw new PaymentFeeError("We couldn't estimate the network fee. Try again in a moment.");
   }
