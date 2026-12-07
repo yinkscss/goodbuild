@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Referral pay is automatic, ₦300 of G$ per friend (7 Dec 2026, D217, branch `claude/referral-auto-pay`)
+- Each friend who finishes the steps pays the inviter ₦300 of G$ from the rewards wallet (`src/server/ambassador/pay.ts`, built on `payKeyed` in `daily-build/bonus.ts`). There is no minimum and no request. Limits: `REFERRAL_PAY_DAILY_MAX`, `REFERRAL_PAY_DAY_NAIRA`, `REFERRAL_PAY_BUDGET_NAIRA`.
+- Old earnings: requests not yet accepted are closed and paid at ₦300; accepted ones stay at 5,000 G$ for the owner. The admin page has "Pay waiting referrals". There is no migration.
+- Not verified: a real payment on Celo, and the production backlog.
+
 ## ₦75 a day for posting on X about your build (7 Dec 2026, D216, branch `claude/tweet-incentive-jira-fix-4d7ee2`)
 - Bonus card row "Post about your build on X" (`src/components/daily/bonus-card.tsx`, `ShareRow`): three ready-made posts open X filled in, then a screenshot upload to `/api/daily/bonus/share`. Server: `src/server/daily-build/share.ts` on the shared screenshot engine in `follow.ts`; kind `share_x` in `bonus.ts`, keyed per GoodDollar day. Status gains `sharePaidToday`, `sharePending`, `shareApp`. Migration `0048_screenshot_claim_kind` (`pnpm db:migrate`). Owner reviews both kinds at `/hackathon/admin/follow-claims`.
 - Tests: `bonus.test.ts` (share describe), `bonus-card.test.tsx`. **Not verified:** the vision check on real X screenshots, the row on a phone.

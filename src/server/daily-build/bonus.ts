@@ -52,12 +52,26 @@ export const bonusKey = (kind: BonusKind, root: string, gdDay?: string) => `dail
  */
 export async function payBonus(db: Db, user: { id: string; wallet: string }, root: string, kind: BonusKind, deps: BonusDeps, earnedOn?: string): Promise<PayResult & { kind: BonusKind; naira: number }> {
   const env = deps.env ?? process.env;
-  const now = deps.now ?? new Date();
-  const s = dailySettings(env);
   const naira = bonusNaira(kind, env);
   // A daily bonus the owner approves later still belongs to the day it was earned (`earnedOn`), so it never uses up the next day's.
-  const gdDay = earnedOn ?? gdDayKey(now);
-  const key = bonusKey(kind, root, gdDay);
+  const gdDay = earnedOn ?? gdDayKey(deps.now ?? new Date());
+  return { kind, ...(await payKeyed(db, { user, root, kind, key: bonusKey(kind, root, gdDay), naira, gdDay }, deps)) };
+}
+
+/** A check run inside the rewards lock, before signing: a reason not to pay now, or null to go ahead. */
+export type PayPrecheck = (t: Db) => Promise<string | null>;
+
+/**
+ * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
+ * reward. Shared by the bonuses and the referral pay (D217). A payment that can't go out now is not recorded.
+ */
+export async function payKeyed(
+  db: Db,
+  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck },
+  deps: PayDeps,
+): Promise<PayResult & { naira: number }> {
+  const { user, root, kind, key, naira, gdDay } = input;
+  const s = dailySettings(deps.env ?? process.env);
 
   const prepared = await db.transaction(async (raw) => {
     const t = raw as unknown as Db;
@@ -67,6 +81,8 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
     if (existing) return { row: existing, skipped: null };
     if (!(await settingOn(t, REWARDS_SWITCH))) return { row: null, skipped: "rewards_off" };
     if (!deps.signer) return { row: null, skipped: "no_rewards_key" };
+    const held = input.precheck ? await input.precheck(t) : null;
+    if (held) return { row: null, skipped: held };
     const price = await deps.price(s);
     if (!price) return { row: null, skipped: "no_price" };
     const gd = Math.min(s.payoutMaxGd, Math.round(naira / price));
@@ -85,12 +101,12 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
     return { row, skipped: null };
   });
 
-  if (!prepared.row) return { kind, naira, status: "skipped", amountGd: 0, reason: prepared.skipped ?? undefined };
+  if (!prepared.row) return { naira, status: "skipped", amountGd: 0, reason: prepared.skipped ?? undefined };
   const row = prepared.row;
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
-  if (row.status === "confirmed") return { kind, naira, status: "confirmed", amountGd, txHash: row.txHash ?? undefined };
-  if (row.status !== "signed") return { kind, naira, status: "needs_review", amountGd };
+  if (row.status === "confirmed") return { naira: row.naira, status: "confirmed", amountGd, txHash: row.txHash ?? undefined };
+  if (row.status !== "signed") return { naira: row.naira, status: "needs_review", amountGd };
   const sent = await sendSigned(db, row.id, deps);
   await checkRewardsLow(db, deps);
-  return { kind, naira, ...sent };
+  return { naira: row.naira, ...sent };
 }

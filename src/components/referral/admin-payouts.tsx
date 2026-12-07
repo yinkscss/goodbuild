@@ -74,6 +74,7 @@ export function AdminPayouts() {
   const [search, setSearch] = useState("");
   const [people, setPeople] = useState<Ambassador[] | null>(null);
   const [open, setOpen] = useState("");
+  const [swept, setSwept] = useState("");
   const load = useCallback(async () => {
     try { const d = await call("/api/ambassador/admin"); setData({ queue: d.queue, recent: d.recent ?? [], ambassadors: d.ambassadors }); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -85,6 +86,16 @@ export function AdminPayouts() {
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  async function payWaiting() {
+    setBusy(true); setError(""); setSwept("");
+    try {
+      const r = await call("/api/ambassador/admin", { action: "pay_waiting" }) as { paid: number; waiting: number; reason?: string };
+      const why: Record<string, string> = { rewards_off: "G$ rewards are paused.", no_price: "the G$ price isn't available.", day_cap: "today's reward limit is reached.", referral_day_total: "today's referral limit is reached.", referral_budget: "the referral budget is used up.", no_rewards_key: "the rewards wallet isn't set up." };
+      setSwept(`Paid ${r.paid} ${r.paid === 1 ? "friend" : "friends"}.${r.reason && why[r.reason] ? ` The rest wait because ${why[r.reason]}` : ""}`);
+      await load();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   async function find(e: React.FormEvent) {
     e.preventDefault();
     try { const d = await call(`/api/ambassador/admin?wallet=${encodeURIComponent(search.trim())}`); setPeople(d.ambassadors); setOpen(""); }
@@ -92,6 +103,12 @@ export function AdminPayouts() {
   }
   return <div className="mt-6 space-y-8">
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    <section className="rounded-card bg-surface p-5 shadow-card">
+      <h2 className="text-lg font-bold">Referral pay is automatic</h2>
+      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. Don&apos;t send G$ by hand for new requests. Accepted requests below still need you to finish them.</p>
+      <button className={primary} disabled={busy} onClick={() => void payWaiting()}>Pay waiting referrals</button>
+      {swept && <p role="status" className="mt-2 text-sm">{swept}</p>}
+    </section>
     <section>
       <h2 className="mb-3 text-lg font-bold">Waiting for you</h2>
       {!data ? <div className="skeleton h-32 rounded-card motion-reduce:animate-none" /> : data.queue.length === 0 ? <p className="rounded-card bg-tint p-5 text-sm">Nobody is waiting. New requests show up here, and you also get a Telegram message.</p>

@@ -151,7 +151,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const rows = root ? await db.select().from(dailyCompletions).where(eq(dailyCompletions.root, root)).orderBy(desc(dailyCompletions.createdAt)) : [];
   const last = rows[0] ?? null;
   const streak = liveStreak(last, today);
-  const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"))) : [];
+  const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
   return {
     enabled: dailyBuildEnabled(env),
@@ -162,7 +162,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
-    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x") : [],
+    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x" && k !== "referral") : [],
     followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "follow_x"), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
     sharePaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:share_x:${root}:${today}`)).limit(1))[0]) : false,
     sharePending: root

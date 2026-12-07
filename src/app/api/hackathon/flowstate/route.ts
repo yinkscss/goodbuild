@@ -1,4 +1,6 @@
 import { qualifyAmbassador } from "@/server/ambassador/service";
+import { payReferral } from "@/server/ambassador/pay";
+import { payDeps } from "@/server/daily-build/runtime";
 import { NextResponse } from "next/server";
 import { and, eq, isNull, lt, or } from "drizzle-orm";
 import { z } from "zod";
@@ -201,7 +203,9 @@ export async function POST(request: Request) {
     }
     try {
       const identity = await readGoodIdentityOnCelo(wallet);
-      if (identity.root) await qualifyAmbassador(db, s.user.id, identity.root, confirmed.hash ?? undefined);
+      const earningId = identity.root ? await qualifyAmbassador(db, s.user.id, identity.root, confirmed.hash ?? undefined) : null;
+      // Pay the inviter (D217) without making this vote wait for it; a miss is retried by the sweep.
+      if (earningId) void payReferral(db, earningId, payDeps()).catch((error) => console.error("[referral-pay] deferred", error));
     } catch (error) {
       console.error("[ambassador] qualification failed; retry vote confirmation", error);
     }

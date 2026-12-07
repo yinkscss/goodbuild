@@ -5,6 +5,8 @@ import { getDb } from "@/server/db/client";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 import { ambassadorDashboard, adminAmbassadors, payoutQueue, recentPayouts, payoutAudit, changePayout, confirmPayout, AmbassadorError } from "@/server/ambassador/service";
 import type { Hex } from "viem";
+import { sweepReferralPay } from "@/server/ambassador/pay";
+import { payDeps } from "@/server/daily-build/runtime";
 const headers = { "Cache-Control": "no-store" };
 export async function GET(request: Request) {
   try {
@@ -23,7 +25,12 @@ export async function POST(request: Request) {
   try {
     const s = await requireSession();
     if (!isAdminWallet(s.user.wallet)) return new NextResponse(null, { status: 404 });
-    const body = bodySchema.safeParse(await request.json().catch(() => null));
+    const json = await request.json().catch(() => null);
+    // Pay every friend still owed, up to the day's limits (D217).
+    if (json && typeof json === "object" && (json as { action?: unknown }).action === "pay_waiting") {
+      return NextResponse.json(await sweepReferralPay(await getDb(), payDeps(), { limit: 100 }), { headers });
+    }
+    const body = bodySchema.safeParse(json);
     if (!body.success) return NextResponse.json({ message: "Invalid payout action." }, { status: 400 });
     const b = body.data;
     if (b.action === "confirm") {

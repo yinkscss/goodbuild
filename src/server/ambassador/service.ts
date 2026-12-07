@@ -15,6 +15,7 @@ import { adminWallets } from "@/server/settings/mainnet-access";
 import { sendTelegram } from "@/server/support/ticket";
 import { ambassadorCashouts as cashouts } from "@/server/db/ambassador-schema";
 import { cashOutMode } from "@/server/goodcash/client";
+import { referralPaySummary } from "./pay";
 
 export class AmbassadorError extends Error {}
 const launch = () => {
@@ -26,21 +27,24 @@ const lock = (tx: Db) => tx.execute(sql`select pg_advisory_xact_lock(hashtext('a
 const record = (tx: Db, actorId: string, action: string, detail: string, payoutId?: string) => tx.insert(audit).values({ actorId, action, detail, payoutId });
 
 /** Called only after server-side confirmation of live GoodDollar identity and settled FlowState support. */
-export async function qualifyAmbassador(db: Db, userId: string, identity: string, voteHash?: string) {
+export async function qualifyAmbassador(db: Db, userId: string, identity: string, voteHash?: string): Promise<string | null> {
   const start = launch();
-  if (!start || start > new Date()) return;
+  if (!start || start > new Date()) return null;
   const root = identity.toLowerCase();
-  await db.transaction(async raw => {
+  return db.transaction(async (raw): Promise<string | null> => {
     const tx = raw as unknown as Db;
     await lock(tx);
     const [ref] = await tx.select().from(referrals).where(eq(referrals.refereeUserId, userId));
-    if (!ref || ref.createdAt < start || ref.referrerUserId === userId) return;
+    if (!ref || ref.createdAt < start || ref.referrerUserId === userId) return null;
     const [inviter] = await tx.select().from(users).where(eq(users.id, ref.referrerUserId));
-    if (!inviter?.goodidRoot || inviter.goodidRoot.toLowerCase() === root) return;
+    if (!inviter?.goodidRoot || inviter.goodidRoot.toLowerCase() === root) return null;
     const [oldIdentity] = await tx.select({ id: users.id }).from(users).where(and(sql`lower(${users.goodidRoot}) = ${root}`, lt(users.verifiedAt, ref.createdAt))).limit(1);
-    if (oldIdentity) return;
+    if (oldIdentity) return null;
     const inserted = await tx.insert(earnings).values({ referralId: ref.id, userId: ref.referrerUserId, root, voteHash }).onConflictDoNothing().returning();
-    if (inserted.length) await record(tx, userId, "qualified", JSON.stringify({ earningId: inserted[0].id, referralId: ref.id, amountG: 5000 }));
+    if (!inserted.length) return null;
+    // amountG stays as recorded for old payouts; what is paid now is referralPaySettings().naira of G$ (D217).
+    await record(tx, userId, "qualified", JSON.stringify({ earningId: inserted[0].id, referralId: ref.id, auto: true }));
+    return inserted[0].id;
   });
 }
 
@@ -51,13 +55,13 @@ export function alertPayoutRequested(amountG: number, wallet: string, env: Recor
   return sendTelegram(text, env, fetcher).catch(() => false);
 }
 
-export async function requestPayout(db: Db, userId: string) {
-  const request = await createPayoutRequest(db, userId);
-  void alertPayoutRequested(request.amountG, request.wallet);
-  return request;
+/** Asking to be paid is gone (D217): each friend is paid to the inviter's wallet automatically. */
+export async function requestPayout(_db: Db, _userId: string): Promise<never> {
+  throw new AmbassadorError("You don't need to ask any more: each friend is paid to your wallet automatically.");
 }
 
-async function createPayoutRequest(db: Db, userId: string) {
+/** The old request flow (D179), kept only so tests can set up payouts made before D217. */
+export async function createPayoutRequest(db: Db, userId: string) {
   return db.transaction(async raw => {
     const tx = raw as unknown as Db;
     await lock(tx);
@@ -162,7 +166,7 @@ export async function ambassadorDashboard(db: Db, userId: string, page = 0, admi
   const amounts = await db.select({ amountG: earnings.amountG, payoutId: earnings.payoutId, status: payouts.status }).from(earnings).leftJoin(payouts, eq(payouts.id, earnings.payoutId)).where(eq(earnings.userId, userId));
   const [counts] = await db.select({ joined: sql<number>`count(*)::int`, verified: sql<number>`count(*) filter (where ${users.verifiedAt} is not null)::int` }).from(referrals).innerJoin(users, eq(users.id, referrals.refereeUserId)).where(eq(referrals.referrerUserId, userId));
   const [user] = await db.select({ wallet: users.wallet }).from(users).where(eq(users.id, userId));
-  return { enabled: Boolean(launch()), wallet: user?.wallet, counts: { ...counts, qualified: amounts.length },
+  return { enabled: Boolean(launch()), wallet: user?.wallet, auto: await referralPaySummary(db, userId), counts: { ...counts, qualified: amounts.length },
     availableG: amounts.filter(x => !x.payoutId).reduce((n,x) => n+x.amountG,0),
     requestedG: amounts.filter(x => x.status === "requested" || x.status === "processing").reduce((n,x) => n+x.amountG,0),
     paidG: amounts.filter(x => x.status === "paid").reduce((n,x) => n+x.amountG,0),
