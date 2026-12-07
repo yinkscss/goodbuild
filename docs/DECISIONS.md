@@ -2646,14 +2646,14 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 - **How:** `src/server/ambassador/pay.ts` (`payReferral`, `sweepReferralPay`) uses `payKeyed`, the core split out of `payBonus` (`daily-build/bonus.ts`). It shares the bonuses' signer, the `daily-rewards` nonce lock, the live price, the rewards switch and the day cap. There is one payment per earning (`referral-pay:<earningId>`, kind `referral` in `daily_rewards`), so no migration was needed. The streak's earned total and `bonusesClaimed` leave `referral` rows out.
 - **Limits replacing the owner's check**, counted inside the rewards lock:
   - `REFERRAL_PAY_DAILY_MAX`: 10 friends per inviter per GoodDollar day.
-  - `REFERRAL_PAY_DAY_NAIRA`: ₦30,000 of referral pay per day, so a backlog never crowds out build rewards under the shared day cap.
+  - `REFERRAL_PAY_DAY_SHARE`: referral pay may use at most 0.3 of the rewards wallet's G$ day cap (`DAILY_DAY_CAP_GD`, 100,000 G$ by default). That is about 30,000 G$, roughly 14 friends a day at ₦0.1427 per G$, so a backlog never crowds out build rewards. A backlog clears over several days; raise the share or the cap to go faster.
   - `REFERRAL_PAY_BUDGET_NAIRA`: ₦300,000 in all.
 
   Over a limit, while rewards are paused, or without a price, the friend waits and is paid later. The identity checks are unchanged.
 - **When it pays:**
   - Right after the friend's vote qualifies them. This is fire and forget, so the vote never waits.
   - When the inviter opens the Referrals page, as a background sweep.
-  - When the owner presses "Pay waiting referrals" on the admin page (`action: "pay_waiting"`).
+  - When the owner presses "Pay waiting referrals" on the admin page (`action: "pay_waiting"`, run in the background because each payment waits for Celo).
 
   There is no timed job, so an inviter who never comes back is paid only on the owner's sweep.
 - **Old earnings, the owner's call:**
@@ -2662,7 +2662,7 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
   - Requests the owner already accepted ("processing") stay at 5,000 G$ for the owner to finish.
   - Paid payouts and their GoodCash cash-outs are untouched.
   - Asking to be paid now returns "you don't need to ask any more".
-  - If the owner moves an accepted request back ("Not sent yet? Move it back"), the next sweep closes it and pays at ₦300.
-  - The owner must not send G$ by hand for open requests once this is live.
+  - Opening the admin page closes every open request, and accepting a request is refused, so none can be paid twice. If the owner moves an accepted request back ("Not sent yet? Move it back"), it is closed and paid at ₦300.
+  - Don't send G$ by hand for any request that isn't accepted, including ones from old Telegram alerts.
 - **Page:** the Referrals page says "You get ₦300 in G$ for every friend who finishes the steps", shows paid and on-the-way, and links to the wallet cash-out. Earlier payouts still show, with their own cash-out.
 - **Not verified:** the backlog size on production, and a real payment end to end.

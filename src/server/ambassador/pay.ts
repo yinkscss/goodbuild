@@ -16,7 +16,8 @@ import type { PayDeps, PayResult } from "@/server/daily-build/service";
  *
  * The human check it replaces is replaced by limits, counted inside the rewards lock so two tabs can't both pass:
  *   REFERRAL_PAY_DAILY_MAX    friends one inviter is paid for per GoodDollar day (10)
- *   REFERRAL_PAY_DAY_NAIRA    all referral pay per GoodDollar day (₦30,000), so a backlog never eats the build rewards
+ *   REFERRAL_PAY_DAY_SHARE    the part of the rewards wallet's G$ day cap referral pay may use (0.3), so a backlog
+ *                             never crowds out the day's build rewards (DAILY_DAY_CAP_GD is shared by every payment)
  *   REFERRAL_PAY_BUDGET_NAIRA all referral pay ever (₦300,000)
  * Anything over a limit waits and is paid by a later sweep. Earnings inside a payout the owner already accepted
  * ("processing") or paid are never paid again here; open "requested" payouts are closed and paid this way instead.
@@ -30,7 +31,7 @@ export function referralPaySettings(env: Env = process.env) {
   return {
     naira: num(env.REFERRAL_PAY_NAIRA, 300) || 300,
     dailyMax: num(env.REFERRAL_PAY_DAILY_MAX, 10),
-    dayNaira: num(env.REFERRAL_PAY_DAY_NAIRA, 30_000),
+    dayShare: Math.min(1, num(env.REFERRAL_PAY_DAY_SHARE, 0.3)),
     budgetNaira: num(env.REFERRAL_PAY_BUDGET_NAIRA, 300_000),
   };
 }
@@ -62,7 +63,7 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps): Pro
       key: referralPayKey(e.id),
       naira: s.naira,
       gdDay,
-      async precheck(t) {
+      async precheck(t, pay) {
         // Read again under the lock: an earning the owner already took into a payout is not paid twice.
         const [now] = await t.select({ payoutId: earnings.payoutId }).from(earnings).where(eq(earnings.id, e.id)).limit(1);
         if (!now || now.payoutId) return "in_payout";
@@ -71,11 +72,13 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps): Pro
           .from(dailyRewards)
           .where(and(eq(dailyRewards.kind, REFERRAL_KIND), eq(dailyRewards.userId, e.userId), eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, LIVE)));
         if ((mine?.n ?? 0) >= s.dailyMax) return "referral_daily_max";
-        const [today] = await t
-          .select({ n: sql<number>`coalesce(sum(${dailyRewards.naira}),0)::int` })
+        const today = await t
+          .select({ wei: dailyRewards.amountWei })
           .from(dailyRewards)
           .where(and(eq(dailyRewards.kind, REFERRAL_KIND), eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, LIVE)));
-        if ((today?.n ?? 0) + s.naira > s.dayNaira) return "referral_day_total";
+        const todayWei = today.reduce((n, r) => n + BigInt(r.wei), BigInt(0));
+        // Compare in wei: share of the cap, as a whole number of thousandths.
+        if ((todayWei + pay.wei) * BigInt(1000) > pay.dayCapWei * BigInt(Math.round(s.dayShare * 1000))) return "referral_day_total";
         const [ever] = await t
           .select({ n: sql<number>`coalesce(sum(${dailyRewards.naira}),0)::int` })
           .from(dailyRewards)
@@ -120,7 +123,7 @@ async function owed(db: Db, userId: string | undefined, limit: number) {
     .limit(limit);
 }
 
-/** Pay what is owed, for one inviter or everyone. Stops early when a limit holds for everyone. Never throws. */
+/** Pay what is owed, for one inviter or everyone. Stops early when a limit holds for everyone. Never throws. Slow: each payment waits for Celo. */
 export async function sweepReferralPay(db: Db, deps: PayDeps, opts: { userId?: string; limit?: number } = {}): Promise<{ paid: number; waiting: number; reason?: string }> {
   let paid = 0;
   let reason: string | undefined;

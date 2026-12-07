@@ -62,7 +62,7 @@ function Friends({ userId }: { userId: string }) {
   useEffect(() => { void call(`/api/ambassador/admin?userId=${userId}`).then(d => setRows(d.detail.referrals)).catch(() => setRows([])); }, [userId]);
   if (!rows) return <p className="text-sm text-grey-600">Loading…</p>;
   return <ul className="space-y-2 text-sm">{rows.length === 0 && <li>No friends yet.</li>}{rows.map(r => <li key={r.id} className="rounded-block bg-tint p-3">
-    <span className="font-mono">{shortAddress(r.wallet ?? r.id)}</span> · joined {when(r.joinedAt)} · {r.qualifiedAt ? `earned ${money(r.amountG ?? 0)}` : "hasn't earned yet"}
+    <span className="font-mono">{shortAddress(r.wallet ?? r.id)}</span> · joined {when(r.joinedAt)} · {r.qualifiedAt ? "earned their inviter pay" : "hasn't earned yet"}
     {r.voteHash && <> · <Link className="text-violet underline" href={`https://celoscan.io/tx/${r.voteHash}`} target="_blank" rel="noreferrer">See their vote</Link></>}
   </li>)}</ul>;
 }
@@ -89,9 +89,8 @@ export function AdminPayouts() {
   async function payWaiting() {
     setBusy(true); setError(""); setSwept("");
     try {
-      const r = await call("/api/ambassador/admin", { action: "pay_waiting" }) as { paid: number; waiting: number; reason?: string };
-      const why: Record<string, string> = { rewards_off: "G$ rewards are paused.", no_price: "the G$ price isn't available.", day_cap: "today's reward limit is reached.", referral_day_total: "today's referral limit is reached.", referral_budget: "the referral budget is used up.", no_rewards_key: "the rewards wallet isn't set up." };
-      setSwept(`Paid ${r.paid} ${r.paid === 1 ? "friend" : "friends"}.${r.reason && why[r.reason] ? ` The rest wait because ${why[r.reason]}` : ""}`);
+      await call("/api/ambassador/admin", { action: "pay_waiting" });
+      setSwept("Paying now. Each friend lands in a minute or so; anyone over today's limits is paid on a later day.");
       await load();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -105,7 +104,7 @@ export function AdminPayouts() {
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     <section className="rounded-card bg-surface p-5 shadow-card">
       <h2 className="text-lg font-bold">Referral pay is automatic</h2>
-      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. Don&apos;t send G$ by hand for new requests. Accepted requests below still need you to finish them.</p>
+      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. Don&apos;t send G$ by hand for any request that isn&apos;t accepted yet. Requests you already accepted still need you to finish them at the old amount.</p>
       <button className={primary} disabled={busy} onClick={() => void payWaiting()}>Pay waiting referrals</button>
       {swept && <p role="status" className="mt-2 text-sm">{swept}</p>}
     </section>
@@ -125,7 +124,7 @@ export function AdminPayouts() {
       <summary className="cursor-pointer font-semibold">Check someone&apos;s friends</summary>
       <form className="mt-3 flex gap-3" onSubmit={e => void find(e)}><input className={field} aria-label="Wallet to look up" placeholder="Paste their wallet" value={search} onChange={e => setSearch(e.target.value)} /><button className={primary}>Find</button></form>
       {people && <div className="mt-3 space-y-2">{people.length === 0 && <p className="text-sm">Nobody found.</p>}{people.map(a => <div key={a.userId}>
-        <button className="w-full rounded-block bg-tint p-3 text-left text-sm" onClick={() => setOpen(open === a.userId ? "" : a.userId)}><span className="font-mono">{shortAddress(a.wallet)}</span> · {a.qualified} friends earned · {money(a.earnedG)}</button>
+        <button className="w-full rounded-block bg-tint p-3 text-left text-sm" onClick={() => setOpen(open === a.userId ? "" : a.userId)}><span className="font-mono">{shortAddress(a.wallet)}</span> · {a.qualified} friends earned</button>
         {open === a.userId && <div className="mt-2"><Friends userId={a.userId} /></div>}
       </div>)}</div>}
     </details>

@@ -37,7 +37,9 @@ it("reserves all available earnings once, releases rejected requests, and guards
  expect((await ambassadorDashboard(db,a.id)).availableG).toBe(0);
  await changePayout(db,a.id,p.id,"reject","Incorrect request");
  expect((await ambassadorDashboard(db,a.id)).availableG).toBe(30000);
- const next = await createPayoutRequest(db,a.id); await changePayout(db,a.id,next.id,"process");
+ const next = await createPayoutRequest(db,a.id);
+ await expect(changePayout(db,a.id,next.id,"process")).rejects.toThrow(/automatic/); // D217: no new acceptances
+ await db.update(ambassadorPayouts).set({status:"processing"}).where(eq(ambassadorPayouts.id,next.id)); // accepted before D217
  await expect(changePayout(db,a.id,next.id,"reject","no")).rejects.toThrow(/accepted/);
  await changePayout(db,a.id,next.id,"reconcile");
  const [row] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,next.id)); expect(row.status).toBe("requested");
@@ -49,7 +51,7 @@ it("marks a payout sent without a transaction link, and a decline needs a reason
  const p = await createPayoutRequest(db,a.id);
  await expect(changePayout(db,a.id,p.id,"reject","")).rejects.toThrow(/why/);
  await expect(confirmPayout(db,a.id,p.id)).rejects.toThrow(/Accept/);
- await changePayout(db,a.id,p.id,"process"); await confirmPayout(db,a.id,p.id); await confirmPayout(db,a.id,p.id);
+ await db.update(ambassadorPayouts).set({status:"processing"}).where(eq(ambassadorPayouts.id,p.id)); await confirmPayout(db,a.id,p.id); await confirmPayout(db,a.id,p.id);
  const [paid] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,p.id));
  expect(paid.status).toBe("paid"); expect(paid.txHash).toBeNull();
 });

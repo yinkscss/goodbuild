@@ -58,8 +58,8 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
   return { kind, ...(await payKeyed(db, { user, root, kind, key: bonusKey(kind, root, gdDay), naira, gdDay }, deps)) };
 }
 
-/** A check run inside the rewards lock, before signing: a reason not to pay now, or null to go ahead. */
-export type PayPrecheck = (t: Db) => Promise<string | null>;
+/** A check run inside the rewards lock, before signing, with the G$ wei about to go out: a reason not to pay now, or null. */
+export type PayPrecheck = (t: Db, pay: { wei: bigint; dayCapWei: bigint }) => Promise<string | null>;
 
 /**
  * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
@@ -81,13 +81,13 @@ export async function payKeyed(
     if (existing) return { row: existing, skipped: null };
     if (!(await settingOn(t, REWARDS_SWITCH))) return { row: null, skipped: "rewards_off" };
     if (!deps.signer) return { row: null, skipped: "no_rewards_key" };
-    const held = input.precheck ? await input.precheck(t) : null;
-    if (held) return { row: null, skipped: held };
     const price = await deps.price(s);
     if (!price) return { row: null, skipped: "no_price" };
     const gd = Math.min(s.payoutMaxGd, Math.round(naira / price));
     if (gd <= 0) return { row: null, skipped: "no_price" };
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
+    const held = input.precheck ? await input.precheck(t, { wei, dayCapWei: BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18) }) : null;
+    if (held) return { row: null, skipped: held };
     const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
     const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
     if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return { row: null, skipped: "day_cap" };

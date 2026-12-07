@@ -86,11 +86,12 @@ export async function changePayout(db: Db, actorId: string, id: string, action: 
     if (!p) throw new AmbassadorError("Payout request not found.");
     const expected = action === "reconcile" ? "processing" : "requested";
     if (p.status !== expected) throw new AmbassadorError(`This request was already ${({ requested: "waiting", processing: "accepted", paid: "marked sent", rejected: "declined" } as Record<string, string>)[p.status] ?? p.status}. Refresh the page.`);
+    if (action === "process") throw new AmbassadorError("Referral pay is automatic now: this request is paid without you. Don't send G$ for it.");
     if (action === "reject" && !reason?.trim()) throw new AmbassadorError("Tell them why, so they know what to do next.");
-    const status = action === "process" ? "processing" : action === "reject" ? "rejected" : "requested";
+    const status = action === "reject" ? "rejected" : "requested";
     await tx.update(payouts).set({ status, reason: reason?.trim() ?? null }).where(eq(payouts.id, id));
     if (action === "reject") await tx.update(earnings).set({ payoutId: null }).where(eq(earnings.payoutId, id));
-    await record(tx, actorId, action, reason?.trim() ?? (action === "process" ? "Accepted" : "Sent back to review"), id);
+    await record(tx, actorId, action, reason?.trim() ?? "Sent back to review", id);
   });
 }
 
