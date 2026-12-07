@@ -10,9 +10,16 @@ import { gasGrantDeps } from "./runtime";
 
 const FEE_BUFFER_NUM = BigInt(13);
 const FEE_BUFFER_DEN = BigInt(10);
-export const PAYMENT_MAX_FEE_WEI = BigInt("300000000000000000"); // 0.3 CELO
-
 export type PaymentAction = "airtime" | "cashout";
+/**
+ * The most we cover for one payment, after the fee margins (base fee doubled, then ×1.3). A GoodCash cash-out
+ * (`G$.transferAndCall` into the router's swap) uses about 1M gas, so its covered amount is about 0.6 CELO at the
+ * 200 gwei base fee while it really costs about 0.2 CELO: it needs a higher cap than airtime (D219).
+ */
+export const PAYMENT_MAX_FEE_WEI: Record<PaymentAction, bigint> = {
+  airtime: BigInt("300000000000000000"), // 0.3 CELO
+  cashout: BigInt("1000000000000000000"), // 1 CELO
+};
 /** One call the person will sign. `gas` fixes its gas when it can't be estimated yet (it depends on an earlier call). */
 export type PaymentTx = { to: Address; data: Hex; value?: bigint; gas?: bigint };
 export type PaymentFeeDeps = {
@@ -77,8 +84,8 @@ export async function sponsorPaymentFee(
   } catch {
     throw new PaymentFeeError("We couldn't check your network-fee balance. Try again in a moment.");
   }
-  if (needWei > PAYMENT_MAX_FEE_WEI) {
-    throw new PaymentFeeError("The network fee is too high to cover right now. Add a little CELO or try again later.");
+  if (needWei > PAYMENT_MAX_FEE_WEI[action]) {
+    throw new PaymentFeeError("Network fees are unusually high right now. Please try again later.");
   }
   try {
     const outcome = await ensureGas(
