@@ -5,11 +5,12 @@ vi.mock("./use-daily-run", () => ({ useDailyRun: () => ({ steps: [], error: null
 vi.mock("./name-gate", () => ({ NameGate: ({ children }: { children: React.ReactNode }) => <>{children}</>, useNameGuard: () => (fn: () => void) => fn() }));
 vi.mock("./cash-out", () => ({ CashOutSheet: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Cash out sheet" /> : null) }));
 vi.mock("./verify-step", () => ({ VerifyStep: () => null }));
-vi.mock("./bonus-card", () => ({ BonusCards: () => null }));
+vi.mock("./bonus-card", () => ({ BonusCards: () => null, ShareRow: ({ app, day }: { app: { name: string; url: string }; day: number }) => <li>Post about {app.name} on X, day {day}</li> }));
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => ({ user: null, wallet: null }) }));
 
 import { CASH_OUT_EVENT, openCashOut } from "@/components/home/nav";
-import { DailyHome } from "./daily-home";
+import { DailyHome, Reward } from "./daily-home";
+import type { RunResult } from "./use-daily-run";
 import type { DailyJson } from "./use-daily";
 
 const data: DailyJson = {
@@ -36,5 +37,21 @@ describe("the Cash out links", () => {
     expect(screen.getByRole("dialog", { name: "Cash out sheet" })).toBeInTheDocument();
     window.history.pushState({}, "", "/");
     vi.unstubAllGlobals();
+  });
+});
+
+describe("the screen after a build", () => {
+  const result = { name: "Brick Blitz", url: "https://brick-blitz.goodbuildit.xyz", projectId: "p", streak: 1, naira: 350, reward: { status: "confirmed", amountGd: 2000 } } as unknown as RunResult;
+  const props = { product: data.products[0], result, onBack: () => {}, onCashOut: () => {}, cashOutOpen: false, closeCashOut: () => {}, minNaira: 1000 };
+
+  it("offers the post-on-X bonus for the app just built", () => {
+    render(<Reward {...props} share={{ paidToday: false, pending: false }} />);
+    expect(screen.getByText("Day 1 is live")).toBeInTheDocument();
+    expect(screen.getByText("Post about Brick Blitz on X, day 1")).toBeInTheDocument();
+  });
+
+  it("doesn't when the person can't claim it", () => {
+    render(<Reward {...props} share={null} />);
+    expect(screen.queryByText(/Post about/)).toBeNull();
   });
 });
