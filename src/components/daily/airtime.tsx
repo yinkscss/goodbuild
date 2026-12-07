@@ -130,7 +130,7 @@ const isFinalStep = (s: AirtimeStep) => s === "done" || s === "refunded" || s ==
 
 /** The airtime step's content for one state. Pure, so the dev preview and tests render every state. */
 export function AirtimeView({ state, h }: { state: AirtimeState; h: AirtimeHandlers }) {
-  return <div className="grid gap-3">{state.kind === "form" ? <Form f={state.form} h={h} /> : <Progress p={state.p} h={h} />}</div>;
+  return <div className="grid grid-cols-1 gap-3">{state.kind === "form" ? <Form f={state.form} h={h} /> : <Progress p={state.p} h={h} />}</div>;
 }
 
 function Chip({ on, children, ...rest }: { on: boolean } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
@@ -146,7 +146,7 @@ function Form({ f, h }: { f: AirtimeForm; h: AirtimeHandlers }) {
   const typed = f.phone.replace(/\D/g, "").length >= 10;
   return (
     <form
-      className={cn(CARD, "grid gap-4")}
+      className={cn(CARD, "grid grid-cols-1 gap-4")}
       onSubmit={(e) => {
         e.preventDefault();
         if (r.ready) h.onBuy();
@@ -165,13 +165,13 @@ function Form({ f, h }: { f: AirtimeForm; h: AirtimeHandlers }) {
         ))}
       </div>
 
-      <label className="grid gap-1 text-xs font-medium text-grey-600">
+      <label className="grid grid-cols-1 gap-1 text-xs font-medium text-grey-600">
         Phone number
         <input id="airtime-phone" type="tel" inputMode="tel" autoComplete="tel" placeholder="0803 123 4567" value={f.phone} onChange={(e) => h.onChange({ phone: e.target.value })} className={cn(FIELD, "font-mono tracking-wider")} aria-invalid={typed && !r.phone} />
         {typed && !r.phone && <span className="text-danger">That doesn&apos;t look like a Nigerian mobile number.</span>}
       </label>
 
-      <div className="grid gap-2">
+      <div className="grid grid-cols-1 gap-2">
         <p className="text-xs font-medium text-grey-600">Amount</p>
         <div role="radiogroup" aria-label="Amount" className="flex flex-wrap gap-2">
           {AIRTIME_CHIPS.map((n) => (
@@ -244,7 +244,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       <p className="eyebrow">{done ? "Done" : "On its way"}</p>
       <p className="mt-1 font-display text-[28px] leading-none tracking-[-.03em] uppercase">{naira(p.amountNgn)}</p>
       <p className="mt-1 text-sm text-grey-600">{labelOf(p.network)} airtime for {p.phone}</p>
-      <ol className="mt-4 grid gap-0">
+      <ol className="mt-4 grid grid-cols-1 gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
           const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? (p.twoPrompts ? "Your wallet will ask twice: first to allow the G$, then to pay" : "Confirm in your wallet") : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ payment with Jara" : step.detail;
@@ -262,7 +262,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
         })}
       </ol>
       {(p.uncertain || (p.slow && p.step === "paying")) && !done ? (
-        <div className="mt-2 grid gap-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
+        <div className="mt-2 grid grid-cols-1 gap-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
           <p>{p.txHash ? "Your wallet returned a transaction hash, but Jara hasn't confirmed the G$ payment yet. We're checking this order. Don't try again." : "We couldn't confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don't try again yet."}</p>
           <AirtimeRecovery key={p.txHash ?? "unknown"} disabled={Boolean(p.recovering)} error={p.recoveryError} initialTxHash={p.txHash} onRecover={h.onRecover} />
         </div>
@@ -300,7 +300,7 @@ function AirtimeRecovery({ disabled, error, initialTxHash, onRecover }: { disabl
   const [txHash, setTxHash] = React.useState(initialTxHash ?? "");
   const valid = /^0x[0-9a-fA-F]{64}$/.test(txHash.trim());
   return (
-    <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
+    <form className="grid grid-cols-1 gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
       <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows the payment, paste its Celo transaction hash here. Use the most recent one from this purchase."}</label>
       <input id="airtime-tx-hash" autoComplete="off" spellCheck={false} value={txHash} onChange={(e) => setTxHash(e.target.value.trim())} placeholder="0x…" className="w-full rounded-[12px] border border-hairline bg-white px-3 py-2 font-mono text-xs text-ink outline-none focus-visible:shadow-focus" aria-invalid={Boolean(txHash) && !valid} />
       {initialTxHash && <a className="w-fit font-medium text-violet" href={"https://celoscan.io/tx/" + initialTxHash} target="_blank" rel="noreferrer">View this payment on CeloScan</a>}

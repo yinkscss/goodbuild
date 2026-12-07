@@ -89,9 +89,9 @@ const bankLabel = (a: Pick<Account, "institutionName" | "last4">) => `${a.instit
 /** The sheet's content for one state. Pure, so the dev preview and tests render every state. */
 export function CashOutView({ state, h, airtime }: { state: CashOutState; h: CashOutHandlers; airtime: boolean }) {
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       {state.kind === "loading" && (
-        <div className={cn(CARD, "grid gap-3")} aria-busy>
+        <div className={cn(CARD, "grid grid-cols-1 gap-3")} aria-busy>
           <div className="h-4 w-24 animate-pulse rounded bg-tint" />
           <div className="h-9 w-40 animate-pulse rounded bg-tint" />
           <div className="h-12 animate-pulse rounded-full bg-tint" />
@@ -148,7 +148,7 @@ function AddBank({ banks, checking, error, onAdd }: { banks: Array<{ code: strin
   const ok = bank && acct.length === 10 && !checking;
   return (
     <form
-      className={cn(CARD, "grid gap-3")}
+      className={cn(CARD, "grid grid-cols-1 gap-3")}
       onSubmit={(e) => {
         e.preventDefault();
         if (ok) onAdd(bank, banks.find((b) => b.code === bank)?.name ?? bank, acct);
@@ -158,7 +158,7 @@ function AddBank({ banks, checking, error, onAdd }: { banks: Array<{ code: strin
         <p className="font-semibold">Where should we send your money?</p>
         <p className="mt-0.5 text-sm text-grey-600">You only do this once.</p>
       </div>
-      <label className="grid gap-1 text-xs font-medium text-grey-600">
+      <label className="grid grid-cols-1 gap-1 text-xs font-medium text-grey-600">
         Bank
         <select id="cashout-bank" value={bank} onChange={(e) => setBank(e.target.value)} className={field}>
           <option value="">{banks.length ? "Choose your bank" : "Loading banks…"}</option>
@@ -169,7 +169,7 @@ function AddBank({ banks, checking, error, onAdd }: { banks: Array<{ code: strin
           ))}
         </select>
       </label>
-      <label className="grid gap-1 text-xs font-medium text-grey-600">
+      <label className="grid grid-cols-1 gap-1 text-xs font-medium text-grey-600">
         Account number
         <input id="cashout-account" inputMode="numeric" autoComplete="off" maxLength={10} placeholder="10 digits" value={acct} onChange={(e) => setAcct(e.target.value.replace(/\D/g, ""))} className={cn(field, "font-mono tracking-wider")} />
       </label>
@@ -219,7 +219,7 @@ function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashO
             </span>
           </button>
           {s.editing ? (
-            <label className="grid gap-1 px-1 text-xs font-medium text-grey-600">
+            <label className="grid grid-cols-1 gap-1 px-1 text-xs font-medium text-grey-600">
               Amount, from {naira(summary.minNaira)} to {naira(summary.cashable)}
               <input id="cashout-amount" type="number" inputMode="numeric" min={summary.minNaira} max={summary.cashable} step={100} value={amount || ""} onChange={(e) => h.onAmount(Number(e.target.value))} className="rounded-[14px] bg-surface px-3.5 py-3 text-[15px] shadow-card outline-none focus-visible:shadow-focus" />
             </label>
@@ -277,7 +277,7 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
           <div className={CARD} aria-busy={s.quoting}>
             <p className="eyebrow">Cashing out {gAmount(amountG)}</p>
             {quote && !s.quoting ? (
-              <dl className="mt-2 grid gap-1.5 text-sm">
+              <dl className="mt-2 grid grid-cols-1 gap-1.5 text-sm">
                 {quote.fees.map((f) => (
                   <div key={f.key} className="flex items-baseline justify-between gap-3">
                     <dt className="min-w-0 text-grey-600">{f.label}</dt>
@@ -290,7 +290,7 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
                 </div>
               </dl>
             ) : (
-              <div className="mt-3 grid gap-2" aria-hidden>
+              <div className="mt-3 grid grid-cols-1 gap-2" aria-hidden>
                 <div className="h-4 animate-pulse rounded bg-tint" />
                 <div className="h-4 animate-pulse rounded bg-tint" />
                 <div className="h-6 w-1/2 animate-pulse rounded bg-tint" />
@@ -307,7 +307,7 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
             </span>
           </button>
           {s.editing ? (
-            <label className="grid gap-1 px-1 text-xs font-medium text-grey-600">
+            <label className="grid grid-cols-1 gap-1 px-1 text-xs font-medium text-grey-600">
               Amount in G$, from {min.toLocaleString("en-US")} to {Math.floor(max).toLocaleString("en-US")}
               <input id="cashout-amount" type="number" inputMode="numeric" min={min} max={Math.floor(max)} step={1} value={amountG || ""} onChange={(e) => h.onAmountG(Math.floor(Number(e.target.value)))} className="rounded-[14px] bg-surface px-3.5 py-3 text-[15px] shadow-card outline-none focus-visible:shadow-focus" />
             </label>
@@ -362,7 +362,7 @@ function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h:
       <p className="eyebrow">{done ? "Done" : "On its way"}</p>
       <p className="mt-1 font-display text-[28px] leading-none tracking-[-.03em] uppercase">{naira(s.amount)}</p>
       <p className="mt-1 text-sm text-grey-600">to {bankLabel(s.account)} · {s.account.accountName}</p>
-      <ol className="mt-4 grid gap-0">
+      <ol className="mt-4 grid grid-cols-1 gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
           return (
@@ -639,7 +639,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
         <D.Content
           aria-describedby={undefined}
           data-min={minNaira}
-          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-[480px] overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
+          className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[90dvh] max-w-[480px] overflow-x-hidden overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
         >
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
           <D.Title className="eyebrow mb-3 px-1">{air.state ? "Buy airtime" : "Cash out to your bank"}</D.Title>
