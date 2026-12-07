@@ -8,7 +8,7 @@ import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/te
 import { users } from "@/server/db/schema";
 import { referrals } from "@/server/db/referral-schema";
 import { ambassadorEarnings, ambassadorPayouts } from "@/server/db/ambassador-schema";
-import { qualifyAmbassador, requestPayout, changePayout, confirmPayout, ambassadorDashboard } from "./service";
+import { qualifyAmbassador, createPayoutRequest, requestPayout, changePayout, confirmPayout, ambassadorDashboard } from "./service";
 const rpc = vi.hoisted(() => ({ getTransactionReceipt: vi.fn(), getBlockNumber: vi.fn(), getBlock: vi.fn(), readContract: vi.fn() }));
 vi.mock("@/server/deploy/service", () => ({ publicClientFor: () => rpc }));
 let database: TestDatabase;
@@ -29,14 +29,17 @@ it("qualifies a new identity once, blocks duplicates, self identities and prelau
 });
 it("reserves all available earnings once, releases rejected requests, and guards processing state", async () => {
  const db = database.db; const a = await person();
- await expect(requestPayout(db,a.id)).rejects.toThrow(/five/);
+ await expect(requestPayout(db,a.id)).rejects.toThrow(/automatically/);
+ await expect(createPayoutRequest(db,a.id)).rejects.toThrow(/five/);
  for(let i=0;i<6;i++) { const b = await person(); const [r] = await db.insert(referrals).values({referrerUserId:a.id,refereeUserId:b.id}).returning(); await db.insert(ambassadorEarnings).values({referralId:r.id,userId:a.id,root:b.goodidRoot!}); }
- const p = await requestPayout(db,a.id); expect(p.amountG).toBe(30000); expect(p.wallet).toBe(a.wallet);
- await expect(requestPayout(db,a.id)).rejects.toThrow(/already/);
+ const p = await createPayoutRequest(db,a.id); expect(p.amountG).toBe(30000); expect(p.wallet).toBe(a.wallet);
+ await expect(createPayoutRequest(db,a.id)).rejects.toThrow(/already/);
  expect((await ambassadorDashboard(db,a.id)).availableG).toBe(0);
  await changePayout(db,a.id,p.id,"reject","Incorrect request");
  expect((await ambassadorDashboard(db,a.id)).availableG).toBe(30000);
- const next = await requestPayout(db,a.id); await changePayout(db,a.id,next.id,"process");
+ const next = await createPayoutRequest(db,a.id);
+ await expect(changePayout(db,a.id,next.id,"process")).rejects.toThrow(/automatic/); // D217: no new acceptances
+ await db.update(ambassadorPayouts).set({status:"processing"}).where(eq(ambassadorPayouts.id,next.id)); // accepted before D217
  await expect(changePayout(db,a.id,next.id,"reject","no")).rejects.toThrow(/accepted/);
  await changePayout(db,a.id,next.id,"reconcile");
  const [row] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,next.id)); expect(row.status).toBe("requested");
@@ -45,10 +48,10 @@ it("reserves all available earnings once, releases rejected requests, and guards
 it("marks a payout sent without a transaction link, and a decline needs a reason", async () => {
  const db = database.db; const a = await person();
  for(let i=0;i<5;i++) { const b = await person(); const [r] = await db.insert(referrals).values({referrerUserId:a.id,refereeUserId:b.id}).returning(); await db.insert(ambassadorEarnings).values({referralId:r.id,userId:a.id,root:b.goodidRoot!}); }
- const p = await requestPayout(db,a.id);
+ const p = await createPayoutRequest(db,a.id);
  await expect(changePayout(db,a.id,p.id,"reject","")).rejects.toThrow(/why/);
  await expect(confirmPayout(db,a.id,p.id)).rejects.toThrow(/Accept/);
- await changePayout(db,a.id,p.id,"process"); await confirmPayout(db,a.id,p.id); await confirmPayout(db,a.id,p.id);
+ await db.update(ambassadorPayouts).set({status:"processing"}).where(eq(ambassadorPayouts.id,p.id)); await confirmPayout(db,a.id,p.id); await confirmPayout(db,a.id,p.id);
  const [paid] = await db.select().from(ambassadorPayouts).where(eq(ambassadorPayouts.id,p.id));
  expect(paid.status).toBe("paid"); expect(paid.txHash).toBeNull();
 });

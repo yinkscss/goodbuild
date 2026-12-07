@@ -62,7 +62,7 @@ function Friends({ userId }: { userId: string }) {
   useEffect(() => { void call(`/api/ambassador/admin?userId=${userId}`).then(d => setRows(d.detail.referrals)).catch(() => setRows([])); }, [userId]);
   if (!rows) return <p className="text-sm text-grey-600">Loading…</p>;
   return <ul className="space-y-2 text-sm">{rows.length === 0 && <li>No friends yet.</li>}{rows.map(r => <li key={r.id} className="rounded-block bg-tint p-3">
-    <span className="font-mono">{shortAddress(r.wallet ?? r.id)}</span> · joined {when(r.joinedAt)} · {r.qualifiedAt ? `earned ${money(r.amountG ?? 0)}` : "hasn't earned yet"}
+    <span className="font-mono">{shortAddress(r.wallet ?? r.id)}</span> · joined {when(r.joinedAt)} · {r.qualifiedAt ? "earned their inviter pay" : "hasn't earned yet"}
     {r.voteHash && <> · <Link className="text-violet underline" href={`https://celoscan.io/tx/${r.voteHash}`} target="_blank" rel="noreferrer">See their vote</Link></>}
   </li>)}</ul>;
 }
@@ -74,6 +74,7 @@ export function AdminPayouts() {
   const [search, setSearch] = useState("");
   const [people, setPeople] = useState<Ambassador[] | null>(null);
   const [open, setOpen] = useState("");
+  const [swept, setSwept] = useState("");
   const load = useCallback(async () => {
     try { const d = await call("/api/ambassador/admin"); setData({ queue: d.queue, recent: d.recent ?? [], ambassadors: d.ambassadors }); setError(""); }
     catch (e) { setError((e as Error).message); }
@@ -85,6 +86,15 @@ export function AdminPayouts() {
     catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
   }
+  async function payWaiting() {
+    setBusy(true); setError(""); setSwept("");
+    try {
+      await call("/api/ambassador/admin", { action: "pay_waiting" });
+      setSwept("Paying now. Each friend lands in a minute or so; anyone over today's limits is paid on a later day.");
+      await load();
+    } catch (e) { setError((e as Error).message); }
+    finally { setBusy(false); }
+  }
   async function find(e: React.FormEvent) {
     e.preventDefault();
     try { const d = await call(`/api/ambassador/admin?wallet=${encodeURIComponent(search.trim())}`); setPeople(d.ambassadors); setOpen(""); }
@@ -92,6 +102,12 @@ export function AdminPayouts() {
   }
   return <div className="mt-6 space-y-8">
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
+    <section className="rounded-card bg-surface p-5 shadow-card">
+      <h2 className="text-lg font-bold">Referral pay is automatic</h2>
+      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. Don&apos;t send G$ by hand for any request that isn&apos;t accepted yet. Requests you already accepted still need you to finish them at the old amount.</p>
+      <button className={primary} disabled={busy} onClick={() => void payWaiting()}>Pay waiting referrals</button>
+      {swept && <p role="status" className="mt-2 text-sm">{swept}</p>}
+    </section>
     <section>
       <h2 className="mb-3 text-lg font-bold">Waiting for you</h2>
       {!data ? <div className="skeleton h-32 rounded-card motion-reduce:animate-none" /> : data.queue.length === 0 ? <p className="rounded-card bg-tint p-5 text-sm">Nobody is waiting. New requests show up here, and you also get a Telegram message.</p>
@@ -108,7 +124,7 @@ export function AdminPayouts() {
       <summary className="cursor-pointer font-semibold">Check someone&apos;s friends</summary>
       <form className="mt-3 flex gap-3" onSubmit={e => void find(e)}><input className={field} aria-label="Wallet to look up" placeholder="Paste their wallet" value={search} onChange={e => setSearch(e.target.value)} /><button className={primary}>Find</button></form>
       {people && <div className="mt-3 space-y-2">{people.length === 0 && <p className="text-sm">Nobody found.</p>}{people.map(a => <div key={a.userId}>
-        <button className="w-full rounded-block bg-tint p-3 text-left text-sm" onClick={() => setOpen(open === a.userId ? "" : a.userId)}><span className="font-mono">{shortAddress(a.wallet)}</span> · {a.qualified} friends earned · {money(a.earnedG)}</button>
+        <button className="w-full rounded-block bg-tint p-3 text-left text-sm" onClick={() => setOpen(open === a.userId ? "" : a.userId)}><span className="font-mono">{shortAddress(a.wallet)}</span> · {a.qualified} friends earned</button>
         {open === a.userId && <div className="mt-2"><Friends userId={a.userId} /></div>}
       </div>)}</div>}
     </details>

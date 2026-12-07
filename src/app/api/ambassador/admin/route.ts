@@ -5,6 +5,8 @@ import { getDb } from "@/server/db/client";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 import { ambassadorDashboard, adminAmbassadors, payoutQueue, recentPayouts, payoutAudit, changePayout, confirmPayout, AmbassadorError } from "@/server/ambassador/service";
 import type { Hex } from "viem";
+import { closeOpenRequests, sweepReferralPay } from "@/server/ambassador/pay";
+import { payDeps } from "@/server/daily-build/runtime";
 const headers = { "Cache-Control": "no-store" };
 export async function GET(request: Request) {
   try {
@@ -13,6 +15,8 @@ export async function GET(request: Request) {
     const q = new URL(request.url).searchParams;
     const page = Math.floor(Math.max(0, Math.min(100000, Number(q.get("page")) || 0)));
     const db = await getDb();
+    // Old requests are paid automatically now (D217): take them out of the owner's queue so nobody sends G$ by hand.
+    await closeOpenRequests(db);
     const userId = q.get("userId");
     if (userId && !z.uuid().safeParse(userId).success) return new NextResponse(null, { status: 400 });
     return NextResponse.json(userId ? { detail: await ambassadorDashboard(db, userId, page, true), audit: await payoutAudit(db, userId) } : { ambassadors: await adminAmbassadors(db, q.get("wallet") ?? undefined, page), queue: await payoutQueue(db, page), recent: await recentPayouts(db) }, { headers });
@@ -23,7 +27,14 @@ export async function POST(request: Request) {
   try {
     const s = await requireSession();
     if (!isAdminWallet(s.user.wallet)) return new NextResponse(null, { status: 404 });
-    const body = bodySchema.safeParse(await request.json().catch(() => null));
+    const json = await request.json().catch(() => null);
+    // Pay every friend still owed, up to the day's limits (D217).
+    if (json && typeof json === "object" && (json as { action?: unknown }).action === "pay_waiting") {
+      // Each payment waits for Celo, so the sweep runs on after the reply.
+      void sweepReferralPay(await getDb(), payDeps(), { limit: 100 });
+      return NextResponse.json({ started: true }, { headers });
+    }
+    const body = bodySchema.safeParse(json);
     if (!body.success) return NextResponse.json({ message: "Invalid payout action." }, { status: 400 });
     const b = body.data;
     if (b.action === "confirm") {
