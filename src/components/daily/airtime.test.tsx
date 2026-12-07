@@ -189,9 +189,13 @@ describe("one tap", () => {
     await fill();
     const APPROVE = `0x${"ee".repeat(32)}`;
     mocks.allowance.mockResolvedValue(BigInt(0));
-    mocks.write.mockResolvedValueOnce(APPROVE).mockResolvedValueOnce(TX);
+    let approveDone!: (hash: string) => void;
+    mocks.write.mockImplementationOnce(() => new Promise((resolve) => { approveDone = resolve; })).mockResolvedValueOnce(TX);
     mocks.fetch.mockImplementation(async (url: string) => (url === "/api/airtime/quote" ? reply(201, { quote: quote() }) : reply(200, { order: orderView("done") })));
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    // While the approve prompt is open, people are told the wallet asks twice.
+    expect(await screen.findByText("Your wallet will ask twice: first to allow the G$, then to pay")).toBeInTheDocument();
+    await act(async () => approveDone(APPROVE));
     await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(2));
     expect(mocks.allowance.mock.calls[0][0]).toMatchObject({ functionName: "allowance", args: [WALLET, JARA_PAY_CONTRACT] });
     expect(mocks.write.mock.calls[0][0]).toMatchObject({ address: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A", functionName: "approve", args: [JARA_PAY_CONTRACT, BigInt("3260000000000000000000")] });
@@ -237,6 +241,8 @@ describe("one tap", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
     await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    // Already allowed: one wallet prompt, so no "ask twice" warning.
+    expect(screen.queryByText(/Your wallet will ask twice/)).toBeNull();
     const arg = mocks.write.mock.calls[0][0];
     expect(arg).toMatchObject({ address: JARA_PAY_CONTRACT, functionName: "pay", args: [orderRefOf("pa_1"), BigInt("3260000000000000000000")] });
     expect(JSON.parse(String(mocks.fetch.mock.calls[0][1].body))).toEqual({ phone: "08031234567", amountNgn: 500, network: "mtn" });

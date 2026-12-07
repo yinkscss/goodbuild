@@ -301,7 +301,7 @@ function AirtimeRecovery({ disabled, error, initialTxHash, onRecover }: { disabl
   const valid = /^0x[0-9a-fA-F]{64}$/.test(txHash.trim());
   return (
     <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
-      <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows the payment, paste its Celo transaction hash here. Use the last one, not the approval before it."}</label>
+      <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows the payment, paste its Celo transaction hash here. Use the most recent one from this purchase."}</label>
       <input id="airtime-tx-hash" autoComplete="off" spellCheck={false} value={txHash} onChange={(e) => setTxHash(e.target.value.trim())} placeholder="0x…" className="w-full rounded-[12px] border border-hairline bg-white px-3 py-2 font-mono text-xs text-ink outline-none focus-visible:shadow-focus" aria-invalid={Boolean(txHash) && !valid} />
       {initialTxHash && <a className="w-fit font-medium text-violet" href={"https://celoscan.io/tx/" + initialTxHash} target="_blank" rel="noreferrer">View this payment on CeloScan</a>}
       {error && <p role="alert" className="text-danger">{error}</p>}
@@ -538,7 +538,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
         if (pending?.id === quote.id) store(PENDING, null);
       }
       // Before the pay step nothing can have left the wallet (an approve moves no money), so say that plainly.
-      const text = e instanceof Plain ? e.message : quote && !writeStarted && failure!.category === "ambiguous" ? "Nothing was paid. Try again." : failure!.message;
+      const text = e instanceof Plain ? e.message : quote && !writeStarted ? (failure!.category === "ambiguous" || failure!.category === "disconnected" ? "Nothing was paid. Try again." : `Nothing was paid. ${failure!.message}`) : failure!.message;
       return set({ kind: "form", form: { ...f, error: text } });
     }
     if (!quote) return;
