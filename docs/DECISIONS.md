@@ -2666,3 +2666,9 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
   - Don't send G$ by hand for any request that isn't accepted, including ones from old Telegram alerts.
 - **Page:** the Referrals page says "You get ₦300 in G$ for every friend who finishes the steps", shows paid and on-the-way, and links to the wallet cash-out. Earlier payouts still show, with their own cash-out.
 - **Not verified:** the backlog size on production, and a real payment end to end.
+
+### D218. Cash-out network fees are covered up to 1 CELO; airtime stays at 0.3 CELO (7 Dec 2026; decided by the owner)
+- **Problem:** every GoodCash cash-out showed "The network fee is too high to cover right now". The one `G$.transferAndCall` into GoodCash's router uses about 1M gas (one on-chain sample: 995,845 used, 1,157,965 limit). We cover the base fee doubled plus the tip, then ×1.3. At Celo's 200 gwei floor that is about 0.6 CELO, over the single 0.3 CELO cap (`PAYMENT_MAX_FEE_WEI`). The real cost was about 0.2 CELO.
+- **Change:** `PAYMENT_MAX_FEE_WEI` is per action in `src/server/gas-grant/payment-grant.ts`: cash-out 1 CELO, airtime 0.3 CELO. Over the cap, the message now says fees are unusually high and to try later. It no longer tells people to "add a little CELO", because they would need the full ~0.6 CELO.
+- **Watch:** payment grants still share the 20 CELO day budget (`DEPLOY_DAY_BUDGET_WEI`, everyone together). At ~0.6 CELO a cash-out, that is about 33 covered cash-outs a day before "Today's free network fees are used up". The stacked margins (2× base, then ×1.3) could be trimmed later.
+- **Not verified:** a real cash-out end to end after the change. The gas figure comes from one transaction.

@@ -119,6 +119,18 @@ it("does not apply the sponsorship ceiling to a wallet that already has enough C
   expect(await db.select().from(gasGrants)).toHaveLength(0);
 });
 
+it("covers a GoodCash-sized cash-out (about 0.6 CELO with margins) but keeps airtime at 0.3 CELO (D218)", async () => {
+  const tx = { to: "0x0000000000000000000000000000000000000001" as Address, data: "0x1234" as Hex };
+  const estimateGas = async () => BigInt(1_160_000); // × 400 gwei × 1.3 ≈ 0.603 CELO
+  const f = fakeChain();
+  expect(await sponsorPaymentFee(db, await newUser(), "cashout", "goodcash-1", tx, { grant: deps(f.chain), estimateGas })).toBe("granted");
+  await expect(sponsorPaymentFee(db, await newUser(), "airtime", "jara-big", tx, { grant: deps(f.chain), estimateGas })).rejects.toThrow(/unusually high/);
+  await expect(
+    sponsorPaymentFee(db, await newUser(), "cashout", "goodcash-2", tx, { grant: deps(f.chain), estimateGas: async () => BigInt(2_000_000) }),
+  ).rejects.toThrow(/unusually high/);
+  expect(await db.select().from(gasGrants).where(eq(gasGrants.reason, "payment"))).toHaveLength(1);
+});
+
 it("tells the owner after a grant leaves the gas wallet under 2 CELO, at most once per 6 hours (D209)", async () => {
   const f = fakeChain({ gasBalance: BigInt("1500000000000000000") });
   const alert = vi.fn(async (_text: string) => true);
