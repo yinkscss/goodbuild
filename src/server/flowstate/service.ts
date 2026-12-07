@@ -19,7 +19,7 @@ import {
 import { readGoodIdRoot } from "@/server/goodid";
 import { celoFees } from "@/server/gas-grant/grant";
 
-// GoodCash recipients a split vote may name when confirming: the earlier address (D158) and the current one (D209).
+// GoodCash recipients a split vote may name when confirming: the earlier address (D158) and the current one (D214).
 const GOODCASH_RECIPIENTS = [
   "0xafdeebb89cda1669361117ea2eae3411f1228cb6",
   "0xfb5ded21c08c8cda342f212419c4904b59550599",

@@ -19,7 +19,7 @@ export interface Allocation {
 
 const lc = (a: string) => a.toLowerCase();
 
-/** GoodCash's FlowState recipient (D209). Checked as an active council recipient on every plan. */
+/** GoodCash's FlowState recipient (D214). Checked as an active council recipient on every plan. */
 export const GOODCASH_RECIPIENT = "0xfb5ded21c08c8cda342f212419c4904b59550599" as Address;
 
 /**

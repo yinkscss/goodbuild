@@ -60,4 +60,4 @@ Live keys end to end, a real cash out on mainnet, your webhook event shapes beyo
 - GoodCash engineering: _(blank)_
 - GoodBuild engineering: _(blank)_
 
-**Update 7 Dec 2026 (D209):** GoodCash's recipient is now `0xfb5ded21c08c8cda342f212419c4904b59550599`, active on the council on-chain, and is the built-in default.
+**Update 7 Dec 2026 (D214):** GoodCash's recipient is now `0xfb5ded21c08c8cda342f212419c4904b59550599`, active on the council on-chain, and is the built-in default.

@@ -98,8 +98,8 @@ export const TIMELINE: Array<{
   },
   {
     when: "24 Dec",
-    title: "Submit by now for a fair vote",
-    body: "Late projects have less time to collect approvals.",
+    title: "Suggested date to submit",
+    body: "Submissions stay open to 31 Dec, but later projects have less time to collect approvals.",
   },
   {
     when: "31 Dec",
@@ -138,7 +138,7 @@ export const PARTNERS: Array<{
     name: ["Jara"],
     role: "Sponsor",
     body: "Sponsor of the GoodBuild Million Hackathon.",
-    href: null,
+    href: "https://usejara.xyz/",
   },
 ];
 

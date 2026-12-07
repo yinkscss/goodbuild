@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## App use, funnel and coming back on /stats; mainnet verification retries (7 Dec 2026, D213, branch `claude/close-mentor-gaps`)
+- `src/server/stats/app-activity.ts` (Celoscan counts per mainnet contract, table `contract_activity`), `src/server/deploy/verify-sweep.ts` (retry with backoff, `deployments.verify_attempts`/`verify_checked_at`), both run from `scripts/worker.ts`. `loadPublicStats` gains `funnel`, `retention`, `builds.buildsFailed`, `mainnet.appUsage` and `contracts[].usedByOthers`; `/stats` shows them. Migration `0046_app_activity_verify_retry` (`pnpm db:migrate`). Hackathon and landing copy fixes.
+- Tests: `app-activity.test.ts`, `verify-sweep.test.ts`, `public-stats.test.ts`. **Not verified:** live Celoscan reads, the sweep on production rows, the page with real data.
+
 ## The streak cashes out through GoodCash (4 Dec 2026, D210, branch `claude/streak-cashout-goodcash`)
 - The 28-day cash-out sheet now uses GoodCash (one `transferAndCall`, fees shown line by line, minimum read live). Paycrest + `GoodBuildCashout` stay in the code behind `CASHOUT_PROVIDER=paycrest` (default `goodcash`, runtime). Code: `src/server/cashout/goodcash.ts`, `src/lib/cashout/streak-goodcash.ts`, `src/components/daily/cash-out.tsx`, `/api/cashout/{summary,quote,banks,account,start,status}`; migration `0041` (`streak_cashouts`, `cashout_accounts.provider`). Previews: `/dev/preview?cashout=ready|quoting|edit|short|not-verified|fees-changed|wallet|converting|paid|refunded|expired|...`. **Not verified:** a real live cash out, `GOODCASH_WEBHOOK_SECRET` on the server, saved Paycrest banks must be re-added.
 
