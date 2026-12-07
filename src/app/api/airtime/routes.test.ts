@@ -5,6 +5,9 @@ const WALLET = "0xAbCDEF0000000000000000000000000000000001";
 const GD = "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A";
 const TREASURY = "0x00000000000000000000000000000000000000aa";
 const TX = `0x${"ab".repeat(32)}`;
+const PAY = "0xc454fB9fe5Cb627b7970a93E8BDE58A5461CB378";
+// keccak256("pa_1"), as Jara's orderRefOf computes it.
+const REF = orderRefOf("pa_1");
 const RAW = "Provider X rejected the bill: balance too low for SECRET-RAW-TEXT";
 
 const mocks = vi.hoisted(() => ({ quote: vi.fn(), confirm: vi.fn(), status: vi.fn(), balance: vi.fn(), price: vi.fn(), sponsor: vi.fn() }));
@@ -33,6 +36,7 @@ vi.mock("@/server/daily-build/price", () => ({ ngnPerGd: mocks.price }));
 vi.mock("@/server/db/client", () => ({ getDb: async () => ({}) }));
 vi.mock("@/server/gas-grant/payment-grant", () => ({ PaymentFeeError: class PaymentFeeError extends Error {}, sponsorPaymentFee: mocks.sponsor }));
 
+import { orderRefOf } from "@/lib/airtime";
 import { JaraError, type JaraOrder } from "@/server/partners/jara";
 import { resetAirtimeLimits } from "./_shared";
 import { POST as confirmRoute } from "./confirm/route";
@@ -41,7 +45,7 @@ import { GET as statusRoute } from "./status/route";
 
 const order = (over: Partial<JaraOrder> = {}): JaraOrder => ({
   id: "pa_1", status: "quoted", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000",
-  payTo: TREASURY, payer: WALLET as `0x${string}`, token: GD, expiresAt: "2026-12-04T10:15:00.000Z", txHash: null, refundHash: null,
+  payTo: TREASURY, payer: WALLET as `0x${string}`, token: GD, payContract: PAY, orderRef: REF, expiresAt: "2026-12-04T10:15:00.000Z", txHash: null, refundHash: null,
   explorerUrl: null, message: RAW, ...over,
 });
 const post = (url: string, body: unknown) => new Request(`http://t/api/airtime/${url}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -66,9 +70,23 @@ describe("POST /api/airtime/quote", () => {
     expect(res.status).toBe(201);
     expect(mocks.quote).toHaveBeenCalledWith({ phone: "08031234567", amountNgn: 500, payer: WALLET.toLowerCase(), network: "mtn" });
     const body = await json(res);
-    expect(body.quote).toEqual({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payTo: TREASURY, expiresAt: "2026-12-04T10:15:00.000Z" });
-    expect(mocks.sponsor).toHaveBeenCalledWith({}, { id: "u1", wallet: WALLET.toLowerCase() }, "airtime", "pa_1", expect.objectContaining({ to: GD }));
+    expect(body.quote).toEqual({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payContract: PAY, orderRef: REF, expiresAt: "2026-12-04T10:15:00.000Z" });
+    // Fees are covered for both calls: approve on G$ (estimated), then pay on JaraPartnerPay (fixed gas).
+    const calls = mocks.sponsor.mock.calls[0][4] as { to: string; data: string; gas?: bigint }[];
+    expect(calls.map((c) => c.to)).toEqual([GD, PAY]);
+    expect(calls[0].data.startsWith("0x095ea7b3")).toBe(true); // approve(address,uint256)
+    expect(calls[0].gas).toBeUndefined();
+    expect(calls[1].gas).toBeGreaterThan(BigInt(0));
     expect(JSON.stringify(body)).not.toContain("SECRET-RAW-TEXT");
+  });
+
+  it("refuses a quote that isn't paid through the pinned JaraPartnerPay, or whose order reference doesn't match", async () => {
+    for (const bad of [{ payContract: null }, { payContract: undefined }, { payContract: TREASURY as `0x${string}` }, { orderRef: orderRefOf("pa_2") }]) {
+      mocks.quote.mockResolvedValueOnce(order(bad));
+      const res = await quoteRoute(post("quote", { phone: "08031234567", amountNgn: 500 }));
+      expect(res.status).toBe(502);
+    }
+    expect(mocks.sponsor).not.toHaveBeenCalled();
   });
 
   it("needs a session, and says plainly when airtime is off", async () => {
@@ -190,7 +208,7 @@ describe("POST /api/airtime/confirm", () => {
     const gone = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
     expect(gone.status).toBe(422);
     const goneBody = await json(gone);
-    expect(JSON.stringify(goneBody)).toContain("Jara still needs to resolve the G$ transfer");
+    expect(JSON.stringify(goneBody)).toContain("Jara still needs to resolve your G$ payment");
     expect(JSON.stringify(goneBody)).not.toContain("SECRET-RAW-TEXT");
     mocks.confirm.mockRejectedValueOnce(new JaraError("bad_request", RAW, 400));
     const rejected = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
@@ -202,7 +220,7 @@ describe("POST /api/airtime/confirm", () => {
 
     mocks.confirm.mockRejectedValueOnce(new JaraError("bad_request", "That transaction did not pay G$ 680 for this order.", 400));
     const unmatched = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
-    expect((await json(unmatched)).message).toContain("Jara hasn't matched this G$ transfer to your order yet");
+    expect((await json(unmatched)).message).toContain("Jara hasn't matched this payment to your order yet");
   });
 
   it("does not turn a status rejection during recovery into an invalid-number message", async () => {
@@ -210,7 +228,7 @@ describe("POST /api/airtime/confirm", () => {
     const res = await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }));
     const body = await json(res);
     expect(res.status).toBe(422);
-    expect(body.message).toContain("Jara couldn't verify this G$ transfer yet");
+    expect(body.message).toContain("Jara couldn't verify this G$ payment yet");
     expect(body.message).not.toContain("number and amount");
     expect(JSON.stringify(body)).not.toContain("SECRET-RAW-TEXT");
     expect(mocks.confirm).not.toHaveBeenCalled();
