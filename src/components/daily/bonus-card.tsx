@@ -289,6 +289,12 @@ function ShareRow({ status, onClaimed }: { status: DailyStatusJson; onClaimed?: 
           ))}
         </div>
       )}
+      {!paidToday && !pending && step !== "posted" && app && (
+        // Phone browsers often reload the page after a trip to X: let people go straight to the upload.
+        <button type="button" onClick={() => setStep("posted")} className="mt-1 min-h-11 text-xs font-semibold text-violet outline-none focus-visible:shadow-focus">
+          Already posted today? Upload a screenshot
+        </button>
+      )}
       {!paidToday && !pending && step === "posted" && !note && (
         <p className="mt-1 text-xs text-grey-600">Posted it? Send a screenshot of your post (not the draft) to get paid.</p>
       )}

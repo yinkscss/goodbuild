@@ -281,7 +281,7 @@ describe("the follow-on-X bonus", () => {
 });
 
 describe("the share-on-X bonus (D216)", () => {
-  const posted = () => scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "confidence": "high"}' }]).client;
+  const posted = () => scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "names_app": true, "recent": true, "author": "tobi", "confidence": "high"}' }]).client;
   const PNG3 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 7, 7, 7]);
   /** A verified person with one live 28-day app. */
   async function sharer() {
@@ -327,9 +327,9 @@ describe("the share-on-X bonus (D216)", () => {
   it("rejects a draft, sends an unsure answer to the owner, and the owner's late approval pays the day it was posted", async () => {
     await setSwitch("on");
     const { u } = await sharer();
-    const draft = scriptedModel([{ text: '{"posted": false, "tags_goodbuildit": true, "confidence": "high"}' }]).client;
+    const draft = scriptedModel([{ text: '{"posted": false, "tags_goodbuildit": true, "names_app": true, "recent": true, "author": "tobi", "confidence": "high"}' }]).client;
     expect(await claimShareBonus(db, u, PNG, { ...deps(u.root), model: draft })).toEqual({ status: "rejected" });
-    const unsure = scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "confidence": "medium"}' }]).client;
+    const unsure = scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "names_app": true, "recent": true, "author": "tobi", "confidence": "medium"}' }]).client;
     expect(await claimShareBonus(db, u, PNG2, { ...deps(u.root), model: unsure })).toEqual({ status: "pending" });
     expect((await dailyStatus(db, u.id, new Date(), ENV)).sharePending).toBe(true);
     // The follow row is untouched by share claims.
@@ -348,10 +348,41 @@ describe("the share-on-X bonus (D216)", () => {
     expect(await claimShareBonus(db, u, PNG3, { ...deps(u.root), model: posted(), now: later })).toMatchObject({ status: "confirmed" });
   });
 
+  it("rejects an old post, and sends a post whose app name it can't find to the owner", async () => {
+    await setSwitch("on");
+    const { u } = await sharer();
+    const old = scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "names_app": true, "recent": false, "author": "tobi", "confidence": "high"}' }]);
+    expect(await claimShareBonus(db, u, PNG, { ...deps(u.root), model: old.client })).toEqual({ status: "rejected" });
+    // The check is told this person's app name and today's date.
+    const sent = JSON.stringify(old.requests[0].messages[0]);
+    expect(sent).toContain("Brick Blitz");
+    const noName = scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "names_app": false, "recent": true, "author": "tobi", "confidence": "high"}' }]).client;
+    expect(await claimShareBonus(db, u, PNG2, { ...deps(u.root), model: noName })).toEqual({ status: "pending" });
+    const [row] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.status, "pending"));
+    expect(row.verdict).toContain('"author":"tobi"');
+  });
+
+  it("a claim from yesterday still waiting for the owner doesn't block today's", async () => {
+    await setSwitch("on");
+    const { u } = await sharer();
+    const yesterday = new Date(Date.now() - 25 * 3_600_000);
+    expect(await claimShareBonus(db, u, PNG, { ...deps(u.root), model: null, now: yesterday })).toEqual({ status: "pending" });
+    const d = { ...deps(u.root), model: posted() };
+    expect(await claimShareBonus(db, u, PNG2, d)).toMatchObject({ status: "confirmed", naira: 75 });
+    expect(d.chain.sent).toHaveLength(1);
+    // Today's own pending claim still waits as one.
+    const { u: v } = await sharer();
+    const fresh = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, ...Array.from(randomUUID(), (c) => c.charCodeAt(0))]);
+    expect(await claimShareBonus(db, v, fresh(), { ...deps(v.root), model: null })).toEqual({ status: "pending" });
+    expect(await claimShareBonus(db, v, fresh(), { ...deps(v.root), model: null })).toEqual({ status: "pending" });
+    expect(await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.userId, v.id))).toHaveLength(1);
+  });
+
   it("reads the model's answer strictly", () => {
-    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "confidence": "high"}')).toEqual({ posted: true, tags: true, confidence: "high" });
-    expect(parseShareVerdict('{"posted": "yes", "tags_goodbuildit": true, "confidence": "high"}')).toBeNull();
-    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "confidence": 0.9}')).toBeNull();
+    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "names_app": true, "recent": true, "author": "@Tobi", "confidence": "high"}')).toEqual({ posted: true, tags: true, namesApp: true, recent: true, author: "tobi", confidence: "high" });
+    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "confidence": "high"}')).toBeNull();
+    expect(parseShareVerdict('{"posted": "yes", "tags_goodbuildit": true, "names_app": true, "recent": true, "confidence": "high"}')).toBeNull();
+    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "names_app": true, "recent": true, "confidence": 0.9}')).toBeNull();
     expect(parseShareVerdict("sure")).toBeNull();
   });
 });

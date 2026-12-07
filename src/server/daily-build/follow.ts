@@ -99,13 +99,15 @@ export async function askVision(model: ModelClient, system: string, question: st
 export interface ScreenshotSpec {
   kind: "follow_x" | "share_x";
   /** The model's verdict: `pass` pays, `clearlyNo` rejects, anything else waits for the owner. Null: the reply was unusable. */
-  check: (model: ModelClient, image: Uint8Array, mediaType: ImageType) => Promise<{ pass: boolean; clearlyNo: boolean; verdict: string } | null>;
+  check: (model: ModelClient, image: Uint8Array, mediaType: ImageType, ctx: { now: Date; facts: Record<string, string> }) => Promise<{ pass: boolean; clearlyNo: boolean; verdict: string } | null>;
   /** Already earned for this period (paid, in flight, or checked yes but not yet paid). */
   earned: (db: Db, root: string, now: Date) => Promise<boolean>;
   /** Pay it (idempotent). */
   pay: (db: Db, user: { id: string; wallet: string }, root: string, deps: BonusDeps) => Promise<FollowResult>;
-  /** Is the person allowed to claim at all right now? Throws a DailyError when not. */
-  precheck?: (db: Db, user: { id: string; wallet: string }) => Promise<void>;
+  /** Is the person allowed to claim at all right now? Throws a DailyError when not; returns facts the check needs. */
+  precheck?: (db: Db, user: { id: string; wallet: string }) => Promise<Record<string, string>>;
+  /** A daily kind: only today's pending claim waits for the owner; an older one doesn't block today. */
+  daily?: boolean;
 }
 
 const FOLLOW: ScreenshotSpec = {
@@ -152,7 +154,7 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   // Already earned (paid, in flight, or checked yes but not paid because rewards were off, no price or over the day
   // cap): pay now, no new screenshot needed.
   if (await spec.earned(db, root, now)) return spec.pay(db, user, root, deps);
-  await spec.precheck?.(db, user);
+  const facts = (await spec.precheck?.(db, user)) ?? {};
 
   await purgeOldImages(db, now);
   const since = new Date(now.getTime() - 24 * 3_600_000);
@@ -168,7 +170,7 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   const imageHash = createHash("sha256").update(image).digest("hex");
 
   const record = (status: string, verdict: string | null, keep = false) =>
-    db.insert(dailyFollowClaims).values({ userId: user.id, root, kind, status, imageHash, verdict, ...(keep ? { image: new Uint8Array(image), imageType: mediaType } : {}) });
+    db.insert(dailyFollowClaims).values({ userId: user.id, root, kind, status, imageHash, verdict, createdAt: now, ...(keep ? { image: new Uint8Array(image), imageType: mediaType } : {}) });
 
   // The same screenshot already accepted for someone else is somebody's shared picture. A post is new every day, so a
   // share picture already accepted for anyone, this person included, is refused too.
@@ -183,14 +185,14 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   }
 
   // One claim waits for the owner at a time.
-  const [waiting] = await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, kind), eq(dailyFollowClaims.status, "pending"))).orderBy(desc(dailyFollowClaims.createdAt)).limit(1);
-  if (waiting) return { status: "pending" };
+  const [waiting] = await db.select({ createdAt: dailyFollowClaims.createdAt }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, kind), eq(dailyFollowClaims.status, "pending"))).orderBy(desc(dailyFollowClaims.createdAt)).limit(1);
+  if (waiting && (!spec.daily || gdDayKey(waiting.createdAt) === gdDayKey(now))) return { status: "pending" };
   if (!deps.model) {
     await record("pending", "no AI key; waiting for the owner", true);
     return { status: "pending" };
   }
 
-  const result = await spec.check(deps.model, image, mediaType);
+  const result = await spec.check(deps.model, image, mediaType, { now, facts });
   if (!result) {
     await record("error", "the check could not run");
     return { status: "error" };

@@ -107,6 +107,12 @@ describe("BonusCards", () => {
       expect(onClaimed).toHaveBeenCalled();
     });
 
+    it("lets someone who already posted go straight to the upload", async () => {
+      render(<BonusCards status={status({ ...done, shareApp: app })} />);
+      await userEvent.click(screen.getByRole("button", { name: "Already posted today? Upload a screenshot" }));
+      expect(screen.getByRole("button", { name: "Upload screenshot" })).toBeInTheDocument();
+    });
+
     it("shows Paid today, or that today's screenshot is being looked at", () => {
       const { unmount } = render(<BonusCards status={status({ ...done, shareApp: app, sharePaidToday: true })} />);
       expect(screen.getByText("Paid today")).toBeInTheDocument();
