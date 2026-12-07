@@ -71,4 +71,50 @@ describe("BonusCards", () => {
     render(<BonusCards status={status({ verified: false, doneToday: true })} />);
     expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();
   });
+
+  describe("post about your build on X (D216)", () => {
+    const app = { name: "Brick Blitz", url: "https://brick-blitz.goodbuildit.xyz" };
+    const done = { bonusesClaimed: ["follow_x"] };
+
+    it("isn't shown without a live 28-day app", () => {
+      render(<BonusCards status={status(done)} />);
+      expect(screen.queryByText(/Post about your build on X/)).toBeNull();
+    });
+
+    it("offers ready-made posts that open X filled in, then takes a screenshot of the post and pays", async () => {
+      const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response(JSON.stringify({ status: "confirmed", amountGd: 490 }), { status: 200 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const onClaimed = vi.fn();
+      render(<BonusCards status={status({ ...done, shareApp: app, completed: [{ day: 3, projectId: "p", gdDay: "2026-12-07", deployed: null }] })} onClaimed={onClaimed} />);
+      expect(screen.getByText(/\+₦75 a day/)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Post" }));
+      const posts = screen.getAllByRole("link");
+      expect(posts).toHaveLength(3);
+      for (const post of posts) {
+        const href = post.getAttribute("href")!;
+        expect(href.startsWith("https://x.com/intent/post?text=")).toBe(true);
+        const text = decodeURIComponent(href.slice("https://x.com/intent/post?text=".length));
+        expect(text).toContain("@goodbuildit");
+        expect(text).toContain(app.url);
+        expect(text).toContain(app.name);
+        expect(post).toHaveAttribute("target", "_blank");
+      }
+      posts[0].addEventListener("click", (e) => e.preventDefault());
+      await userEvent.click(posts[0]);
+      await userEvent.upload(screen.getByLabelText("Screenshot of your post"), new File([new Uint8Array([1])], "post.png", { type: "image/png" }));
+      expect(fetchMock).toHaveBeenCalledWith("/api/daily/bonus/share", expect.objectContaining({ method: "POST" }));
+      expect(await screen.findByText("Paid today")).toBeInTheDocument();
+      expect(onClaimed).toHaveBeenCalled();
+    });
+
+    it("shows Paid today, or that today's screenshot is being looked at", () => {
+      const { unmount } = render(<BonusCards status={status({ ...done, shareApp: app, sharePaidToday: true })} />);
+      expect(screen.getByText("Paid today")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+      unmount();
+      render(<BonusCards status={status({ ...done, shareApp: app, sharePending: true })} />);
+      expect(screen.getByText(/looking at today's screenshot/)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Post" })).toBeNull();
+    });
+  });
 });

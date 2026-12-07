@@ -9,6 +9,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 vi.mock("server-only", () => ({}));
 
 import { scriptedModel } from "@/server/agent/fake-model";
+import { gdDayKey } from "@/server/credits/free-grants";
 import { createTestDb, type Db } from "@/server/db/client";
 import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
 import { hackathonEntries } from "@/server/db/hackathon-schema";
@@ -22,6 +23,7 @@ import { claimHackathonPostBonus } from "./hackathon-bonus";
 import { claimFollowBonus, decideFollowClaim, followClaimImage, listFollowClaims, parseVerdict, purgeOldImages } from "./follow";
 import type { RewardChain } from "./payout";
 import { dailyStatus } from "./service";
+import { claimShareBonus, parseShareVerdict } from "./share";
 
 const ENV = { DAILY_BUILD: "on" };
 const signer = privateKeyToAccount(generatePrivateKey());
@@ -275,5 +277,81 @@ describe("the follow-on-X bonus", () => {
     expect(parseVerdict('{"follows": true, "handle_seen": "goodbuildit", "confidence": 0.9}')).toMatchObject({ confidence: "high" });
     expect(parseVerdict('{"follows": "yes", "handle_seen": "goodbuildit", "confidence": "high"}')).toBeNull();
     expect(parseVerdict("nope")).toBeNull();
+  });
+});
+
+describe("the share-on-X bonus (D216)", () => {
+  const posted = () => scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "confidence": "high"}' }]).client;
+  const PNG3 = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 7, 7, 7]);
+  /** A verified person with one live 28-day app. */
+  async function sharer() {
+    const u = await person();
+    const slug = `app-${randomUUID().slice(0, 8)}`;
+    const [p] = await db.insert(projects).values({ ownerId: u.id, name: "Brick Blitz", templateId: "daily:brick-breaker", chainId: 42220 }).returning();
+    await db.insert(publications).values({ projectId: p.id, slug, versionNumber: 1 });
+    return { u, slug };
+  }
+
+  it("pays 75 naira once per GoodDollar day, again the next day, and the status shows it", async () => {
+    await setSwitch("on");
+    const { u, slug } = await sharer();
+    const before = await dailyStatus(db, u.id, new Date(), ENV);
+    expect(before).toMatchObject({ sharePaidToday: false, sharePending: false, shareApp: { name: "Brick Blitz", url: `https://${slug}.localhost` } });
+    const d = { ...deps(u.root), model: posted() };
+    expect(await claimShareBonus(db, u, PNG, d)).toMatchObject({ status: "confirmed", naira: 75, amountGd: Math.round(75 / 0.153) });
+    // A second claim the same day pays nothing more and doesn't need a new check.
+    expect(await claimShareBonus(db, u, PNG2, { ...d, model: null })).toMatchObject({ status: "confirmed" });
+    expect(d.chain.sent).toHaveLength(1);
+    const after = await dailyStatus(db, u.id, new Date(), ENV);
+    expect(after.sharePaidToday).toBe(true);
+    // A daily bonus never shows as "claimed forever".
+    expect(after.bonusesClaimed).not.toContain("share_x");
+    const tomorrow = new Date(Date.now() + 25 * 3_600_000);
+    expect(await claimShareBonus(db, u, PNG2, { ...d, model: posted(), now: tomorrow })).toMatchObject({ status: "confirmed" });
+    expect(d.chain.sent).toHaveLength(2);
+    expect(await db.select().from(dailyRewards).where(eq(dailyRewards.kind, "share_x"))).toHaveLength(2);
+  });
+
+  it("refuses a person with no live 28-day app, and yesterday's screenshot again", async () => {
+    await setSwitch("on");
+    const lone = await person();
+    await expect(claimShareBonus(db, lone, PNG, { ...deps(lone.root), model: posted() })).rejects.toMatchObject({ code: "not_live" });
+    const { u } = await sharer();
+    const d = { ...deps(u.root), model: posted() };
+    await claimShareBonus(db, u, PNG3, d);
+    const tomorrow = new Date(Date.now() + 25 * 3_600_000);
+    expect(await claimShareBonus(db, u, PNG3, { ...d, model: posted(), now: tomorrow })).toEqual({ status: "rejected" });
+    expect(d.chain.sent).toHaveLength(1);
+  });
+
+  it("rejects a draft, sends an unsure answer to the owner, and the owner's late approval pays the day it was posted", async () => {
+    await setSwitch("on");
+    const { u } = await sharer();
+    const draft = scriptedModel([{ text: '{"posted": false, "tags_goodbuildit": true, "confidence": "high"}' }]).client;
+    expect(await claimShareBonus(db, u, PNG, { ...deps(u.root), model: draft })).toEqual({ status: "rejected" });
+    const unsure = scriptedModel([{ text: '{"posted": true, "tags_goodbuildit": true, "confidence": "medium"}' }]).client;
+    expect(await claimShareBonus(db, u, PNG2, { ...deps(u.root), model: unsure })).toEqual({ status: "pending" });
+    expect((await dailyStatus(db, u.id, new Date(), ENV)).sharePending).toBe(true);
+    // The follow row is untouched by share claims.
+    expect((await dailyStatus(db, u.id, new Date(), ENV)).followPending).toBe(false);
+    const [row] = await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.status, "pending"));
+    expect(row.kind).toBe("share_x");
+    expect((await listFollowClaims(db)).find((c) => c.id === row.id)).toMatchObject({ kind: "share_x", attemptsToday: 2 });
+    const later = new Date(Date.now() + 30 * 3_600_000);
+    const d = { ...deps(u.root), now: later };
+    expect(await decideFollowClaim(db, row.id, "approve", "0xAdmin", d)).toMatchObject({ status: "confirmed", naira: 75 });
+    const [paid] = await db.select().from(dailyRewards).where(eq(dailyRewards.kind, "share_x"));
+    expect(paid.gdDay).toBe(gdDayKey(row.createdAt));
+    expect(paid.gdDay).not.toBe(gdDayKey(later));
+    expect(paid.idempotencyKey.endsWith(`:${gdDayKey(row.createdAt)}`)).toBe(true);
+    // The late approval didn't use up the day it was approved on.
+    expect(await claimShareBonus(db, u, PNG3, { ...deps(u.root), model: posted(), now: later })).toMatchObject({ status: "confirmed" });
+  });
+
+  it("reads the model's answer strictly", () => {
+    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "confidence": "high"}')).toEqual({ posted: true, tags: true, confidence: "high" });
+    expect(parseShareVerdict('{"posted": "yes", "tags_goodbuildit": true, "confidence": "high"}')).toBeNull();
+    expect(parseShareVerdict('{"posted": true, "tags_goodbuildit": true, "confidence": 0.9}')).toBeNull();
+    expect(parseShareVerdict("sure")).toBeNull();
   });
 });

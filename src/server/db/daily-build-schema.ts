@@ -240,6 +240,8 @@ export const dailyFollowClaims = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     root: text("root").notNull(),
+    /** "follow_x" (follow us, once ever) or "share_x" (post about your build, once per GoodDollar day; D216). */
+    kind: text("kind").notNull().default("follow_x"),
     status: text("status").notNull(),
     imageHash: text("image_hash").notNull(),
     verdict: text("verdict"),
@@ -251,5 +253,5 @@ export const dailyFollowClaims = pgTable(
     decidedAt: timestamp("decided_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("daily_follow_claims_root").on(t.root, t.createdAt), index("daily_follow_claims_hash").on(t.imageHash)],
+  (t) => [index("daily_follow_claims_root").on(t.root, t.createdAt), index("daily_follow_claims_hash").on(t.imageHash), index("daily_follow_claims_kind_root").on(t.kind, t.root, t.createdAt)],
 );

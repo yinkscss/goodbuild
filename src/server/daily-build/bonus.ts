@@ -18,15 +18,24 @@ import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, type PayDeps, t
  *                         (`daily-bonus:hackathon_post:<root>:<day>`). See hackathon-bonus.ts.
  *   follow_x        ₦200  for following GoodBuild on X, once per person ever (`daily-bonus:follow_x:<root>`), after a
  *                         screenshot check. See follow.ts.
+ *   share_x         ₦75   for posting on X about their 28-day build and tagging @goodbuildit, once per person per
+ *                         GoodDollar day (`daily-bonus:share_x:<root>:<day>`), after a screenshot check (D216). See follow.ts.
  */
-export const BONUS_KINDS = ["hackathon_post", "follow_x"] as const;
+export const BONUS_KINDS = ["hackathon_post", "follow_x", "share_x"] as const;
+/** Bonuses that can be earned again each GoodDollar day. */
+export const DAILY_BONUS_KINDS: readonly BonusKind[] = ["hackathon_post", "share_x"];
 export type BonusKind = (typeof BONUS_KINDS)[number];
 
 type Env = Record<string, string | undefined>;
-const bonusNaira = (kind: BonusKind, env: Env): number => {
-  const raw = kind === "hackathon_post" ? env.DAILY_BONUS_HACKATHON_NAIRA : env.DAILY_BONUS_FOLLOW_NAIRA;
+const NAIRA: Record<BonusKind, { env: string; fallback: number }> = {
+  hackathon_post: { env: "DAILY_BONUS_HACKATHON_NAIRA", fallback: 15 },
+  follow_x: { env: "DAILY_BONUS_FOLLOW_NAIRA", fallback: 200 },
+  share_x: { env: "DAILY_BONUS_SHARE_NAIRA", fallback: 75 },
+};
+export const bonusNaira = (kind: BonusKind, env: Env): number => {
+  const raw = env[NAIRA[kind].env];
   const n = Number(raw);
-  return raw?.trim() && Number.isFinite(n) && n > 0 ? n : kind === "hackathon_post" ? 15 : 200;
+  return raw?.trim() && Number.isFinite(n) && n > 0 ? n : NAIRA[kind].fallback;
 };
 
 export interface BonusDeps extends PayDeps {
@@ -34,19 +43,20 @@ export interface BonusDeps extends PayDeps {
   now?: Date;
 }
 
-export const bonusKey = (kind: BonusKind, root: string, gdDay?: string) => `daily-bonus:${kind}:${root.toLowerCase()}${kind === "hackathon_post" && gdDay ? `:${gdDay}` : ""}`;
+export const bonusKey = (kind: BonusKind, root: string, gdDay?: string) => `daily-bonus:${kind}:${root.toLowerCase()}${DAILY_BONUS_KINDS.includes(kind) && gdDay ? `:${gdDay}` : ""}`;
 
 /**
  * Pay a bonus that has already been earned. Idempotent: a second call returns the first one's row (and resends it if it
  * was signed but not mined), never a second payment. A bonus that can't be paid right now (rewards off, no price, over
  * the day cap) is not recorded, so the person can claim again later.
  */
-export async function payBonus(db: Db, user: { id: string; wallet: string }, root: string, kind: BonusKind, deps: BonusDeps): Promise<PayResult & { kind: BonusKind; naira: number }> {
+export async function payBonus(db: Db, user: { id: string; wallet: string }, root: string, kind: BonusKind, deps: BonusDeps, earnedOn?: string): Promise<PayResult & { kind: BonusKind; naira: number }> {
   const env = deps.env ?? process.env;
   const now = deps.now ?? new Date();
   const s = dailySettings(env);
   const naira = bonusNaira(kind, env);
-  const gdDay = gdDayKey(now);
+  // A daily bonus the owner approves later still belongs to the day it was earned (`earnedOn`), so it never uses up the next day's.
+  const gdDay = earnedOn ?? gdDayKey(now);
   const key = bonusKey(kind, root, gdDay);
 
   const prepared = await db.transaction(async (raw) => {

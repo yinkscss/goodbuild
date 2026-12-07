@@ -10,16 +10,16 @@ import { listFollowClaims } from "@/server/daily-build/follow";
 import { loadSession } from "@/server/home-data";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 
-export const metadata: Metadata = { title: "Follow claims · GoodBuild", robots: { index: false } };
+export const metadata: Metadata = { title: "X claims · GoodBuild", robots: { index: false } };
 
 const when = (d: Date) => d.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" });
 
-/** The owner's review of X-follow screenshots the model couldn't settle (D209). Only wallets in ADMIN_WALLETS see it; everyone else gets a 404. */
+/** The owner's review of X screenshots the model couldn't settle: follows (D209) and daily share posts (D216). Only wallets in ADMIN_WALLETS see it; everyone else gets a 404. */
 export default function FollowClaimsPage() {
   return (
     <AppShell active="settings" width="max-w-[900px]">
       <p className="eyebrow">Daily build admin</p>
-      <h1 className="display mt-3 text-[32px] font-extrabold sm:text-[44px]">Follow claims</h1>
+      <h1 className="display mt-3 text-[32px] font-extrabold sm:text-[44px]">X claims</h1>
       <Suspense fallback={<div className="skeleton mt-8 h-[320px] rounded-card motion-reduce:animate-none" />}>
         <Claims />
       </Suspense>
@@ -38,7 +38,7 @@ async function Claims() {
         <li key={c.id} className="min-w-0 rounded-card bg-surface p-4 shadow-card">
           <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <p className="min-w-0 truncate text-sm font-semibold">
-              {c.name ?? "No name"} <span className="font-normal text-grey-600">· {shortAddress(c.wallet)}</span>
+              <span className="text-violet">{c.kind === "share_x" ? "Shared a post" : "Followed"}</span> · {c.name ?? "No name"} <span className="font-normal text-grey-600">· {shortAddress(c.wallet)}</span>
             </p>
             <p className="text-xs text-grey-600">
               {c.status === "pending" ? "Waiting" : "Rejected"} · {when(c.createdAt)} · {c.attemptsToday} of 3 tries today

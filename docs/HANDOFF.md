@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## ₦75 a day for posting on X about your build (7 Dec 2026, D216, branch `claude/tweet-incentive-jira-fix-4d7ee2`)
+- Bonus card row "Post about your build on X" (`src/components/daily/bonus-card.tsx`, `ShareRow`): three ready-made posts open X filled in, then a screenshot upload to `/api/daily/bonus/share`. Server: `src/server/daily-build/share.ts` on the shared screenshot engine in `follow.ts`; kind `share_x` in `bonus.ts`, keyed per GoodDollar day. Status gains `sharePaidToday`, `sharePending`, `shareApp`. Migration `0048_screenshot_claim_kind` (`pnpm db:migrate`). Owner reviews both kinds at `/hackathon/admin/follow-claims`.
+- Tests: `bonus.test.ts` (share describe), `bonus-card.test.tsx`. **Not verified:** the vision check on real X screenshots, the row on a phone.
+
 ## App use, funnel and coming back on /stats; mainnet verification retries (7 Dec 2026, D213, branch `claude/close-mentor-gaps`)
 - `src/server/stats/app-activity.ts` (Celoscan counts per mainnet contract, table `contract_activity`), `src/server/deploy/verify-sweep.ts` (retry with backoff, `deployments.verify_attempts`/`verify_checked_at`), both run from `scripts/worker.ts`. `loadPublicStats` gains `funnel`, `retention`, `builds.buildsFailed`, `mainnet.appUsage` and `contracts[].usedByOthers`; `/stats` shows them. Migration `0046_app_activity_verify_retry` (`pnpm db:migrate`). Hackathon and landing copy fixes.
 - Tests: `app-activity.test.ts`, `verify-sweep.test.ts`, `public-stats.test.ts`. **Not verified:** live Celoscan reads, the sweep on production rows, the page with real data.
