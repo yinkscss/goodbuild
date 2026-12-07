@@ -19,13 +19,17 @@ export interface Allocation {
 
 const lc = (a: string) => a.toLowerCase();
 
+/** GoodCash's FlowState recipient (D209). Checked as an active council recipient on every plan. */
+export const GOODCASH_RECIPIENT = "0xfb5ded21c08c8cda342f212419c4904b59550599" as Address;
+
 /**
- * GoodCash's recipient address comes from configuration only (FLOWSTATE_GOODCASH_RECIPIENT). Unset or not an address:
- * null, and the plan is 100% GoodBuildIt.
+ * GoodCash's recipient: FLOWSTATE_GOODCASH_RECIPIENT when set, otherwise GOODCASH_RECIPIENT. A set value that is not an
+ * address gives null, and the plan is 100% GoodBuildIt.
  */
 export function goodcashRecipient(env: Record<string, string | undefined> = process.env): Address | null {
   const v = env.FLOWSTATE_GOODCASH_RECIPIENT?.trim();
-  return v && isAddress(v, { strict: false }) ? (lc(v) as Address) : null;
+  if (!v) return GOODCASH_RECIPIENT;
+  return isAddress(v, { strict: false }) ? (lc(v) as Address) : null;
 }
 
 export interface ReallocationInput {
