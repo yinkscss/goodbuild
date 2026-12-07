@@ -2674,3 +2674,10 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
   - Referral pay no longer counts toward `DAILY_DAY_CAP_GD`, and that cap doesn't hold it back (`payKeyed`'s `ownDayLimit`). The day's build rewards and bonuses keep their full 100,000 G$.
   - The per-inviter limit (10 a day) and the total budget (`REFERRAL_PAY_BUDGET_NAIRA`, ₦300,000, about 1,000 friends) are unchanged.
 - **Funding:** at full speed referral pay alone needs about ₦60,000, or about 420,000 G$, a day in the rewards wallet. The low-balance alert still fires.
+
+### D219. No day limit on rewards over everyone; a low rewards wallet alerts the owner instead (7 Dec 2026; decided by the owner; removes `DAILY_DAY_CAP_GD`)
+- **What:** build rewards and bonuses no longer stop when a total for the GoodDollar day is reached. `DAILY_DAY_CAP_GD` is gone from the code, so a value left in the server's environment does nothing. Referral pay keeps its own limits (D218).
+- **Why:** the 100,000 G$ limit (about ₦14,300) ran out within the day. People finished a day and got 0 G$, and the bonuses said "Today's rewards are used up". The owner would rather pay everyone and top up the wallet.
+- **Running low:** the existing Telegram alert (D209) tells the owner when the rewards wallet is under `REWARDS_LOW_GD` (20,000 G$ by default) or 1 CELO, at most once every 6 hours. If the wallet is empty, transfers fail and the payout waits rather than paying anyone twice.
+- **Days already skipped:** a day reward skipped with `day_cap` is paid when that person next opens the 28-day page (`repayCapSkipped`, called from `GET /api/daily`). Bonuses checked yes but not paid were already paid on the person's next tap.
+- **Kept:** `DAILY_PAYOUT_MAX_GD` (the most G$ one payout may be, 6,000 by default), a guard against a wrong price rather than a day limit.

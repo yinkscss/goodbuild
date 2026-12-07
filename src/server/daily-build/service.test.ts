@@ -18,7 +18,7 @@ import type { Completion } from "./contract";
 import { personalise } from "./rename";
 import { dailyCatalogFor } from "./catalog";
 import { dailyModuleFiles } from "./contract-modules";
-import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, startDay, type DailyTx } from "./service";
+import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayCapSkipped, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
@@ -219,10 +219,24 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(rows[0]).toMatchObject({ naira: 250, nonce: 7, status: "confirmed" });
     });
 
-    it("skips with no price, no key, or over the day cap", async () => {
+    it("skips with no price or no key, and has no day limit over everyone (D219)", async () => {
       expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => null, env: ENV })).reason).toBe("no_price");
       expect((await payDay(db, (await counted()).id, { signer: null, chain: chain(), price: async () => 0.153, env: ENV })).reason).toBe("no_rewards_key");
-      expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: { ...ENV, DAILY_DAY_CAP_GD: "10" } })).reason).toBe("day_cap");
+      // The old setting is ignored now.
+      expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: { ...ENV, DAILY_DAY_CAP_GD: "10" } })).status).toBe("confirmed");
+    });
+
+    it("pays a day the old day limit skipped, once", async () => {
+      const c = await counted();
+      const key = `daily-reward:${c.root}:${c.gdDay}`;
+      await db.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: 250, amountWei: "0", ngnPerGd: "0.153", status: "skipped", error: "day_cap" });
+      const d = { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: ENV };
+      const [paid] = await repayCapSkipped(db, c.userId, d);
+      expect(paid.status).toBe("confirmed");
+      expect(await repayCapSkipped(db, c.userId, d)).toEqual([]);
+      const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id));
+      expect(rows).toHaveLength(1);
+      expect(rows[0].status).toBe("confirmed");
     });
   });
 });

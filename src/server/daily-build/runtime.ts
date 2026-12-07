@@ -21,7 +21,7 @@ import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
 import { runTapExtras } from "./tap-extras";
 import { prepareDailyVote, type VoteDeps } from "./vote";
-import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, type completeDay, type DailyTx } from "./service";
+import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, repayCapSkipped, type completeDay, type DailyTx } from "./service";
 
 /** The live wiring the API routes use: Celo, the turn pipeline, the gas wallet and the rewards wallet. */
 
@@ -190,6 +190,15 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }, options: D
 /** Publish the product as an app and plan the vote, after the day is counted and paid (D208). Never throws. */
 export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }, options: DailyTxOptions = {}) =>
   runTapExtras(db, user, done, { vote: voteFor(db, user, options) });
+
+/** Pay this person's days the old day limit skipped (D219). Never throws: it runs beside the page load. */
+export async function repaySkippedDays(db: Db, userId: string): Promise<void> {
+  try {
+    await repayCapSkipped(db, userId, payDeps());
+  } catch (error) {
+    console.error("[daily-build] repay of skipped days failed:", (error as Error).message);
+  }
+}
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });

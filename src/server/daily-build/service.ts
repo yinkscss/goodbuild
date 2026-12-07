@@ -604,7 +604,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
 
   const prepared = await db.transaction(async (raw) => {
     const t = raw as unknown as Db;
-    // One lock for every payout: one nonce sequence for the rewards wallet, and the day cap is counted exactly.
+    // One lock for every payout: one nonce sequence for the rewards wallet.
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
     if (existing) return { row: existing, fresh: false };
@@ -618,10 +618,8 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     if (!price) return skip("no_price");
     const gd = topUpGd(naira, price, s);
     if (gd <= 0) return skip("covered_by_ubi", String(price));
-    const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, c.gdDay), ne(dailyRewards.kind, "referral"), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
+    // No day limit over everyone (D219): a low rewards wallet alerts the owner on Telegram instead (checkRewardsLow).
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
-    if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return skip("day_cap", String(price));
     // The nonce: after anything this wallet already signed, and never below what the chain has seen.
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
@@ -638,6 +636,28 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const sent = await sendSigned(db, row.id, deps);
   await checkRewardsLow(db, deps);
   return sent;
+}
+
+/**
+ * Pay the days that were skipped only because the old day limit over everyone was reached (D219 removed it). The
+ * skipped row is deleted and the day paid as if new, under the same lock, so a second call finds a signed row instead.
+ */
+export async function repayCapSkipped(db: Db, userId: string, deps: PayDeps): Promise<PayResult[]> {
+  const rows = await db
+    .select({ id: dailyRewards.id, completionId: dailyRewards.completionId })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.userId, userId), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), eq(dailyRewards.error, "day_cap")));
+  const results: PayResult[] = [];
+  for (const r of rows) {
+    if (!r.completionId) continue;
+    const removed = await db.transaction(async (raw) => {
+      const t = raw as unknown as Db;
+      await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
+      return t.delete(dailyRewards).where(and(eq(dailyRewards.id, r.id), eq(dailyRewards.status, "skipped"))).returning({ id: dailyRewards.id });
+    });
+    if (removed.length) results.push(await payDay(db, r.completionId, deps));
+  }
+  return results;
 }
 
 /** Broadcast (or re-broadcast) a saved payout and record what the chain says. */

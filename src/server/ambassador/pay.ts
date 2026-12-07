@@ -16,8 +16,7 @@ import type { PayDeps, PayResult } from "@/server/daily-build/service";
  *
  * The human check it replaces is replaced by limits, counted inside the rewards lock so two tabs can't both pass:
  *   REFERRAL_PAY_DAILY_MAX    friends one inviter is paid for per GoodDollar day (10)
- *   REFERRAL_PAY_DAY_FRIENDS  friends paid in all per GoodDollar day (200). Referral pay has this limit of its own and
- *                             is left out of DAILY_DAY_CAP_GD, so it and the build rewards never crowd each other out (D218)
+ *   REFERRAL_PAY_DAY_FRIENDS  friends paid in all per GoodDollar day (200, D218)
  *   REFERRAL_PAY_BUDGET_NAIRA all referral pay ever (₦300,000)
  * Anything over a limit waits and is paid by a later sweep. Earnings inside a payout the owner already accepted
  * ("processing") or paid are never paid again here; open "requested" payouts are closed and paid this way instead.
@@ -63,7 +62,6 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps): Pro
       key: referralPayKey(e.id),
       naira: s.naira,
       gdDay,
-      ownDayLimit: true,
       async precheck(t) {
         // Read again under the lock: an earning the owner already took into a payout is not paid twice.
         const [now] = await t.select({ payoutId: earnings.payoutId }).from(earnings).where(eq(earnings.id, e.id)).limit(1);

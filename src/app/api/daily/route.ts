@@ -6,6 +6,7 @@ import { dailyCatalogFor } from "@/server/daily-build/catalog";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
 import { dailyStatus } from "@/server/daily-build/service";
+import { repaySkippedDays } from "@/server/daily-build/runtime";
 import { gdDayStart } from "@/server/credits/free-grants";
 
 /** How long this page waits for the G$ price. The lookup itself may take up to 8 s when the source is slow. */
@@ -16,6 +17,8 @@ export async function GET() {
   try {
     const session = await requireSession();
     const db = await getDb();
+    // Days skipped by the old day limit (D219) are paid in the background; the next load shows them.
+    void repaySkippedDays(db, session.user.id);
     const status = await dailyStatus(db, session.user.id);
     // The naira value of what they've earned (only here, not in every page's top bar) and when the next day opens.
     // A slow or failed price shows no naira value rather than holding up the page.

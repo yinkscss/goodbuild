@@ -59,7 +59,7 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
 }
 
 /** A check run inside the rewards lock, before signing, with the G$ wei about to go out: a reason not to pay now, or null. */
-export type PayPrecheck = (t: Db, pay: { wei: bigint; dayCapWei: bigint }) => Promise<string | null>;
+export type PayPrecheck = (t: Db, pay: { wei: bigint }) => Promise<string | null>;
 
 /**
  * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
@@ -67,7 +67,7 @@ export type PayPrecheck = (t: Db, pay: { wei: bigint; dayCapWei: bigint }) => Pr
  */
 export async function payKeyed(
   db: Db,
-  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck; ownDayLimit?: boolean },
+  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck },
   deps: PayDeps,
 ): Promise<PayResult & { naira: number }> {
   const { user, root, kind, key, naira, gdDay } = input;
@@ -86,14 +86,9 @@ export async function payKeyed(
     const gd = Math.min(s.payoutMaxGd, Math.round(naira / price));
     if (gd <= 0) return { row: null, skipped: "no_price" };
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    const held = input.precheck ? await input.precheck(t, { wei, dayCapWei: BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18) }) : null;
+    const held = input.precheck ? await input.precheck(t, { wei }) : null;
     if (held) return { row: null, skipped: held };
-    if (!input.ownDayLimit) {
-      // Referral pay has its own day limit (D218) and doesn't count here, so it never crowds out rewards and bonuses.
-      const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, gdDay), ne(dailyRewards.kind, "referral"), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
-      const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
-      if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return { row: null, skipped: "day_cap" };
-    }
+    // No day limit over everyone (D219): a low rewards wallet alerts the owner on Telegram instead.
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(user.wallet), amountWei: wei, nonce });

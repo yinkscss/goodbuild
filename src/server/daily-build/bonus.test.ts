@@ -117,13 +117,13 @@ describe("the hackathon bonus", () => {
     expect((await claimHackathonPostBonus(db, u, d)).status).toBe("confirmed");
   });
 
-  it("is for verified people only, and counts in the day cap", async () => {
+  it("is for verified people only, with no day limit over everyone (D219)", async () => {
     await setSwitch("on");
     const stranger = await person(false);
     await expect(claimHackathonPostBonus(db, stranger, deps(null))).rejects.toMatchObject({ code: "not_verified" });
     const u = await person();
     await enteredWith(u);
-    expect(await claimHackathonPostBonus(db, u, deps(u.root, { env: { ...ENV, DAILY_DAY_CAP_GD: "10" } }))).toMatchObject({ status: "skipped", reason: "day_cap" });
+    expect(await claimHackathonPostBonus(db, u, deps(u.root, { env: { ...ENV, DAILY_DAY_CAP_GD: "10" } }))).not.toMatchObject({ status: "skipped" });
   });
 });
 
