@@ -226,10 +226,25 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: { ...ENV, DAILY_DAY_CAP_GD: "10" } })).status).toBe("confirmed");
     });
 
+    it("waits instead of sending when the rewards wallet can't cover it, then pays once topped up", async () => {
+      const c = await counted();
+      const empty = { ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(0) }) };
+      const alert = vi.fn(async () => true);
+      const r = await payDay(db, c.id, { signer: rewardSigner, chain: empty, price: async () => 0.153, env: ENV, alert });
+      expect(r).toMatchObject({ status: "skipped", reason: "wallet_low" });
+      expect(empty.sent).toHaveLength(0);
+      expect(alert).toHaveBeenCalled();
+      const full = { ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(10) ** BigInt(24) }) };
+      const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: full, price: async () => 0.153, env: ENV, alert });
+      expect(paid.status).toBe("confirmed");
+    });
+
     it("pays a day the old day limit skipped, once", async () => {
       const c = await counted();
       const key = `daily-reward:${c.root}:${c.gdDay}`;
       await db.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: 250, amountWei: "0", ngnPerGd: "0.153", status: "skipped", error: "day_cap" });
+      // No price yet: the row stays as it was, to be tried again.
+      expect((await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: chain(), price: async () => null, env: ENV }))[0].reason).toBe("day_cap");
       const d = { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: ENV };
       const [paid] = await repayCapSkipped(db, c.userId, d);
       expect(paid.status).toBe("confirmed");

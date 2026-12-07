@@ -24,7 +24,7 @@ const num = (v: string | undefined, fallback: number) => {
 
 export const gasLowWei = (env: Env = process.env) => parseEther(String(num(env.GAS_WALLET_LOW_CELO, 2)));
 export const rewardsLowCeloWei = () => parseEther("1");
-export const rewardsLowGdWei = (env: Env = process.env) => parseEther(String(Math.floor(num(env.REWARDS_LOW_GD, 20_000))));
+export const rewardsLowGdWei = (env: Env = process.env) => parseEther(String(Math.floor(num(env.REWARDS_LOW_GD, 100_000))));
 
 /**
  * Take the right to send an alert for this wallet: true for the first caller since `ALERT_EVERY_MS`, false for anyone
