@@ -14,7 +14,7 @@ export type PaymentAction = "airtime" | "cashout";
 /**
  * The most we cover for one payment, after the fee margins (base fee doubled, then ×1.3). A GoodCash cash-out
  * (`G$.transferAndCall` into the router's swap) uses about 1M gas, so its covered amount is about 0.6 CELO at the
- * 200 gwei base fee while it really costs about 0.2 CELO: it needs a higher cap than airtime (D218).
+ * 200 gwei base fee while it really costs about 0.2 CELO: it needs a higher cap than airtime (D219).
  */
 export const PAYMENT_MAX_FEE_WEI: Record<PaymentAction, bigint> = {
   airtime: BigInt("300000000000000000"), // 0.3 CELO

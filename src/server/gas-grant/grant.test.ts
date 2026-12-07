@@ -119,7 +119,7 @@ it("does not apply the sponsorship ceiling to a wallet that already has enough C
   expect(await db.select().from(gasGrants)).toHaveLength(0);
 });
 
-it("covers a GoodCash-sized cash-out (about 0.6 CELO with margins) but keeps airtime at 0.3 CELO (D218)", async () => {
+it("covers a GoodCash-sized cash-out (about 0.6 CELO with margins) but keeps airtime at 0.3 CELO (D219)", async () => {
   const tx = { to: "0x0000000000000000000000000000000000000001" as Address, data: "0x1234" as Hex };
   const estimateGas = async () => BigInt(1_160_000); // × 400 gwei × 1.3 ≈ 0.603 CELO
   const f = fakeChain();
