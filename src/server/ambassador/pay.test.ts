@@ -95,8 +95,14 @@ describe("automatic referral pay (D217)", () => {
     expect((await payReferral(db, ids[2], capped)).reason).toBe("referral_daily_max");
 
     const other = await inviterWith(1);
-    expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_DAY_SHARE: "0.05" }))).reason).toBe("referral_day_total");
+    expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_DAY_FRIENDS: "2" }))).reason).toBe("referral_day_total");
     expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_BUDGET_NAIRA: "700" }))).reason).toBe("referral_budget");
+  });
+
+  it("has its own day limit, outside the rewards wallet's day cap (D218)", async () => {
+    const { ids } = await inviterWith(1);
+    // A day cap smaller than one friend's pay: build rewards' cap doesn't hold referral pay back.
+    expect((await payReferral(db, ids[0], deps({ DAILY_DAY_CAP_GD: "100" }))).status).toBe("confirmed");
   });
 
   it("closes requests not yet accepted and pays them at the new rate, but leaves accepted ones for the owner", async () => {

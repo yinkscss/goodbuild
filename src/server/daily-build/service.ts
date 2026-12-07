@@ -618,7 +618,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     if (!price) return skip("no_price");
     const gd = topUpGd(naira, price, s);
     if (gd <= 0) return skip("covered_by_ubi", String(price));
-    const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, c.gdDay), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
+    const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, c.gdDay), ne(dailyRewards.kind, "referral"), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
     const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
     if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return skip("day_cap", String(price));
