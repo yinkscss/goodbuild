@@ -1,7 +1,7 @@
 import "server-only";
 
 import { and, eq, gte, sql } from "drizzle-orm";
-import { formatEther, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { encodeFunctionData, erc20Abi, formatEther, keccak256, type Address, type Hex, type PublicClient } from "viem";
 
 import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
 import type { Db } from "@/server/db/client";
@@ -35,11 +35,13 @@ const STUCK_AFTER_MS = 10 * 60_000;
 /** Someone else's transfer unmined this long: pause new grants until it lands. */
 const STALL_AFTER_MS = 2 * 60_000;
 const TRANSFER_GAS = BigInt(21_000);
+/** A dollar-coin transfer from the gas wallet (USDm is a proxy token, so more than a plain transfer). */
+const TOKEN_TRANSFER_GAS = BigInt(120_000);
 const CELO_CHAIN_ID = 42220;
 /** Lock ids for pg_advisory_xact_lock. Arbitrary, but fixed and unique to this module. */
 const LOCK_GRANTS = 4_104_201;
 
-export type GrantReason = "hackathon_vote" | "deploy" | "payment";
+export type GrantReason = "hackathon_vote" | "deploy" | "payment" | "fee_coin";
 
 /** What differs between a vote grant and a deploy grant. Everything else (lock, nonce, signing) is shared. */
 export interface GrantRule {
@@ -53,6 +55,11 @@ export interface GrantRule {
   scope: "everyone" | "person";
   /** The most CELO of this reason that may go out per UTC day, over everyone. */
   dayBudgetWei?: bigint;
+  /**
+   * D214: top up an 18-decimal dollar coin (USDm) instead of CELO, for wallets that pay network fees only in
+   * dollar coins (MiniPay). Every amount of the rule (`targetWei`, `dayBudgetWei`) is then in that coin's units.
+   */
+  token?: Address;
 }
 
 const VOTE_RULE: GrantRule = { reason: "hackathon_vote", targetWei: GRANT_TARGET_WEI, planKey: null, dayLimit: GRANTS_PER_DAY, scope: "everyone" };
@@ -83,6 +90,7 @@ export interface GrantSigner {
     maxPriorityFeePerGas: bigint;
     chainId: number;
     type: "eip1559";
+    data?: Hex;
   }): Promise<Hex>;
 }
 
@@ -90,6 +98,10 @@ export interface GrantSigner {
 export interface GrantChain {
   readRoot(wallet: Address): Promise<Address | null>;
   getBalance(address: Address): Promise<bigint>;
+  /** An ERC-20 balance. Needed only for dollar-coin grants (D214). */
+  tokenBalance?(token: Address, address: Address): Promise<bigint>;
+  /** The gas price in a fee currency's own units (Celo's eth_gasPrice takes the fee currency). Dollar-coin grants only. */
+  gasPriceIn?(feeCurrency: Address): Promise<bigint>;
   pendingNonce(address: Address): Promise<number>;
   fees(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
   /** Broadcast. Must not throw for "already known" or "nonce too low": the transaction may already be in. */
@@ -121,6 +133,8 @@ export function viemGrantChain(client: PublicClient): GrantChain {
   return {
     readRoot: (wallet) => readGoodIdRoot(client, wallet),
     getBalance: (address) => client.getBalance({ address }),
+    tokenBalance: (token, address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [address] }),
+    gasPriceIn: async (feeCurrency) => BigInt(await client.request({ method: "eth_gasPrice", params: [feeCurrency] } as never) as string),
     pendingNonce: (address) => client.getTransactionCount({ address, blockTag: "pending" }),
     fees: () => celoFees(client),
     async sendRaw(raw) {
@@ -154,6 +168,13 @@ export async function grantsEnabled(db: Db, key = GAS_GRANTS_KEY): Promise<boole
   }
 }
 
+/** What a rule tops up: CELO, or its dollar coin (D214). */
+function balanceFor(chain: GrantChain, rule: GrantRule, address: Address): Promise<bigint> {
+  if (!rule.token) return chain.getBalance(address);
+  if (!chain.tokenBalance) throw new GasGrantError("We can’t cover network fees right now. Message us on Telegram and we’ll help.", "off");
+  return chain.tokenBalance(rule.token, address);
+}
+
 const SLOW = "The network is slow right now. Please wait a minute, then review your vote again. Nothing was charged.";
 
 /**
@@ -170,7 +191,7 @@ export async function ensureGas(
 ): Promise<GrantOutcome> {
   const wallet = user.wallet.toLowerCase() as Address;
   const { chain } = deps;
-  if ((await chain.getBalance(wallet)) >= needWei) return { kind: "enough" };
+  if ((await balanceFor(chain, rule, wallet)) >= needWei) return { kind: "enough" };
 
   const root = (await chain.readRoot(wallet))?.toLowerCase();
   if (!root) throw new GasGrantError("Verify with GoodDollar first, then we can cover your network fee.", "not_verified", false);
@@ -208,19 +229,27 @@ async function claimAndSign(
   const dayStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
 
   // Chain reads first, outside the transaction, so the lock is held only briefly.
-  const [fees, chainNonce, gasBalance, balance, rootAgain] = await Promise.all([
+  const token = a.rule.token;
+  const [fees, chainNonce, gasBalance, balance, rootAgain, fundCoins] = await Promise.all([
     chain.fees(),
     chain.pendingNonce(signer.address),
     chain.getBalance(signer.address),
-    chain.getBalance(a.wallet),
+    balanceFor(chain, a.rule, a.wallet),
     chain.readRoot(a.wallet),
+    token ? balanceFor(chain, a.rule, signer.address) : Promise.resolve(BigInt(0)),
   ]);
   if (rootAgain?.toLowerCase() !== a.root) throw new GasGrantError("Verify with GoodDollar first, then we can cover your network fee.", "not_verified", false);
   if (balance >= a.needWei) return { kind: "enough" };
   const amount = a.rule.targetWei - balance;
-  const cost = amount + TRANSFER_GAS * fees.maxFeePerGas;
+  const gasLimit = token ? TOKEN_TRANSFER_GAS : TRANSFER_GAS;
+  // The CELO the gas wallet spends: the amount itself (CELO grants only) plus the transfer's own fee.
+  const cost = (token ? BigInt(0) : amount) + gasLimit * fees.maxFeePerGas;
   if (gasBalance < cost) {
     await alertWalletLow(db, { wallet: "gas", low: true, message: `GoodBuild: gas wallet out of CELO — ${formatEther(gasBalance)} left, so grants are paused. Top up ${signer.address}.`, send: deps.alert }).catch(() => {});
+    throw new GasGrantError("Our network-fee fund is empty right now. Message us on Telegram and we’ll top it up.", "empty");
+  }
+  if (token && fundCoins < amount) {
+    await deps.alert(`GoodBuild: gas wallet is out of USDm for MiniPay network fees — ${formatEther(fundCoins)} USDm left. Send USDm (${token}) on Celo to ${signer.address}.`).catch(() => {});
     throw new GasGrantError("Our network-fee fund is empty right now. Message us on Telegram and we’ll top it up.", "empty");
   }
 
@@ -275,10 +304,11 @@ async function claimAndSign(
     if (used !== null) top = Math.max(top ?? -1, Number(used));
     const nonce = Math.max(chainNonce, top === null ? 0 : top + 1);
     const raw = await signer.signTransaction({
-      to: a.wallet,
-      value: amount,
+      ...(token
+        ? { to: token, value: BigInt(0), data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [a.wallet, amount] }) }
+        : { to: a.wallet, value: amount }),
       nonce,
-      gas: TRANSFER_GAS,
+      gas: gasLimit,
       maxFeePerGas: fees.maxFeePerGas,
       maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
       chainId: CELO_CHAIN_ID,

@@ -63,19 +63,37 @@ export function formatWalletTransactionRequest<T extends Record<string, unknown>
   return { ...legacyRequest, ...walletTransactionOptions(externalId, feeCurrency) };
 }
 
+/**
+ * D214: the provider's error code and name, plus its message with every hex value and long number taken out, so the
+ * log says why MiniPay refused without holding an address, calldata or amount.
+ */
+export function walletErrorDetail(error: unknown): string {
+  const parts: string[] = [];
+  let e: unknown = error;
+  for (let i = 0; e && i < 4; i++) {
+    const v = e as { code?: unknown; name?: unknown; shortMessage?: unknown; message?: unknown; details?: unknown; cause?: unknown };
+    const text = [v.name, v.code, v.details ?? v.shortMessage ?? v.message].filter((x) => typeof x === "string" || typeof x === "number").join(" ");
+    if (text) parts.push(text);
+    e = v.cause;
+  }
+  return parts.join(" | ").replace(/0x[0-9a-fA-F]+/g, "0x…").replace(/\d{7,}/g, "#").replace(/\s+/g, " ").slice(0, 300);
+}
+
 /** Turn MiniPay's provider error into a safe, actionable message; never surface raw calldata or wallet arguments. */
 export function walletTransactionError(error: unknown, externalId: ExternalWalletId | undefined): string | null {
   if (externalId !== "minipay") return null;
   const value = error as { shortMessage?: string; message?: string; cause?: { shortMessage?: string; message?: string } };
   const text = [value?.shortMessage, value?.message, value?.cause?.shortMessage, value?.cause?.message].filter(Boolean).join(" ").toLowerCase();
   if (["user rejected", "denied", "rejected the request", "cancel"].some((part) => text.includes(part))) return "You cancelled it in MiniPay. No transaction was confirmed. (MP-CANCEL)";
-  if (["insufficient funds", "gas required exceeds", "fee currency"].some((part) => text.includes(part)) || (text.includes("not enough") && (text.includes("celo") || text.includes("gas")))) return "Add a little CELO or a supported dollar coin for the network fee, then try again. (MP-FEE)";
+  if (["insufficient funds", "gas required exceeds", "fee currency"].some((part) => text.includes(part)) || (text.includes("not enough") && (text.includes("celo") || text.includes("gas")))) return "Add a few cents of USDT, USDC or USDm in MiniPay for the network fee, then try again. (MP-FEE)";
   if (["estimate", "internal error", "rpc", "provider"].some((part) => text.includes(part))) return "MiniPay couldn't prepare this Celo transaction. Check your connection and fee balance, then try again. (MP-PREPARE)";
   return "MiniPay couldn't send this Celo transaction. Check your connection and try again. (MP-SEND)";
 }
 
-async function optionsFor(wallet: WalletState | null | undefined, chain: Chain, account: Address, readBalance?: MiniPayBalanceReader): Promise<Address | null> {
+async function optionsFor(wallet: WalletState | null | undefined, chain: Chain, account: Address, readBalance?: MiniPayBalanceReader, preferred?: unknown): Promise<Address | null> {
   if (wallet?.externalId !== "minipay") return null;
+  // D214: the server just covered the fee in this coin, so ask MiniPay to pay with it.
+  if (typeof preferred === "string" && /^0x[0-9a-fA-F]{40}$/.test(preferred)) return preferred as Address;
   const publicClient = createPublicClient({ chain, transport: http() });
   const feeCurrency = await miniPayFeeCurrency(
     chain.id,
@@ -85,6 +103,14 @@ async function optionsFor(wallet: WalletState | null | undefined, chain: Chain, 
   return feeCurrency;
 }
 
+/** A fee-currency hint is only for MiniPay: other wallets get the request without it. */
+function withoutFeeHint<T extends Record<string, unknown>>(request: T): T {
+  if (!("feeCurrency" in request)) return request;
+  const rest = { ...request };
+  delete rest.feeCurrency;
+  return rest;
+}
+
 /** Send a contract write with the connected wallet's safe transaction format. */
 export async function writeWalletContract(
   client: WalletClient,
@@ -92,8 +118,8 @@ export async function writeWalletContract(
   request: WalletWriteRequest,
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
-  const options = await optionsFor(wallet, request.chain, request.account, readBalance);
-  if (wallet?.externalId !== "minipay") return client.writeContract(request as never);
+  const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
+  if (wallet?.externalId !== "minipay") return client.writeContract(withoutFeeHint(request) as never);
   return client.writeContract(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
 }
 
@@ -104,7 +130,7 @@ export async function sendWalletTransaction(
   request: WalletSendRequest,
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
-  const options = await optionsFor(wallet, request.chain, request.account, readBalance);
-  if (wallet?.externalId !== "minipay") return client.sendTransaction(request as never);
+  const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
+  if (wallet?.externalId !== "minipay") return client.sendTransaction(withoutFeeHint(request) as never);
   return client.sendTransaction(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
 }

@@ -3,7 +3,7 @@ import { celo } from "viem/chains";
 import type { WalletClient } from "viem";
 
 import { STABLECOINS } from "@/config/stablecoins";
-import { formatWalletTransactionRequest, miniPayFeeCurrency, walletTransactionError, walletTransactionOptions, writeWalletContract } from "./wallet-transactions";
+import { formatWalletTransactionRequest, miniPayFeeCurrency, sendWalletTransaction, walletErrorDetail, walletTransactionError, walletTransactionOptions, writeWalletContract } from "./wallet-transactions";
 
 describe("MiniPay wallet transactions", () => {
   const account = "0x00000000000000000000000000000000000000aa" as const;
@@ -71,5 +71,31 @@ describe("MiniPay wallet transactions", () => {
 
     expect(message).toContain("MP-PREPARE");
     expect(message).not.toContain("secret-calldata");
+  });
+
+  it("pays with the coin the server covered the fee in, whatever else the wallet holds (D214)", async () => {
+    const sendTransaction = vi.fn(async () => "0xhash" as const);
+    const client = { sendTransaction } as unknown as WalletClient;
+    const usdm = STABLECOINS[42220].USDM.feeCurrency;
+    const readBalance = vi.fn(async () => BigInt(10) ** BigInt(9));
+    await sendWalletTransaction(client, { externalId: "minipay" } as never, { account, chain: celo, to: account, data: "0x12", feeCurrency: usdm }, readBalance);
+    expect(sendTransaction).toHaveBeenCalledWith(expect.objectContaining({ type: "legacy", feeCurrency: usdm }));
+  });
+
+  it("drops the fee-coin hint for wallets other than MiniPay", async () => {
+    const sendTransaction = vi.fn(async () => "0xhash" as const);
+    const client = { sendTransaction } as unknown as WalletClient;
+    await sendWalletTransaction(client, { externalId: "metamask" } as never, { account, chain: celo, to: account, data: "0x12", feeCurrency: STABLECOINS[42220].USDM.feeCurrency });
+    expect(sendTransaction.mock.calls[0][0]).not.toHaveProperty("feeCurrency");
+  });
+
+  it("keeps MiniPay's error code and reason but not addresses or amounts", () => {
+    const error = { name: "InternalRpcError", code: -32603, shortMessage: "An internal error was received.", cause: { message: "gas estimation failed for 0x00000000000000000000000000000000000000aa: insufficient balance 123456789 in fee currency" } };
+    const detail = walletErrorDetail(error);
+    expect(detail).toContain("InternalRpcError");
+    expect(detail).toContain("-32603");
+    expect(detail).toContain("insufficient balance");
+    expect(detail).not.toContain("00aa");
+    expect(detail).not.toContain("123456789");
   });
 });

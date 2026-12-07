@@ -6,7 +6,7 @@ import { celo } from "viem/chains";
 
 import { useClaimUbi } from "@/components/credits/use-claim-ubi";
 import { useAuth } from "@/lib/auth/context";
-import { sendWalletTransaction, walletTransactionError } from "@/lib/auth/wallet-transactions";
+import { sendWalletTransaction, walletErrorDetail, walletTransactionError } from "@/lib/auth/wallet-transactions";
 import { CountError, STILL_CONFIRMING, countDay, recoverDailyBeforeRetry, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
 
 export type StepState = "pending" | "run" | "ok" | "skipped" | "failed";
@@ -224,15 +224,17 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
             mark("live", "run");
             let hash = saved?.projectId === projectId ? saved.hash : null;
             if (!hash) {
-              const prepared = await post("/api/daily/prepare", { projectId });
-              const plan = prepared.json as unknown as { to: `0x${string}`; data: Hex; chainId: number; message?: string };
+              // D214: MiniPay pays fees only in dollar coins, so the server covers the fee in USDm for it.
+              const onMiniPay = auth.wallet?.externalId === "minipay";
+              const prepared = await post("/api/daily/prepare", onMiniPay ? { projectId, wallet: "minipay" } : { projectId });
+              const plan = prepared.json as unknown as { to: `0x${string}`; data: Hex; chainId: number; feeCurrency?: `0x${string}` | null; message?: string };
               if (!prepared.ok) throw new Error(plan.message ?? DEPLOY_RETRY);
               if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
               const connectedWallet = auth.wallet ?? await auth.ensureWallet();
               walletExternalId = connectedWallet.externalId;
               walletSendStarted = true;
               const client = await auth.getWalletClient();
-              hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: plan.to, data: plan.data });
+              hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: plan.to, data: plan.data, ...(plan.feeCurrency ? { feeCurrency: plan.feeCurrency } : {}) });
               walletSendStarted = false;
               // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
               save(wallet, projectId, hash);
@@ -284,7 +286,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
           const code = /\((MP-[A-Z]+)\)/.exec(safeWalletError)?.[1] ?? "MP-SEND";
           const reference = globalThis.crypto?.randomUUID?.().replaceAll("-", "").slice(0, 8).toUpperCase() ?? Math.random().toString(36).slice(2, 10).toUpperCase();
           setError(`${safeWalletError} Reference: ${reference}.`);
-          void post("/api/daily/diagnostic", { reference, code, stage: "send", chainId: celo.id }).catch(() => undefined);
+          void post("/api/daily/diagnostic", { reference, code, stage: "send", chainId: celo.id, detail: walletErrorDetail(e) }).catch(() => undefined);
         } else {
           setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
         }
