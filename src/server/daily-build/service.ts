@@ -479,9 +479,10 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
       .insert(dailyCompletions)
       .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak })
       .returning();
+    let deploymentId: string | null = null;
     if (tx.predicted && tx.plan && tx.contractName) {
       const step = tx.plan.steps.find((s) => s.name === tx.contractName)!;
-      await t.insert(deployments).values({
+      const [dep] = await t.insert(deployments).values({
         projectId: project.id,
         userId: user.id,
         version: project.currentVersion,
@@ -492,18 +493,22 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
         deployer: user.wallet.toLowerCase(),
         txHash: input.txHash.toLowerCase(),
         blockNumber: Number(done.blockNumber),
+        // The creation code is the compiled bytecode followed by the encoded constructor arguments (withConstructorArgs).
+        constructorArgs: `0x${tx.creationCode.slice(step.bytecode.length)}`,
         compilerVersion: tx.plan.compilerVersion,
         evmVersion: tx.plan.evmVersion,
         sourceHash: tx.plan.sourceHash,
         abi: step.abi as unknown[],
-      } as typeof deployments.$inferInsert);
+      } as typeof deployments.$inferInsert).returning({ id: deployments.id });
+      deploymentId = dep?.id ?? null;
     }
     await t.update(projects).set({ status: "deployed" } as Partial<typeof projects.$inferInsert>).where(eq(projects.id, project.id));
-    return row;
+    return { row, deploymentId };
   });
   // The person's own contract address goes into the project's ABI modules, so the preview and any later publish point at it (D212).
   if (tx.predicted) await syncContractModules(db, project.id).catch((error: unknown) => console.warn("[daily-build] address sync failed:", project.id, (error as Error).message));
-  return { completion, naira: nairaFor(completion.streak, dailySettings(env)) };
+  // `deploymentId`: the product contract's row, for the source verification that runs after the reply (verifyDailyDeployment).
+  return { completion: completion.row, deploymentId: completion.deploymentId, naira: nairaFor(completion.row.streak, dailySettings(env)) };
 }
 
 // ---------------------------------------------------------------- recover a day that went on-chain but wasn't counted

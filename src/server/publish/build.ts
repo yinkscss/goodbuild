@@ -34,6 +34,12 @@ export interface BuildInput {
   changeableContract?: boolean;
   /** A link for visitors to report this app, on the main site. */
   reportUrl?: string;
+  /**
+   * The app's contracts are a 28-day product's, still exactly as GoodBuild wrote and tested them (D206's shipped-source
+   * rule, `matchesShippedSource`). They are GoodBuild's own code, so the page doesn't call them unaudited (D218); a
+   * mainnet contract still links to Celoscan.
+   */
+  shippedContracts?: boolean;
   /** Show the "Built with GoodBuild" logo. The owner can turn it off in Settings. Default on. Safety notices (demo, changeable, unaudited contract) stay either way. */
   showBadge?: boolean;
   /** The public id src/lib/db.ts reads from the page. Its presence is also how the helper knows it isn't in the preview. */
@@ -228,6 +234,9 @@ export const hasBar = (hasUndeployedContracts: boolean, changeableContract: bool
 /** What every app with its own contracts tells visitors (GB-02 review): GoodBuild hasn't audited them. The owner can't turn it off. */
 export const UNAUDITED_LABEL = "Unaudited contract";
 
+/** A 28-day product's contract, unchanged from GoodBuild's own code (D218): the page links it to Celoscan without the unaudited label. */
+export const SHIPPED_LABEL = "Contract";
+
 /** The project has contracts of its own (not tests), so its published page says they're unaudited. */
 export const hasOwnContracts = (files: Record<string, string>) => Object.keys(files).some((p) => /^contracts\/.+\.sol$/.test(p) && !p.startsWith("contracts/test/") && !p.endsWith(".t.sol"));
 
@@ -249,7 +258,7 @@ export function mainnetContractAddresses(files: Record<string, string>): string[
  * or unaudited-contract notice, because visitors need to know. With none of those, no bar at all (see hasBar).
  * `unaudited` (D109): the app has its own contracts, which GoodBuild hasn't audited; shown whatever the owner's setting.
  */
-export function bar(hasUndeployedContracts: boolean, reportUrl?: string, changeableContract = false, sameTab = false, showBadge = true, unaudited = false, contractAddresses: string[] = []) {
+export function bar(hasUndeployedContracts: boolean, reportUrl?: string, changeableContract = false, sameTab = false, showBadge = true, unaudited = false, contractAddresses: string[] = [], shipped = false) {
   if (!hasBar(hasUndeployedContracts, changeableContract, showBadge, unaudited)) return "";
   // MiniPay has no tabs, so in a MiniPay app (D88) the bar's links open in the same view.
   const blank = sameTab ? "" : ` target="_blank"`;
@@ -257,7 +266,8 @@ export function bar(hasUndeployedContracts: boolean, reportUrl?: string, changea
   const demo = hasUndeployedContracts ? "Demo: this app's contract isn't deployed yet, so on-chain actions won't work." : "";
   // Mainnet contracts link to Celoscan, so a visitor can read what the address runs (D156).
   const scan = contractAddresses.map((a, i) => `<a href="${escapeHtml(explorerAddressUrl(42220, a))}"${blank} rel="noreferrer" style="color:inherit;text-decoration:underline">${contractAddresses.length > 1 ? `Celoscan ${i + 1}` : "Celoscan"}</a>`);
-  const unauditedNote = unaudited ? [UNAUDITED_LABEL, scan.length ? `(${scan.join(", ")})` : ""].filter(Boolean).join(" ") : "";
+  // GoodBuild's own 28-day contract (D218): no unaudited label, only the Celoscan link.
+  const unauditedNote = unaudited ? [UNAUDITED_LABEL, scan.length ? `(${scan.join(", ")})` : ""].filter(Boolean).join(" ") : shipped && scan.length ? `${SHIPPED_LABEL} (${scan.join(", ")})` : "";
   const notices = [unauditedNote, changeableContract ? CAN_BE_CHANGED_LABEL : "", demo, report].filter(Boolean).join(" · ");
   const note = notices ? `<span style="padding:0 4px">${notices}</span>` : "";
   const logo = `<a href="https://goodbuildit.xyz"${blank} rel="noreferrer" aria-label="Built with GoodBuild" title="Built with GoodBuild" style="display:inline-flex;align-items:center;padding:2px"><img src="${LOGO_32_DATA_URI}" alt="" width="20" height="20" style="display:block;width:20px;height:20px" /></a>`;
@@ -298,11 +308,11 @@ export async function buildPublishedApp(input: BuildInput): Promise<PublishedFil
   const walletMeta = input.walletConnectProjectId ? `<meta name="goodbuild-walletconnect" content="${escapeHtml(input.walletConnectProjectId)}" />\n` : "";
   page = page.replace("</head>", () => `${dataMeta}${walletMeta}<link rel="stylesheet" href="/${cssName}" />\n</head>`);
   const bridge = input.preview?.bridge(js, jsName);
-  const unaudited = hasOwnContracts(files);
-  if (!input.preview) page = page.replace(/<body[^>]*>/, (open) => `${open}\n${bar(input.hasUndeployedContracts, input.reportUrl, input.changeableContract, hasMiniPayKit(files), input.showBadge ?? true, unaudited, mainnetContractAddresses(files))}`);
+  const unaudited = hasOwnContracts(files) && !input.shippedContracts;
+  if (!input.preview) page = page.replace(/<body[^>]*>/, (open) => `${open}\n${bar(input.hasUndeployedContracts, input.reportUrl, input.changeableContract, hasMiniPayKit(files), input.showBadge ?? true, unaudited, mainnetContractAddresses(files), !!input.shippedContracts)}`);
   // The bridge is a classic script, so it is listening before the app's module runs.
   const showBadge = input.showBadge ?? true;
-  const space = input.preview || !hasBar(input.hasUndeployedContracts, !!input.changeableContract, showBadge, unaudited) ? "" : `${barSpace(input.hasUndeployedContracts || !!input.reportUrl || !!input.changeableContract || unaudited)}\n`;
+  const space = input.preview || !hasBar(input.hasUndeployedContracts, !!input.changeableContract, showBadge, unaudited) ? "" : `${barSpace(input.hasUndeployedContracts || !!input.reportUrl || !!input.changeableContract || unaudited || (!!input.shippedContracts && mainnetContractAddresses(files).length > 0))}\n`;
   page = page.replace("</body>", () => `${space}${bridge ? `<script src="/${PREVIEW_BRIDGE_PATH}"></script>\n` : ""}<script type="module" src="/${jsName}"></script>\n</body>`);
 
   const encoder = new TextEncoder();

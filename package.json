@@ -22,6 +22,7 @@
     "funnel": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/funnel-report.ts",
     "margin": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/margin-report.ts",
     "repair:daily-modules": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/repair-daily-contract-modules.ts",
+    "verify:daily-backfill": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/daily-verify-backfill.ts",
     "provider:resume": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/provider-resume.ts",
     "worker": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/worker.ts"
   },

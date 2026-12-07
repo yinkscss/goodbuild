@@ -68,6 +68,19 @@ describe("buildPublishedApp", () => {
     expect(page(await build({}, { showBadge: false }))).not.toContain("data-goodbuild-bar ");
   });
 
+  it("doesn't call a 28-day product's unchanged contract unaudited, and still links it to Celoscan (D218)", async () => {
+    const page = (out: Awaited<ReturnType<typeof build>>) => text(named(out, /^index\.html$/));
+    const files = {
+      "contracts/Pool.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.24;\ncontract Pool {}\n",
+      "src/contracts/Pool.ts": 'export const PoolAddress = { "42220": "0x00000000000000000000000000000000000b0011" } as const;\n',
+    };
+    const shipped = page(await build(files, { shippedContracts: true }));
+    expect(shipped).not.toContain("Unaudited");
+    expect(shipped).toContain("Contract (");
+    expect(shipped).toContain("celoscan.io/address/0x00000000000000000000000000000000000b0011");
+    expect(page(await build(files))).toContain("Unaudited contract");
+  });
+
   it("opens the bar's links in a new tab, except in a MiniPay app, which has no tabs (D88)", async () => {
     const page = (out: Awaited<ReturnType<typeof build>>) => text(named(out, /^index\.html$/));
     const bar = (html: string) => html.slice(html.indexOf("<div data-goodbuild-bar "), html.indexOf("</div>", html.indexOf("<div data-goodbuild-bar ")));
