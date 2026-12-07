@@ -2,10 +2,11 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { and, desc, eq, gt, inArray, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
+import { publishedAppsDomain } from "@/lib/published-host";
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { checkpoint, loadFiles, recordUsage } from "@/server/agent/store";
@@ -21,6 +22,7 @@ import type { Db } from "@/server/db/client";
 import { appSettings } from "@/server/db/settings-schema";
 import { dailyCompletions, dailyFollowClaims, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { deployments } from "@/server/db/deploy-schema";
+import { publications } from "@/server/db/publish-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 
@@ -47,7 +49,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image" | "already_counted";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image" | "already_counted" | "not_live";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -100,6 +102,19 @@ async function lastCompletion(db: Db, root: string) {
 
 // ---------------------------------------------------------------- status
 
+/** The person's most recent live 28-day app, for the post: its name and address. Null when none is live. */
+export async function latestLiveDailyApp(db: Db, userId: string, domain = publishedAppsDomain()): Promise<{ name: string; url: string } | null> {
+  const [row] = await db
+    .select({ name: projects.name, slug: publications.slug })
+    .from(publications)
+    .innerJoin(projects, eq(projects.id, publications.projectId))
+    .where(and(eq(projects.ownerId, userId), like(projects.templateId, `${DAILY_TEMPLATE_PREFIX}%`), isNull(publications.unpublishedAt), isNull(publications.disabledAt)))
+    .orderBy(desc(publications.publishedAt))
+    .limit(1);
+  return row ? { name: row.name, url: `https://${row.slug}.${domain}` } : null;
+}
+
+
 export interface DailyStatus {
   enabled: boolean;
   verified: boolean;
@@ -118,6 +133,12 @@ export interface DailyStatus {
   hackathonPaidToday: boolean;
   /** A follow screenshot is waiting for the owner (no AI check was available). */
   followPending: boolean;
+  /** Today's share-on-X bonus (D216) has been paid or is on its way. */
+  sharePaidToday: boolean;
+  /** A share screenshot from today is waiting for the owner. */
+  sharePending: boolean;
+  /** The live 28-day app the share post is about (the latest), or null when none is live. */
+  shareApp: { name: string; url: string } | null;
   cashOutMinNaira: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
@@ -141,8 +162,13 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
-    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post") : [],
-    followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
+    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x") : [],
+    followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "follow_x"), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
+    sharePaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:share_x:${root}:${today}`)).limit(1))[0]) : false,
+    sharePending: root
+      ? (await db.select({ createdAt: dailyFollowClaims.createdAt }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "share_x"), eq(dailyFollowClaims.status, "pending")))).some((c) => gdDayKey(c.createdAt) === today)
+      : false,
+    shareApp: root ? await latestLiveDailyApp(db, userId) : null,
     hackathonPaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:hackathon_post:${root}:${today}`)).limit(1))[0]) : false,
     cashOutMinNaira: s.cashOutMinNaira,
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),

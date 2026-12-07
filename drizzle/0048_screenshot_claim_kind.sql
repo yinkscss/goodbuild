@@ -1,0 +1,2 @@
+ALTER TABLE "daily_follow_claims" ADD COLUMN "kind" text DEFAULT 'follow_x' NOT NULL;--> statement-breakpoint
+CREATE INDEX "daily_follow_claims_kind_root" ON "daily_follow_claims" USING btree ("kind","root","created_at");

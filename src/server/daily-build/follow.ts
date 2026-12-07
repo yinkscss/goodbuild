@@ -7,6 +7,8 @@ import type { Db } from "@/server/db/client";
 import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
 import { users } from "@/server/db/schema";
 
+import { gdDayKey, gdDayStart } from "@/server/credits/free-grants";
+
 import { bonusKey, payBonus, type BonusDeps } from "./bonus";
 import { dailyBuildEnabled } from "./rules";
 import { DailyError, verifiedRoot } from "./service";
@@ -69,7 +71,8 @@ export function sniffImage(bytes: Uint8Array): ImageType | null {
   return null;
 }
 
-async function askModel(model: ModelClient, image: Uint8Array, mediaType: ImageType): Promise<FollowVerdict | null> {
+/** Ask the vision model one question about the picture and return its raw reply ("" when the call failed). */
+export async function askVision(model: ModelClient, system: string, question: string, image: Uint8Array, mediaType: ImageType): Promise<string | null> {
   const signal = AbortSignal.timeout(CHECK_MS);
   let text = "";
   try {
@@ -80,8 +83,8 @@ async function askModel(model: ModelClient, image: Uint8Array, mediaType: ImageT
       maxTokens: 150,
       signal,
       messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: [{ type: "text", text: "Is the person following @goodbuildit in this screenshot?" }, { type: "image", data: Buffer.from(image).toString("base64"), mediaType, detail: "high" }] },
+        { role: "system", content: system },
+        { role: "user", content: [{ type: "text", text: question }, { type: "image", data: Buffer.from(image).toString("base64"), mediaType, detail: "high" }] },
       ],
     })) {
       if (ev.type === "text") text += ev.delta;
@@ -89,8 +92,37 @@ async function askModel(model: ModelClient, image: Uint8Array, mediaType: ImageT
   } catch {
     return null;
   }
-  return parseVerdict(text);
+  return text;
 }
+
+/** What one kind of screenshot claim needs: how to read the picture, and whether it has already been earned. */
+export interface ScreenshotSpec {
+  kind: "follow_x" | "share_x";
+  /** The model's verdict: `pass` pays, `clearlyNo` rejects, anything else waits for the owner. Null: the reply was unusable. */
+  check: (model: ModelClient, image: Uint8Array, mediaType: ImageType, ctx: { now: Date; facts: Record<string, string> }) => Promise<{ pass: boolean; clearlyNo: boolean; verdict: string } | null>;
+  /** Already earned for this period (paid, in flight, or checked yes but not yet paid). */
+  earned: (db: Db, root: string, now: Date) => Promise<boolean>;
+  /** Pay it (idempotent). */
+  pay: (db: Db, user: { id: string; wallet: string }, root: string, deps: BonusDeps) => Promise<FollowResult>;
+  /** Is the person allowed to claim at all right now? Throws a DailyError when not; returns facts the check needs. */
+  precheck?: (db: Db, user: { id: string; wallet: string }) => Promise<Record<string, string>>;
+  /** A daily kind: only today's pending claim waits for the owner; an older one doesn't block today. */
+  daily?: boolean;
+}
+
+const FOLLOW: ScreenshotSpec = {
+  kind: "follow_x",
+  async check(model, image, mediaType) {
+    const v = parseVerdict((await askVision(model, SYSTEM, "Is the person following @goodbuildit in this screenshot?", image, mediaType)) ?? "");
+    return v ? { pass: verdictPasses(v), clearlyNo: verdictClearlyNo(v), verdict: JSON.stringify(v) } : null;
+  },
+  async earned(db, root) {
+    const [paid] = await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, bonusKey("follow_x", root))).limit(1);
+    const [verified] = await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "follow_x"), eq(dailyFollowClaims.status, "verified"))).limit(1);
+    return Boolean(paid || verified);
+  },
+  pay: (db, user, root, deps) => payKind(db, user, root, "follow_x", deps),
+};
 
 export type FollowResult =
   | { status: "confirmed" | "signed" | "needs_review"; amountGd: number; naira: number; txHash?: string }
@@ -104,24 +136,33 @@ export interface FollowDeps extends BonusDeps {
   model: ModelClient | null;
 }
 
-export async function claimFollowBonus(db: Db, user: { id: string; wallet: string }, image: Uint8Array | null, deps: FollowDeps): Promise<FollowResult> {
+export function claimFollowBonus(db: Db, user: { id: string; wallet: string }, image: Uint8Array | null, deps: FollowDeps): Promise<FollowResult> {
+  return claimScreenshotBonus(db, user, image, deps, FOLLOW);
+}
+
+/**
+ * A screenshot claim of any kind. Rejected and pending tries are counted per kind (3 a day). A picture already accepted
+ * is refused: for follow, if someone else's; for a share, if anyone's, the same person's earlier day included.
+ */
+export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: string }, image: Uint8Array | null, deps: FollowDeps, spec: ScreenshotSpec): Promise<FollowResult> {
   const env = deps.env ?? process.env;
   if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
   const now = deps.now ?? new Date();
   const root = await verifiedRoot(db, user, deps.readIdentity, now);
+  const kind = spec.kind;
 
-  // Already paid (or paid and in flight): nothing more to do, and no more screenshot checks.
-  const [paid] = await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, bonusKey("follow_x", root))).limit(1);
-  const [verified] = await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "verified"))).limit(1);
-  // Checked yes before but not paid (rewards were off, no price, over the day cap): pay now, no new screenshot needed.
-  if (paid || verified) return payFollow(db, user, root, deps);
+  // Already earned (paid, in flight, or checked yes but not paid because rewards were off, no price or over the day
+  // cap): pay now, no new screenshot needed.
+  if (await spec.earned(db, root, now)) return spec.pay(db, user, root, deps);
+  const facts = (await spec.precheck?.(db, user)) ?? {};
 
   await purgeOldImages(db, now);
-  const since = new Date(now.getTime() - 24 * 3_600_000);
+  // A daily kind counts today's tries only, so a bad evening doesn't block the next GoodDollar day.
+  const since = spec.daily ? gdDayStart(now) : new Date(now.getTime() - 24 * 3_600_000);
   const [{ n: tries }] = await db
     .select({ n: count() })
     .from(dailyFollowClaims)
-    .where(and(eq(dailyFollowClaims.root, root), gte(dailyFollowClaims.createdAt, since), inArray(dailyFollowClaims.status, ["rejected", "pending"])));
+    .where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, kind), gte(dailyFollowClaims.createdAt, since), inArray(dailyFollowClaims.status, ["rejected", "pending"])));
   if (tries >= MAX_TRIES_PER_DAY) throw new DailyError("too_many", "That's 3 tries today. Try again tomorrow.");
 
   if (!image || image.length === 0 || image.length > MAX_IMAGE_BYTES) throw new DailyError("bad_image", "Upload a PNG, JPEG or WebP screenshot under 4 MB.");
@@ -130,42 +171,48 @@ export async function claimFollowBonus(db: Db, user: { id: string; wallet: strin
   const imageHash = createHash("sha256").update(image).digest("hex");
 
   const record = (status: string, verdict: string | null, keep = false) =>
-    db.insert(dailyFollowClaims).values({ userId: user.id, root, status, imageHash, verdict, ...(keep ? { image: new Uint8Array(image), imageType: mediaType } : {}) });
+    db.insert(dailyFollowClaims).values({ userId: user.id, root, kind, status, imageHash, verdict, createdAt: now, ...(keep ? { image: new Uint8Array(image), imageType: mediaType } : {}) });
 
-  // The same screenshot already accepted for someone else is somebody's shared picture.
-  const [reused] = await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.imageHash, imageHash), ne(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "verified"))).limit(1);
+  // The same screenshot already accepted for someone else is somebody's shared picture. A post is new every day, so a
+  // share picture already accepted for anyone, this person included, is refused too.
+  const [reused] = await db
+    .select({ id: dailyFollowClaims.id })
+    .from(dailyFollowClaims)
+    .where(and(eq(dailyFollowClaims.imageHash, imageHash), eq(dailyFollowClaims.status, "verified"), ...(kind === "follow_x" ? [ne(dailyFollowClaims.root, root)] : [])))
+    .limit(1);
   if (reused) {
     await record("rejected", "image already used");
     return { status: "rejected" };
   }
 
   // One claim waits for the owner at a time.
-  const [waiting] = await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.status, "pending"))).orderBy(desc(dailyFollowClaims.createdAt)).limit(1);
-  if (waiting) return { status: "pending" };
+  const [waiting] = await db.select({ createdAt: dailyFollowClaims.createdAt }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, kind), eq(dailyFollowClaims.status, "pending"))).orderBy(desc(dailyFollowClaims.createdAt)).limit(1);
+  if (waiting && (!spec.daily || gdDayKey(waiting.createdAt) === gdDayKey(now))) return { status: "pending" };
   if (!deps.model) {
     await record("pending", "no AI key; waiting for the owner", true);
     return { status: "pending" };
   }
 
-  const verdict = await askModel(deps.model, image, mediaType);
-  if (!verdict) {
+  const result = await spec.check(deps.model, image, mediaType, { now, facts });
+  if (!result) {
     await record("error", "the check could not run");
     return { status: "error" };
   }
-  if (!verdictPasses(verdict)) {
-    if (verdictClearlyNo(verdict)) {
-      await record("rejected", JSON.stringify(verdict));
+  if (!result.pass) {
+    if (result.clearlyNo) {
+      await record("rejected", result.verdict);
       return { status: "rejected" };
     }
-    await record("pending", JSON.stringify(verdict), true);
+    await record("pending", result.verdict, true);
     return { status: "pending" };
   }
-  await record("verified", JSON.stringify(verdict));
-  return payFollow(db, user, root, deps);
+  await record("verified", result.verdict);
+  return spec.pay(db, user, root, deps);
 }
 
-async function payFollow(db: Db, user: { id: string; wallet: string }, root: string, deps: BonusDeps): Promise<FollowResult> {
-  const r = await payBonus(db, user, root, "follow_x", deps);
+/** Pay a screenshot bonus. `earnedOn` keeps a daily bonus approved later on the day it was earned. */
+export async function payKind(db: Db, user: { id: string; wallet: string }, root: string, kind: "follow_x" | "share_x", deps: BonusDeps, earnedOn?: string): Promise<FollowResult> {
+  const r = await payBonus(db, user, root, kind, deps, earnedOn);
   return r.status === "skipped" ? { status: "skipped", reason: r.reason, naira: r.naira, amountGd: 0 } : { status: r.status, amountGd: r.amountGd, naira: r.naira, txHash: r.txHash };
 }
 
@@ -177,6 +224,7 @@ export async function purgeOldImages(db: Db, now = new Date()): Promise<void> {
 
 export interface FollowClaimRow {
   id: string;
+  kind: string;
   status: string;
   name: string | null;
   wallet: string;
@@ -191,7 +239,7 @@ export interface FollowClaimRow {
 export async function listFollowClaims(db: Db, now = new Date()): Promise<FollowClaimRow[]> {
   await purgeOldImages(db, now);
   const rows = await db
-    .select({ id: dailyFollowClaims.id, status: dailyFollowClaims.status, root: dailyFollowClaims.root, name: users.displayName, wallet: users.wallet, createdAt: dailyFollowClaims.createdAt, verdict: dailyFollowClaims.verdict, hasImage: sql<boolean>`${dailyFollowClaims.image} is not null` })
+    .select({ id: dailyFollowClaims.id, kind: dailyFollowClaims.kind, status: dailyFollowClaims.status, root: dailyFollowClaims.root, name: users.displayName, wallet: users.wallet, createdAt: dailyFollowClaims.createdAt, verdict: dailyFollowClaims.verdict, hasImage: sql<boolean>`${dailyFollowClaims.image} is not null` })
     .from(dailyFollowClaims)
     .innerJoin(users, eq(users.id, dailyFollowClaims.userId))
     .where(inArray(dailyFollowClaims.status, ["pending", "rejected"]))
@@ -199,12 +247,12 @@ export async function listFollowClaims(db: Db, now = new Date()): Promise<Follow
     .limit(200);
   const since = new Date(now.getTime() - 24 * 3_600_000);
   const counted = await db
-    .select({ root: dailyFollowClaims.root, n: count() })
+    .select({ root: dailyFollowClaims.root, kind: dailyFollowClaims.kind, n: count() })
     .from(dailyFollowClaims)
     .where(and(gte(dailyFollowClaims.createdAt, since), inArray(dailyFollowClaims.status, ["rejected", "pending"])))
-    .groupBy(dailyFollowClaims.root);
-  const tries = new Map(counted.map((c) => [c.root, c.n]));
-  return rows.map(({ root, ...r }) => ({ ...r, attemptsToday: tries.get(root) ?? 0 }));
+    .groupBy(dailyFollowClaims.root, dailyFollowClaims.kind);
+  const tries = new Map(counted.map((c) => [`${c.kind}:${c.root}`, c.n]));
+  return rows.map(({ root, ...r }) => ({ ...r, attemptsToday: tries.get(`${r.kind}:${root}`) ?? 0 }));
 }
 
 /** The pending claim's picture for the owner to look at, or null once it has been decided or purged. */
@@ -227,5 +275,6 @@ export async function decideFollowClaim(db: Db, id: string, action: "approve" | 
     .set({ status: action === "approve" ? "verified" : "rejected", image: null, decidedBy: admin.toLowerCase(), decidedAt: new Date() })
     .where(and(eq(dailyFollowClaims.id, id), eq(dailyFollowClaims.status, "pending")));
   if (action === "reject") return { status: "rejected" };
-  return payFollow(db, person, claim.root, deps);
+  // A share is paid for the GoodDollar day it was posted, however late the owner approves it.
+  return claim.kind === "share_x" ? payKind(db, person, claim.root, "share_x", deps, gdDayKey(claim.createdAt)) : payKind(db, person, claim.root, "follow_x", deps);
 }

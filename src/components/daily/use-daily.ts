@@ -17,6 +17,9 @@ export interface DailyStatusJson {
   hackathonPaidToday?: boolean;
   /** A follow screenshot is waiting for a manual check. */
   followPending?: boolean;
+  sharePaidToday?: boolean;
+  sharePending?: boolean;
+  shareApp?: { name: string; url: string } | null;
   cashOutMinNaira: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }

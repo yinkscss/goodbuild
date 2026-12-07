@@ -209,6 +209,6 @@ export async function payHackathonBonusAfterEntry(db: Db, user: { id: string; wa
 
 export function dailyErrorResponse(error: unknown): { body: { error: string; message: string }; status: number } | null {
   if (!(error instanceof DailyError)) return null;
-  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_entered" ? 403 : error.code === "too_many" ? 429 : error.code === "bad_image" ? 400 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
+  const status = error.code === "off" || error.code === "no_contract" ? 503 : error.code === "not_entered" || error.code === "not_live" ? 403 : error.code === "too_many" ? 429 : error.code === "bad_image" ? 400 : error.code === "not_found" ? 404 : error.code === "pending" ? 202 : 409;
   return { body: { error: error.code, message: error.message }, status };
 }
