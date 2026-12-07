@@ -44,6 +44,8 @@ export interface AirtimeProgress {
   gd?: string;
   txHash?: string;
   waitingForWallet?: boolean;
+  /** The wallet will ask twice: first to allow the G$, then to pay (D215). */
+  twoPrompts?: boolean;
   /** The wallet RPC failed after submission began, so the payment must be checked before another try. */
   uncertain?: boolean;
   recovering?: boolean;
@@ -245,7 +247,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       <ol className="mt-4 grid gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
-          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ payment with Jara" : step.detail;
+          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? (p.twoPrompts ? "Your wallet will ask twice: first to allow the G$, then to pay" : "Confirm in your wallet") : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ payment with Jara" : step.detail;
           return (
             <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
               <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
@@ -503,6 +505,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       const reader = createPublicClient({ chain: celo, transport: http() });
       const allowed = await reader.readContract({ address: CELO.gd, abi: ERC20_ABI, functionName: "allowance", args: [owner, quote.payContract] }).catch(() => BigInt(0));
       if (allowed < gdWei) {
+        if (alive()) set({ kind: "progress", p: (p = { ...p, twoPrompts: true }) });
         // Always the G$ contract we know, never a token address a server names.
         const approveHash = await writeWalletContract(client, connectedWallet, { account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "approve", args: [quote.payContract, gdWei] });
         if (!alive()) return;
@@ -534,7 +537,8 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
         const pending = store<Pending>(PENDING);
         if (pending?.id === quote.id) store(PENDING, null);
       }
-      const text = e instanceof Plain ? e.message : failure!.message;
+      // Before the pay step nothing can have left the wallet (an approve moves no money), so say that plainly.
+      const text = e instanceof Plain ? e.message : quote && !writeStarted && failure!.category === "ambiguous" ? "Nothing was paid. Try again." : failure!.message;
       return set({ kind: "form", form: { ...f, error: text } });
     }
     if (!quote) return;

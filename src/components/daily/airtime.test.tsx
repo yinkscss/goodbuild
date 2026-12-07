@@ -202,6 +202,16 @@ describe("one tap", () => {
     expect(JSON.parse(String(confirm[1].body)).txHash).toBe(TX);
   });
 
+  it("an unclear wallet error while approving says nothing was paid", async () => {
+    await fill();
+    mocks.allowance.mockResolvedValue(BigInt(0));
+    mocks.write.mockRejectedValueOnce(new Error("request timed out"));
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was paid. Try again.");
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+  });
+
   it("a failed approval pays nothing, keeps no pending order, and lets the person try again", async () => {
     await fill();
     mocks.allowance.mockResolvedValue(BigInt(0));
