@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 /** Pieces the cash-out sheet and the airtime step share (D12 light bento). */
 export const BTN = "inline-flex w-full items-center justify-between gap-3 rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none transition-opacity focus-visible:shadow-focus disabled:opacity-40";
-export const CARD = "rounded-[20px] bg-surface p-4 shadow-card";
+export const CARD = "min-w-0 rounded-[20px] bg-surface p-4 shadow-card";
 export const FIELD = "w-full rounded-[14px] bg-canvas px-3.5 py-3 text-[15px] text-ink outline-none focus-visible:shadow-focus";
 
 export function Problem({ text, retry }: { text: string; retry?: () => void }) {
