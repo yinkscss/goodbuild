@@ -330,6 +330,13 @@
       "when": 1796629631810,
       "tag": "0046_app_activity_verify_retry",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1796629691810,
+      "tag": "0047_fee_coin_gas_grants",
+      "breakpoints": true
     }
   ]
 }

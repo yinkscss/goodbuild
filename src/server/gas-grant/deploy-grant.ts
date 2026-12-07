@@ -68,6 +68,19 @@ export async function hasBoughtCredits(db: Db, userId: string): Promise<boolean>
   return Boolean(row);
 }
 
+/**
+ * D214: MiniPay pays network fees only in dollar coins, never CELO (docs.celo.org MiniPay overview: "Do not build
+ * flows that assume a CELO balance"). So a CELO top-up does nothing for a MiniPay wallet. For those, the gas wallet
+ * sends USDm (18 decimals; its own address is its fee currency) and the app names USDm as the fee currency.
+ * Limits are in USDm.
+ */
+export const FEE_COIN_MAX = BigInt("1000000000000000000"); // $1 per deploy
+export const FEE_COIN_DAY_BUDGET = BigInt("10000000000000000000"); // $10 a UTC day, over everyone
+/** MiniPay may treat a few cents as dust and pick another coin, so never top up to less than this. */
+export const FEE_COIN_MIN = BigInt("20000000000000000"); // $0.02
+/** A fee-currency transaction also pays for debiting and crediting the coin (Celo adds about 50,000 to 70,000 gas). */
+const FEE_COIN_EXTRA_GAS = BigInt(100_000);
+
 export function deployRule(plan: DeployFeePlan, needWei: bigint, buyer: boolean, now: Date): GrantRule {
   const day = now.toISOString().slice(0, 10);
   return {
@@ -113,6 +126,52 @@ export async function sponsorDeployFee(
   } catch (error) {
     // Expected refusals (limit, empty, not verified, already used today) carry plain-words messages.
     console.warn("[gas-grant] deploy fee not covered:", (error as Error).message);
+    return "skipped";
+  }
+}
+
+/** The gas of the contracts still to deploy, with the same margin as `estimateDeployFeeWei`. */
+function deployGas(plan: DeployFeePlan): bigint {
+  return estimateDeployFeeWei(plan, BigInt(1));
+}
+
+/**
+ * D214: make sure `user` holds enough USDm to pay `gas` as a MiniPay fee, topping them up from the gas wallet once per
+ * `planKey`. Throws GasGrantError (or a plain Error) when it can't; callers decide whether that blocks anything.
+ */
+export async function ensureFeeCoin(db: Db, user: { id: string; wallet: string }, coin: Address, gas: bigint, planKey: string, dayLimit: number, deps: GrantDeps) {
+  if (!deps.chain.gasPriceIn) throw new Error("this chain can't price fees in USDm");
+  // Doubled, like celoFees does for CELO, so a fee spike between now and the signature is still covered.
+  const price = (await deps.chain.gasPriceIn(coin)) * BigInt(2);
+  let need = (gas + FEE_COIN_EXTRA_GAS) * price;
+  if (need < FEE_COIN_MIN) need = FEE_COIN_MIN;
+  if (need > FEE_COIN_MAX) throw new Error(`fee estimate ${need} USDm units is above the ceiling`);
+  const rule: GrantRule = { reason: "fee_coin", targetWei: need, planKey, dayLimit, scope: "person", dayBudgetWei: FEE_COIN_DAY_BUDGET, token: coin };
+  return ensureGas(db, { id: user.id, wallet: user.wallet as Address }, need, "fee_coin", deps, rule);
+}
+
+/**
+ * D214: the same cover as `sponsorDeployFee`, paid in USDm for a MiniPay wallet. Returns what happened and never
+ * throws. `coin` is USDm on this chain: its token address is also its fee currency.
+ */
+export async function sponsorDeployFeeInCoin(
+  db: Db,
+  user: { id: string; wallet: string },
+  plan: DeployFeePlan,
+  coin: Address,
+  deps: GrantDeps,
+  now = new Date(),
+): Promise<SponsorResult> {
+  try {
+    if (plan.chainId !== 42220) return "skipped";
+    if (plan.steps.every((s) => plan.alreadyDeployed[s.name])) return "skipped";
+    if (!deps.signer || !deps.chain.gasPriceIn || !(await deployGrantsEnabled(db))) return "skipped";
+    const gas = deployGas(plan);
+    const base = deployRule(plan, BigInt(0), await hasBoughtCredits(db, user.id), now);
+    const outcome = await ensureFeeCoin(db, user, coin, gas, `usdm:${base.planKey}`, base.dayLimit, { ...deps, now: () => now, waitMs: deps.waitMs ?? 20_000 });
+    return outcome.kind === "enough" ? "enough" : "granted";
+  } catch (error) {
+    console.warn("[gas-grant] MiniPay deploy fee not covered:", (error as Error).message);
     return "skipped";
   }
 }

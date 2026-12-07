@@ -8,7 +8,7 @@ import { dailyErrorResponse, dailyTransaction } from "@/server/daily-build/runti
 
 export const maxDuration = 60;
 
-const body = z.object({ projectId: z.string().uuid() });
+const body = z.object({ projectId: z.string().uuid(), wallet: z.enum(["minipay"]).optional() });
 
 /** The day's one transaction (`GoodBuildDaily.complete`), with the product contract compiled into it. */
 export async function POST(request: Request) {
@@ -18,7 +18,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return NextResponse.json({ error: "invalid_body" }, { status: 400 });
     const db = await getDb();
     try {
-      return NextResponse.json(await dailyTransaction(db, session.user, parsed.data.projectId));
+      return NextResponse.json(await dailyTransaction(db, session.user, parsed.data.projectId, { wallet: parsed.data.wallet }));
     } catch (error) {
       if (error instanceof DeployError) return NextResponse.json({ error: error.code, message: error.message }, { status: 422 });
       const r = dailyErrorResponse(error);

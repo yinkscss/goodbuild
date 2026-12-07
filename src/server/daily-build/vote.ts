@@ -19,6 +19,11 @@ export interface VoteDeps {
   client: Pick<PublicClient, "getBalance" | "getBlock" | "estimateMaxPriorityFeePerGas" | "readContract" | "getCode" | "simulateContract" | "estimateContractGas">;
   /** Covers the network fee from the gas wallet when the wallet can't pay it. Throws when it can't. */
   ensureGas?: (needWei: bigint) => Promise<void>;
+  /**
+   * D214: a MiniPay wallet pays the fee in USDm, not CELO. `ensure` covers this much gas in USDm (or throws), and the
+   * browser asks MiniPay to pay with `feeCurrency`.
+   */
+  feeCoin?: { feeCurrency: Address; ensure(gas: bigint): Promise<void> };
   env?: Record<string, string | undefined>;
   /** Replaces the live planner in tests. */
   plan?: (wallet: Address) => Promise<VotePlan>;
@@ -29,6 +34,8 @@ export interface VoteForBrowser {
   to: Address;
   data: Hex;
   chainId: number;
+  /** D214: the coin the fee was covered in, for MiniPay. */
+  feeCurrency?: Address;
 }
 
 const strings = (a: Allocation[] | undefined) => a?.map((x) => ({ recipient: x.recipient, amount: String(x.amount) }));
@@ -54,18 +61,21 @@ export async function prepareDailyVote(
     const data = encodeFunctionData({ abi: FLOWSTATE_ABI, functionName: "vote", args: [plan.votes] });
     // The network fee: the gas wallet tops the person up when needed. If it can't, nothing is sent to sign.
     try {
-      const fees = await celoFees(deps.client);
-      const need = plan.gas * fees.maxFeePerGas;
-      if ((await deps.client.getBalance({ address: wallet })) < need) {
-        if (!deps.ensureGas) throw new Error("no gas top-up available");
-        await deps.ensureGas(need);
+      if (deps.feeCoin) await deps.feeCoin.ensure(plan.gas);
+      else {
+        const fees = await celoFees(deps.client);
+        const need = plan.gas * fees.maxFeePerGas;
+        if ((await deps.client.getBalance({ address: wallet })) < need) {
+          if (!deps.ensureGas) throw new Error("no gas top-up available");
+          await deps.ensureGas(need);
+        }
       }
     } catch (e) {
       await finish({ status: "skipped", reason: `no_gas: ${(e as Error).message.slice(0, 160)}`, ...details, planned: strings(plan.votes) });
       return null;
     }
     await finish({ status: "planned", reason: null, ...details, planned: strings(plan.votes) });
-    return { id: row.id, to: FLOWSTATE_COUNCIL, data, chainId: FLOWSTATE_CHAIN_ID };
+    return { id: row.id, to: FLOWSTATE_COUNCIL, data, chainId: FLOWSTATE_CHAIN_ID, ...(deps.feeCoin ? { feeCurrency: deps.feeCoin.feeCurrency } : {}) };
   } catch (e) {
     console.warn("[daily-build] vote planning failed:", (e as Error).message);
     await finish({ status: "failed", reason: (e as Error).message.slice(0, 200) }).catch(() => undefined);

@@ -181,4 +181,27 @@ describe.each(testBackends())("daily build tap extras on $name", (backend) => {
     expect(row.status).toBe("skipped");
     expect(row.reason).toContain("no_gas");
   });
+
+  it("MiniPay: covers the vote's fee in USDm, never checks CELO, and tells the browser which coin pays (D214)", async () => {
+    const u = await newUser();
+    const { done } = await finishDay(u);
+    const usdm = "0x765DE816845861e75A25fCA122bb6898B8B1282a" as Address;
+    const ensure = vi.fn(async () => {});
+    const getBalance = vi.fn(async () => BigInt(0));
+    const client = { getBalance } as unknown as VoteDeps["client"];
+    const planned = await prepareDailyVote(db, u, done.completion, { client, plan: ready(BigInt(90_000)), feeCoin: { feeCurrency: usdm, ensure } });
+    expect(ensure).toHaveBeenCalledWith(BigInt(90_000));
+    expect(getBalance).not.toHaveBeenCalled();
+    expect(planned).toMatchObject({ feeCurrency: usdm });
+  });
+
+  it("MiniPay: a vote whose USDm fee can't be covered is skipped, with nothing to sign", async () => {
+    const u = await newUser();
+    const { done } = await finishDay(u);
+    const out = await prepareDailyVote(db, u, done.completion, { client: fakeClient, plan: ready(), feeCoin: { feeCurrency: "0x765DE816845861e75A25fCA122bb6898B8B1282a", ensure: async () => { throw new Error("fund empty"); } } });
+    expect(out).toBeNull();
+    const [row] = await db.select().from(dailyVotes).where(eq(dailyVotes.completionId, done.completion.id));
+    expect(row.status).toBe("skipped");
+    expect(row.reason).toContain("fund empty");
+  });
 });

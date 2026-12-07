@@ -1,6 +1,6 @@
 import "server-only";
 
-import { createPublicClient, encodeFunctionData, fallback, http, type Address, type Hex } from "viem";
+import { BaseError, createPublicClient, decodeErrorResult, encodeFunctionData, fallback, getAddress, http, type Address, type Hex } from "viem";
 import { celo } from "viem/chains";
 
 import { modelClient } from "@/server/agent";
@@ -8,7 +8,8 @@ import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
-import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, sponsorDeployFee } from "@/server/gas-grant/deploy-grant";
+import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
+import { STABLECOINS } from "@/config/stablecoins";
 import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
@@ -48,16 +49,80 @@ export const prepareFor = (db: Db, user: { id: string; wallet: string }) => (pro
   prepareDay(db, user, projectId, { prepareDeploy: (id, wallet) => prepareDeploy(db, { projectId: id, chainId: CHAIN_ID, wallet }) });
 
 /** The day's transaction for the browser, and the network fee covered from the gas wallet (D157) when the person qualifies. */
-export async function dailyTransaction(db: Db, user: { id: string; wallet: string }, projectId: string) {
+/** GoodBuildDaily's errors, to tell a revert apart before the person's wallet is opened. */
+const DAILY_ERRORS = [
+  { type: "error", name: "NotAdmin", inputs: [] },
+  { type: "error", name: "IsPaused", inputs: [] },
+  { type: "error", name: "BadDay", inputs: [] },
+  { type: "error", name: "DeployFailed", inputs: [] },
+] as const;
+
+const REVERT_WORDS: Record<string, string> = {
+  IsPaused: "The 28-day build is paused for a few minutes. Nothing was sent from your wallet. Try again soon.",
+  BadDay: "This build doesn't match a day of the 28-day build. Nothing was sent from your wallet. Tell support.",
+  DeployFailed: "Celo refused this build's contract, so nothing was sent from your wallet. Tell support and we'll fix it.",
+};
+
+/** The revert data in a viem call error, if the node returned any. */
+function revertData(error: unknown): Hex | null {
+  let found: Hex | null = null;
+  if (error instanceof BaseError) error.walk((e) => {
+    const data = (e as { data?: unknown }).data;
+    if (typeof data === "string" && data.startsWith("0x") && data.length >= 10) found = data as Hex;
+    return false;
+  });
+  return found;
+}
+
+/**
+ * Run the day's transaction as a read first (D214). A transaction that would revert makes MiniPay fail while
+ * preparing it, with a message that doesn't say why, so catch it here and say it in plain words. A node that
+ * can't be reached doesn't block the day: only a clear revert does.
+ */
+export async function checkDailyCall(client: { call(args: { account: Address; to: Address; data: Hex }): Promise<unknown> }, account: Address, to: Address, data: Hex) {
+  try {
+    await client.call({ account, to, data });
+  } catch (error) {
+    const message = (error as Error).message?.toLowerCase() ?? "";
+    const raw = revertData(error);
+    if (!raw && !message.includes("revert")) {
+      console.warn("[daily-build] pre-check skipped, the node didn't answer:", (error as Error).message?.slice(0, 200));
+      return;
+    }
+    let name = "unknown";
+    try {
+      if (raw) name = decodeErrorResult({ abi: DAILY_ERRORS, data: raw }).errorName;
+    } catch {
+      // An error this contract doesn't declare (a constructor revert inside CREATE2 surfaces as DeployFailed).
+    }
+    console.warn("[daily-build] the day's transaction would revert:", name, account);
+    throw new DailyError("deploy_failed", REVERT_WORDS[name] ?? REVERT_WORDS.DeployFailed);
+  }
+}
+
+export interface DailyTxOptions {
+  /** The wallet the person signs with. MiniPay pays network fees only in dollar coins (D214). */
+  wallet?: "minipay";
+}
+
+export async function dailyTransaction(db: Db, user: { id: string; wallet: string }, projectId: string, options: DailyTxOptions = {}) {
   const tx: DailyTx = await prepareFor(db, user)(projectId);
-  await sponsorDeployFee(
-    db,
-    user,
-    { projectId, chainId: CHAIN_ID, sourceHash: tx.plan?.sourceHash ?? `daily:${projectId}`, steps: [{ name: tx.contractName ?? "GoodBuildDaily", bytecodeBytes: Math.max(200, (tx.creationCode.length - 2) / 2) }], alreadyDeployed: {} },
-    gasGrantDeps(),
-  );
   const data: Hex = encodeFunctionData({ abi: DAILY_ABI, functionName: "complete", args: [tx.day, tx.creationCode, tx.salt] });
-  return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted };
+  // Before any grant, so no fee is sent for a transaction that can't succeed.
+  await checkDailyCall(dailyReadClient(), getAddress(user.wallet), tx.to, data);
+  const plan = { projectId, chainId: CHAIN_ID, sourceHash: tx.plan?.sourceHash ?? `daily:${projectId}`, steps: [{ name: tx.contractName ?? "GoodBuildDaily", bytecodeBytes: Math.max(200, (tx.creationCode.length - 2) / 2) }], alreadyDeployed: {} };
+  let feeCurrency: Address | null = null;
+  if (options.wallet === "minipay") {
+    // MiniPay ignores CELO for fees, so cover the fee in USDm and ask MiniPay to pay with it.
+    const usdm = STABLECOINS[CHAIN_ID]?.USDM;
+    if (usdm) {
+      const r = await sponsorDeployFeeInCoin(db, user, plan, usdm.address, gasGrantDeps());
+      if (r !== "skipped") feeCurrency = usdm.feeCurrency;
+    }
+  } else {
+    await sponsorDeployFee(db, user, plan, gasGrantDeps());
+  }
+  return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted, feeCurrency };
 }
 
 /**
@@ -76,7 +141,7 @@ export const completionReader = (daily: Address, hash: Hex) => readCompletion(da
 const findLogs = (daily: Address, account: Address, since: Date) => findCompletions(dailyReadClient() as never, daily, account, since);
 
 /** What the day's reply says once it is counted: paid, and the app published with its vote planned (D208). Never throws past the day. */
-export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>) {
+export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>, options: DailyTxOptions = {}) {
   let reward;
   try {
     reward = await payDay(db, done.completion.id, payDeps());
@@ -85,7 +150,7 @@ export async function payAndExtras(db: Db, user: { id: string; wallet: string },
     reward = { status: "needs_review" as const, amountGd: 0 };
   }
   // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
-  const extras = await tapExtras(db, user, done);
+  const extras = await tapExtras(db, user, done, options);
   return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
 }
 
@@ -100,10 +165,21 @@ export async function recoverAndPay(db: Db, user: { id: string; wallet: string }
  * The FlowState vote that rides along with the build tap (D208): planned here, signed by the person's own wallet.
  * The network fee for it is covered from the gas wallet like the deploy's, within the same per-person daily limit.
  */
-export const voteFor = (db: Db, user: { id: string; wallet: string }) => (completion: { id: string; gdDay: string }) => {
+export const voteFor = (db: Db, user: { id: string; wallet: string }, options: DailyTxOptions = {}) => (completion: { id: string; gdDay: string }) => {
   const client = publicClientFor(FLOWSTATE_CHAIN_ID) as unknown as VoteDeps["client"];
+  // D214: MiniPay pays the vote's fee in USDm, covered once per completion like the CELO top-up below.
+  const usdm = options.wallet === "minipay" && FLOWSTATE_CHAIN_ID === CHAIN_ID ? STABLECOINS[CHAIN_ID]?.USDM : undefined;
+  const feeCoin: VoteDeps["feeCoin"] = usdm
+    ? {
+        feeCurrency: usdm.feeCurrency,
+        ensure: async (gas) => {
+          await ensureFeeCoin(db, user, usdm.address, gas, `usdm:daily-vote:${completion.id}`, DEPLOY_GRANTS_PER_DAY, gasGrantDeps());
+        },
+      }
+    : undefined;
   return prepareDailyVote(db, user, completion, {
     client,
+    ...(feeCoin ? { feeCoin } : {}),
     ensureGas: async (needWei) => {
       const rule = { reason: "deploy" as const, targetWei: needWei, planKey: `daily-vote:${completion.id}`, dayLimit: DEPLOY_GRANTS_PER_DAY, scope: "person" as const, dayBudgetWei: DEPLOY_DAY_BUDGET_WEI };
       await ensureGas(db, user, needWei, "deploy", gasGrantDeps(), rule);
@@ -112,8 +188,8 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }) => (comple
 };
 
 /** Publish the product as an app and plan the vote, after the day is counted and paid (D208). Never throws. */
-export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }) =>
-  runTapExtras(db, user, done, { vote: voteFor(db, user) });
+export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }, options: DailyTxOptions = {}) =>
+  runTapExtras(db, user, done, { vote: voteFor(db, user, options) });
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });
