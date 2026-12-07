@@ -90,7 +90,7 @@ export function useSavedTxRecovery(onCounted: () => void) {
     setRecovering(true);
     void (async () => {
       try {
-        await countDay({ post, wait, projectId: saved.projectId, hash: saved.hash });
+        await countDay({ post, wait, projectId: saved.projectId, hash: saved.hash, ...(auth.wallet?.externalId === "minipay" ? { wallet: "minipay" as const } : {}) });
         save(wallet, saved.projectId, null);
         onCounted();
       } catch (e) {
@@ -136,7 +136,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
         if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
         const connectedWallet = auth.wallet ?? await auth.ensureWallet();
         const client = await auth.getWalletClient();
-        const hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: vote.to, data: vote.data });
+        const hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: vote.to, data: vote.data, ...(vote.feeCurrency ? { feeCurrency: vote.feeCurrency } : {}) });
         await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 120_000 });
         await post("/api/daily/vote", { id: vote.id, txHash: hash });
       } catch (e) {
@@ -218,7 +218,12 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
 
           if (!outcome) {
             // Today's UBI, when it's due: it counts toward the day and never blocks the build.
-            if (!saved) await claimUbi().catch(() => undefined);
+            // D214: in MiniPay with no dollar coin yet, the claim can't pay its fee. It is tried again after the day's
+            // transaction, paid from what is left of the USDm the server covered the day with.
+            let ubiRetry = false;
+            if (!saved) await claimUbi().catch((e: unknown) => {
+              ubiRetry = auth.wallet?.externalId === "minipay" && !/cancel/i.test((e as Error).message ?? "");
+            });
 
             // 3. The one transaction.
             mark("live", "run");
@@ -240,11 +245,12 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
               save(wallet, projectId, hash);
               await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
             }
+            if (ubiRetry) void claimUbi().catch(() => undefined);
             mark("live", "ok");
 
             // 4. The server counts it (once it is a few blocks deep) and pays. The same transaction is asked about until it counts.
             mark("pay", "run");
-            outcome = await countDay({ post, wait, projectId, hash });
+            outcome = await countDay({ post, wait, projectId, hash, ...(auth.wallet?.externalId === "minipay" ? { wallet: "minipay" as const } : {}) });
           }
         }
         if (!outcome) throw new Error("We couldn't count today's build.");

@@ -6,6 +6,8 @@ export interface DailyVotePlan {
   to: `0x${string}`;
   data: Hex;
   chainId: number;
+  /** D214: MiniPay pays the vote's fee in this coin. */
+  feeCurrency?: `0x${string}`;
 }
 
 export interface CountedDay {
@@ -45,14 +47,14 @@ const COUNTED = ["tx_used", "done_today", "already_counted"];
  * second fee for nothing). A transaction the server can't match goes to `/api/daily/recover`, which finds the right
  * one from the wallet. Never sends anything from the wallet.
  */
-export async function countDay(o: { post: Post; projectId: string; hash: Hex; wait: (ms: number) => Promise<unknown>; pollMs?: number; maxTries?: number; maxServerErrors?: number }): Promise<CountOutcome> {
+export async function countDay(o: { post: Post; projectId: string; hash: Hex; wait: (ms: number) => Promise<unknown>; pollMs?: number; maxTries?: number; maxServerErrors?: number; wallet?: "minipay" }): Promise<CountOutcome> {
   const { post, wait } = o;
   const pollMs = o.pollMs ?? 3000;
   let serverErrors = 0;
   for (let i = 0; i < (o.maxTries ?? 40); i++) {
     let r: Awaited<ReturnType<Post>>;
     try {
-      r = await post("/api/daily/complete", { projectId: o.projectId, txHash: o.hash });
+      r = await post("/api/daily/complete", o.wallet ? { projectId: o.projectId, txHash: o.hash, wallet: o.wallet } : { projectId: o.projectId, txHash: o.hash });
     } catch {
       r = { ok: false, status: 599, json: {} };
     }

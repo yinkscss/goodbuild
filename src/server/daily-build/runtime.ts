@@ -8,7 +8,7 @@ import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
-import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
+import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
 import { STABLECOINS } from "@/config/stablecoins";
 import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
@@ -141,7 +141,7 @@ export const completionReader = (daily: Address, hash: Hex) => readCompletion(da
 const findLogs = (daily: Address, account: Address, since: Date) => findCompletions(dailyReadClient() as never, daily, account, since);
 
 /** What the day's reply says once it is counted: paid, and the app published with its vote planned (D208). Never throws past the day. */
-export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>) {
+export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>, options: DailyTxOptions = {}) {
   let reward;
   try {
     reward = await payDay(db, done.completion.id, payDeps());
@@ -150,7 +150,7 @@ export async function payAndExtras(db: Db, user: { id: string; wallet: string },
     reward = { status: "needs_review" as const, amountGd: 0 };
   }
   // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
-  const extras = await tapExtras(db, user, done);
+  const extras = await tapExtras(db, user, done, options);
   return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
 }
 
@@ -165,10 +165,21 @@ export async function recoverAndPay(db: Db, user: { id: string; wallet: string }
  * The FlowState vote that rides along with the build tap (D208): planned here, signed by the person's own wallet.
  * The network fee for it is covered from the gas wallet like the deploy's, within the same per-person daily limit.
  */
-export const voteFor = (db: Db, user: { id: string; wallet: string }) => (completion: { id: string; gdDay: string }) => {
+export const voteFor = (db: Db, user: { id: string; wallet: string }, options: DailyTxOptions = {}) => (completion: { id: string; gdDay: string }) => {
   const client = publicClientFor(FLOWSTATE_CHAIN_ID) as unknown as VoteDeps["client"];
+  // D214: MiniPay pays the vote's fee in USDm, covered once per completion like the CELO top-up below.
+  const usdm = options.wallet === "minipay" && FLOWSTATE_CHAIN_ID === CHAIN_ID ? STABLECOINS[CHAIN_ID]?.USDM : undefined;
+  const feeCoin: VoteDeps["feeCoin"] = usdm
+    ? {
+        feeCurrency: usdm.feeCurrency,
+        ensure: async (gas) => {
+          await ensureFeeCoin(db, user, usdm.address, gas, `usdm:daily-vote:${completion.id}`, DEPLOY_GRANTS_PER_DAY, gasGrantDeps());
+        },
+      }
+    : undefined;
   return prepareDailyVote(db, user, completion, {
     client,
+    ...(feeCoin ? { feeCoin } : {}),
     ensureGas: async (needWei) => {
       const rule = { reason: "deploy" as const, targetWei: needWei, planKey: `daily-vote:${completion.id}`, dayLimit: DEPLOY_GRANTS_PER_DAY, scope: "person" as const, dayBudgetWei: DEPLOY_DAY_BUDGET_WEI };
       await ensureGas(db, user, needWei, "deploy", gasGrantDeps(), rule);
@@ -177,8 +188,8 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }) => (comple
 };
 
 /** Publish the product as an app and plan the vote, after the day is counted and paid (D208). Never throws. */
-export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }) =>
-  runTapExtras(db, user, done, { vote: voteFor(db, user) });
+export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }, options: DailyTxOptions = {}) =>
+  runTapExtras(db, user, done, { vote: voteFor(db, user, options) });
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */
 export const payDeps = () => ({ signer: loadRewardSigner(), chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) });

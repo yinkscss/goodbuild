@@ -7,7 +7,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { createTestDb, type Db } from "@/server/db/client";
 import { gasGrants } from "@/server/db/gas-grant-schema";
 import { users } from "@/server/db/schema";
-import { FEE_COIN_MAX, FEE_COIN_MIN, sponsorDeployFee, sponsorDeployFeeInCoin, type DeployFeePlan } from "./deploy-grant";
+import { ensureFeeCoin, FEE_COIN_MAX, FEE_COIN_MIN, sponsorDeployFee, sponsorDeployFeeInCoin, type DeployFeePlan } from "./deploy-grant";
 import type { GrantChain, GrantDeps } from "./grant";
 
 // D214: MiniPay pays network fees only in dollar coins, so its wallets are covered in USDm, not CELO.
@@ -103,4 +103,14 @@ it("skips a fee above the $1 ceiling and when the chain can't price USDm", async
   delete (noPrice.chain as Partial<GrantChain>).gasPriceIn;
   expect(await sponsorDeployFeeInCoin(db, u, plan(), USDM, deps(noPrice.chain))).toBe("skipped");
   expect(pricey.sent.length + noPrice.sent.length).toBe(0);
+});
+
+it("covers a single call (the FlowState vote) once per key, at least the dust floor", async () => {
+  const f = fakeChain();
+  const u = await newUser();
+  const first = await ensureFeeCoin(db, u, USDM, BigInt(90_000), "usdm:daily-vote:c1", 3, deps(f.chain));
+  expect(first.kind).toBe("granted");
+  expect(f.coins.get(u.wallet.toLowerCase())!).toBeGreaterThanOrEqual(FEE_COIN_MIN);
+  expect((await ensureFeeCoin(db, u, USDM, BigInt(90_000), "usdm:daily-vote:c1", 3, deps(f.chain))).kind).toBe("enough");
+  expect(f.sent).toHaveLength(1);
 });

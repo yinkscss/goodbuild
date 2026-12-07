@@ -83,7 +83,7 @@ describe("MiniPay wallet transactions", () => {
   });
 
   it("drops the fee-coin hint for wallets other than MiniPay", async () => {
-    const sendTransaction = vi.fn(async () => "0xhash" as const);
+    const sendTransaction = vi.fn(async (_request: unknown) => "0xhash" as const);
     const client = { sendTransaction } as unknown as WalletClient;
     await sendWalletTransaction(client, { externalId: "metamask" } as never, { account, chain: celo, to: account, data: "0x12", feeCurrency: STABLECOINS[42220].USDM.feeCurrency });
     expect(sendTransaction.mock.calls[0][0]).not.toHaveProperty("feeCurrency");
