@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), switchChain: vi.fn(), fetch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), switchChain: vi.fn(), fetch: vi.fn(), allowance: vi.fn(), receipt: vi.fn() }));
 const WALLET = "0xabcdef0000000000000000000000000000000001";
 
 vi.mock("@/lib/auth/context", () => ({
@@ -11,10 +11,10 @@ vi.mock("@/lib/auth/context", () => ({
 }));
 vi.mock("viem", async (original) => ({
   ...(await original<typeof import("viem")>()),
-  createPublicClient: () => ({ waitForTransactionReceipt: async () => ({ status: "success" }) }),
+  createPublicClient: () => ({ waitForTransactionReceipt: mocks.receipt, readContract: mocks.allowance }),
 }));
 
-import { AIRTIME_MIN, detectNetwork, normalisePhone } from "@/lib/airtime";
+import { AIRTIME_MIN, JARA_PAY_CONTRACT, detectNetwork, normalisePhone, orderRefOf } from "@/lib/airtime";
 import { AirtimeView, airtimeWalletError, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
 
 const TX = `0x${"cd".repeat(32)}`;
@@ -103,8 +103,8 @@ describe("the form", () => {
     expect(screen.getByRole("button", { name: /Buy/ })).toBeDisabled();
   });
   it("shows a problem in plain words", () => {
-    render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled in your wallet. No transfer was submitted." } }} h={H} />);
-    expect(screen.getByRole("alert")).toHaveTextContent("No transfer was submitted");
+    render(<AirtimeView state={{ kind: "form", form: { ...newForm({ ...base }), error: "You cancelled in your wallet. Nothing was paid." } }} h={H} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was paid");
   });
 });
 
@@ -161,7 +161,7 @@ function Harness() {
   );
 }
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
-const quote = (over: Record<string, unknown> = {}) => ({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payTo: "0x00000000000000000000000000000000000000aa", expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(), ...over });
+const quote = (over: Record<string, unknown> = {}) => ({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payContract: JARA_PAY_CONTRACT, orderRef: orderRefOf("pa_1"), expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(), ...over });
 const orderView = (status: string) => ({ id: "pa_1", status, network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", txHash: TX });
 
 describe("one tap", () => {
@@ -169,6 +169,9 @@ describe("one tap", () => {
     vi.stubGlobal("fetch", mocks.fetch);
     mocks.write.mockReset().mockResolvedValue(TX);
     mocks.fetch.mockReset();
+    // Most tests start with the G$ already approved (a retry), so the wallet is asked only to pay.
+    mocks.allowance.mockReset().mockResolvedValue(BigInt(10) ** BigInt(30));
+    mocks.receipt.mockReset().mockResolvedValue({ status: "success" });
     window.localStorage.clear();
   });
   afterEach(() => {
@@ -182,6 +185,50 @@ describe("one tap", () => {
     await userEvent.type(screen.getByLabelText("Phone number"), "08031234567");
   }
 
+  it("approves exactly the order's G$ for JaraPartnerPay, waits for it, then pays and confirms with the pay hash", async () => {
+    await fill();
+    const APPROVE = `0x${"ee".repeat(32)}`;
+    mocks.allowance.mockResolvedValue(BigInt(0));
+    let approveDone!: (hash: string) => void;
+    mocks.write.mockImplementationOnce(() => new Promise((resolve) => { approveDone = resolve; })).mockResolvedValueOnce(TX);
+    mocks.fetch.mockImplementation(async (url: string) => (url === "/api/airtime/quote" ? reply(201, { quote: quote() }) : reply(200, { order: orderView("done") })));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    // While the approve prompt is open, people are told the wallet asks twice.
+    expect(await screen.findByText("Your wallet will ask twice: first to allow the G$, then to pay")).toBeInTheDocument();
+    await act(async () => approveDone(APPROVE));
+    await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(2));
+    expect(mocks.allowance.mock.calls[0][0]).toMatchObject({ functionName: "allowance", args: [WALLET, JARA_PAY_CONTRACT] });
+    expect(mocks.write.mock.calls[0][0]).toMatchObject({ address: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A", functionName: "approve", args: [JARA_PAY_CONTRACT, BigInt("3260000000000000000000")] });
+    expect(mocks.receipt).toHaveBeenCalledWith(expect.objectContaining({ hash: APPROVE }));
+    expect(mocks.write.mock.calls[1][0]).toMatchObject({ address: JARA_PAY_CONTRACT, functionName: "pay", args: [orderRefOf("pa_1"), BigInt("3260000000000000000000")] });
+    await waitFor(() => expect(mocks.fetch.mock.calls.some((c) => c[0] === "/api/airtime/confirm")).toBe(true));
+    const confirm = mocks.fetch.mock.calls.find((c) => c[0] === "/api/airtime/confirm")!;
+    expect(JSON.parse(String(confirm[1].body)).txHash).toBe(TX);
+  });
+
+  it("an unclear wallet error while approving says nothing was paid", async () => {
+    await fill();
+    mocks.allowance.mockResolvedValue(BigInt(0));
+    mocks.write.mockRejectedValueOnce(new Error("request timed out"));
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was paid. Try again.");
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+  });
+
+  it("a failed approval pays nothing, keeps no pending order, and lets the person try again", async () => {
+    await fill();
+    mocks.allowance.mockResolvedValue(BigInt(0));
+    mocks.write.mockResolvedValueOnce(`0x${"ee".repeat(32)}`);
+    mocks.receipt.mockResolvedValue({ status: "reverted" });
+    mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Nothing was paid");
+    expect(mocks.write).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+    expect(screen.getByRole("button", { name: /Buy ₦500 airtime/ })).toBeEnabled();
+  });
+
   it("quotes, pays the exact G$ from the person's wallet, confirms, then follows to Done", async () => {
     await fill();
     vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -194,8 +241,10 @@ describe("one tap", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
     await waitFor(() => expect(mocks.write).toHaveBeenCalledTimes(1));
+    // Already allowed: one wallet prompt, so no "ask twice" warning.
+    expect(screen.queryByText(/Your wallet will ask twice/)).toBeNull();
     const arg = mocks.write.mock.calls[0][0];
-    expect(arg).toMatchObject({ address: "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A", functionName: "transfer", args: ["0x00000000000000000000000000000000000000aa", BigInt("3260000000000000000000")] });
+    expect(arg).toMatchObject({ address: JARA_PAY_CONTRACT, functionName: "pay", args: [orderRefOf("pa_1"), BigInt("3260000000000000000000")] });
     expect(JSON.parse(String(mocks.fetch.mock.calls[0][1].body))).toEqual({ phone: "08031234567", amountNgn: 500, network: "mtn" });
     await waitFor(() => expect(screen.getByText("Buying it for you now")).toBeInTheDocument());
     await act(async () => {
@@ -235,7 +284,7 @@ describe("one tap", () => {
     mocks.fetch.mockResolvedValue(reply(201, { quote: quote() }));
     mocks.write.mockRejectedValue(new Error("User rejected the request."));
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled in your wallet. No transfer was submitted.");
+    expect(await screen.findByRole("alert")).toHaveTextContent("You cancelled in your wallet. Nothing was paid.");
     expect(screen.getByRole("button", { name: /Buy ₦500 airtime/ })).toBeEnabled();
   });
 
@@ -305,7 +354,7 @@ describe("one tap", () => {
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
     const hashInput = await screen.findByLabelText(/transaction hash/i);
     fireEvent.change(hashInput, { target: { value: TX } });
-    fireEvent.click(screen.getByRole("button", { name: "Check transfer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Check payment" }));
     expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
   });
@@ -323,10 +372,10 @@ describe("one tap", () => {
       return reply(200, { order: { ...orderView("quoted"), txHash: null } });
     });
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
-    expect(await screen.findByText(/Jara hasn't confirmed the G\$ transfer yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Jara hasn't confirmed the G\$ payment yet/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
-    expect(screen.getByRole("link", { name: "View this transfer on CeloScan" })).toHaveAttribute("href", "https://celoscan.io/tx/" + TX);
-    fireEvent.click(screen.getByRole("button", { name: "Check transfer" }));
+    expect(screen.getByRole("link", { name: "View this payment on CeloScan" })).toHaveAttribute("href", "https://celoscan.io/tx/" + TX);
+    fireEvent.click(screen.getByRole("button", { name: "Check payment" }));
     expect(await screen.findByRole("button", { name: "Done" })).toBeInTheDocument();
     expect(confirms).toBe(2);
     expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
@@ -375,7 +424,7 @@ describe("one tap", () => {
       return reply(200, { order: { ...orderView("expired"), txHash: null } });
     });
     fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
-    expect(await screen.findByText(/Jara hasn't confirmed the G[$] transfer yet/)).toBeInTheDocument();
+    expect(await screen.findByText(/Jara hasn't confirmed the G[$] payment yet/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
     expect(screen.queryByText(/going back to your wallet/i)).toBeNull();
   });

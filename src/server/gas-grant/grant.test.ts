@@ -93,6 +93,20 @@ it("covers the estimated Jara transaction fee from the payment grant pool", asyn
   expect(BigInt(row.amountWei!)).toBeGreaterThan(BigInt(0));
 });
 
+it("covers several calls once, using a fixed gas for a call that can't be estimated yet (approve then pay, D215)", async () => {
+  const u = await newUser();
+  const f = fakeChain();
+  const estimateGas = vi.fn(async () => BigInt(50_000));
+  const approve = { to: "0x0000000000000000000000000000000000000001" as Address, data: "0x095ea7b3" as Hex };
+  const pay = { to: "0x0000000000000000000000000000000000000002" as Address, data: "0xabcd" as Hex, gas: BigInt(250_000) };
+  expect(await sponsorPaymentFee(db, u, "airtime", "jara-order-2", [approve, pay], { grant: deps(f.chain), estimateGas })).toBe("granted");
+  // Only the approve is estimated; the pay's fixed gas is added, and one grant covers both.
+  expect(estimateGas).toHaveBeenCalledTimes(1);
+  expect(estimateGas).toHaveBeenCalledWith(u.wallet.toLowerCase(), approve);
+  const rows = await db.select().from(gasGrants).where(eq(gasGrants.reason, "payment"));
+  expect(rows).toHaveLength(1);
+});
+
 it("does not apply the sponsorship ceiling to a wallet that already has enough CELO", async () => {
   const u = await newUser();
   const f = fakeChain();

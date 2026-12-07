@@ -63,10 +63,10 @@ export function jaraRecoveryFailure(error: unknown, operation: "confirm" | "stat
   console.error("[airtime] Jara recovery rejected", { operation, orderId, code: error.code, status: error.status });
 
   const detail = error.status === 410
-    ? "This airtime quote has expired. Jara still needs to resolve the G$ transfer."
-    : /did not pay|couldn't find.*transaction|transaction.*not found/i.test(error.message)
-      ? "Jara hasn't matched this G$ transfer to your order yet."
-      : "Jara couldn't verify this G$ transfer yet.";
+    ? "This airtime quote has expired. Jara still needs to resolve your G$ payment."
+    : /did not pay|couldn't find.*transaction|transaction.*not found|no .*paid|partnerpay/i.test(error.message)
+      ? "Jara hasn't matched this payment to your order yet."
+      : "Jara couldn't verify this G$ payment yet.";
   return plain(
     error.status === 410 ? "quote_expired" : "confirmation_rejected",
     detail + " Don't send G$ again. Your order is saved; contact support with reference " + orderId + ".",

@@ -5,7 +5,7 @@ import { createPublicClient, http, type Address, type Hex } from "viem";
 import { celo } from "viem/chains";
 import { ArrowRight, Check, ChevronLeft, Loader2, RotateCcw } from "lucide-react";
 
-import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, NETWORKS, detectNetwork, gdText, normalisePhone, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
+import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, JARA_PAY_ABI, NETWORKS, detectNetwork, gdText, normalisePhone, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
 import { CELO, ERC20_ABI } from "@/lib/cashout/contract";
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
@@ -14,9 +14,9 @@ import { BTN, CARD, FIELD, Problem } from "./sheet-ui";
 import { naira } from "./use-daily";
 
 /**
- * Airtime for G$, one tap after the details (D203). The tap does four things: asks the server for a price (the paying
- * wallet is the session's, never typed), sends exactly that G$ from the person's own wallet, tells the server which
- * transaction paid, then follows the order: Paying, Sending airtime, Done. GoodBuild never holds the money, and a failed
+ * Airtime for G$, one tap after the details (D203, D215). The tap does four things: asks the server for a price (the
+ * paying wallet is the session's, never typed), pays exactly that G$ from the person's own wallet through Jara's
+ * JaraPartnerPay (approve, then pay), tells the server which pay transaction it was, then follows the order: Paying, Sending airtime, Done. GoodBuild never holds the money, and a failed
  * purchase is refunded to the same wallet.
  */
 
@@ -44,6 +44,8 @@ export interface AirtimeProgress {
   gd?: string;
   txHash?: string;
   waitingForWallet?: boolean;
+  /** The wallet will ask twice: first to allow the G$, then to pay (D215). */
+  twoPrompts?: boolean;
   /** The wallet RPC failed after submission began, so the payment must be checked before another try. */
   uncertain?: boolean;
   recovering?: boolean;
@@ -245,7 +247,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       <ol className="mt-4 grid gap-0">
         {STEPS.map((step, i) => {
           const state = i < at || done ? "ok" : i === at ? "now" : "next";
-          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? "Confirm in your wallet" : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ transfer with Jara" : step.detail;
+          const detail = state === "ok" ? step.past : state === "now" && p.step === "late" ? "This airtime quote expired. We're checking the order before you try again." : state === "now" && p.step === "refunding" ? "We couldn't finish it. Your G$ is coming back." : state === "now" && p.waitingForWallet ? (p.twoPrompts ? "Your wallet will ask twice: first to allow the G$, then to pay" : "Confirm in your wallet") : state === "now" && step.key === "paying" && p.txHash ? "Checking your G$ payment with Jara" : step.detail;
           return (
             <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
               <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
@@ -261,7 +263,7 @@ function Progress({ p, h }: { p: AirtimeProgress; h: AirtimeHandlers }) {
       </ol>
       {(p.uncertain || (p.slow && p.step === "paying")) && !done ? (
         <div className="mt-2 grid gap-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
-          <p>{p.txHash ? "Your wallet returned a transaction hash, but Jara hasn't confirmed the G$ transfer yet. We're checking this order. Don't try again." : "We couldn't confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don't try again yet."}</p>
+          <p>{p.txHash ? "Your wallet returned a transaction hash, but Jara hasn't confirmed the G$ payment yet. We're checking this order. Don't try again." : "We couldn't confirm whether your wallet sent the G$. Check wallet activity and wait while we check the airtime order. Don't try again yet."}</p>
           <AirtimeRecovery key={p.txHash ?? "unknown"} disabled={Boolean(p.recovering)} error={p.recoveryError} initialTxHash={p.txHash} onRecover={h.onRecover} />
         </div>
       ) : p.slow && !done ? (
@@ -299,11 +301,11 @@ function AirtimeRecovery({ disabled, error, initialTxHash, onRecover }: { disabl
   const valid = /^0x[0-9a-fA-F]{64}$/.test(txHash.trim());
   return (
     <form className="grid gap-2" onSubmit={(e) => { e.preventDefault(); if (!disabled && valid) onRecover(txHash.trim()); }}>
-      <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows a transaction, paste its Celo transaction hash here."}</label>
+      <label htmlFor="airtime-tx-hash" className="font-medium">{initialTxHash ? "Check the same Celo transaction again:" : "If your wallet shows the payment, paste its Celo transaction hash here. Use the most recent one from this purchase."}</label>
       <input id="airtime-tx-hash" autoComplete="off" spellCheck={false} value={txHash} onChange={(e) => setTxHash(e.target.value.trim())} placeholder="0x…" className="w-full rounded-[12px] border border-hairline bg-white px-3 py-2 font-mono text-xs text-ink outline-none focus-visible:shadow-focus" aria-invalid={Boolean(txHash) && !valid} />
-      {initialTxHash && <a className="w-fit font-medium text-violet" href={"https://celoscan.io/tx/" + initialTxHash} target="_blank" rel="noreferrer">View this transfer on CeloScan</a>}
+      {initialTxHash && <a className="w-fit font-medium text-violet" href={"https://celoscan.io/tx/" + initialTxHash} target="_blank" rel="noreferrer">View this payment on CeloScan</a>}
       {error && <p role="alert" className="text-danger">{error}</p>}
-      <button type="submit" disabled={!valid || disabled} className="w-fit rounded-full bg-ink px-4 py-2 text-xs font-semibold text-canvas disabled:opacity-50">{disabled ? "Checking transfer…" : "Check transfer"}</button>
+      <button type="submit" disabled={!valid || disabled} className="w-fit rounded-full bg-ink px-4 py-2 text-xs font-semibold text-canvas disabled:opacity-50">{disabled ? "Checking payment…" : "Check payment"}</button>
     </form>
   );
 }
@@ -325,7 +327,7 @@ export function classifyAirtimeWalletError(error: unknown): { category: "cancell
   }
   const text = messages.join(" ").toLowerCase();
   if (/user rejected|user denied|request rejected|cancelled by user|canceled by user|4001|action_rejected/.test(text)) {
-    return { category: "cancelled", message: "You cancelled in your wallet. No transfer was submitted." };
+    return { category: "cancelled", message: "You cancelled in your wallet. Nothing was paid." };
   }
   if (/erc20insufficientbalance|transfer amount exceeds balance|insufficient token|token balance|not enough g\$/.test(text)) {
     return { category: "gd_balance", message: "Your G$ balance may have changed. Refresh your balance and check it before trying again." };
@@ -423,7 +425,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
             ...p,
             waitingForWallet: false,
             uncertain: true,
-            recoveryError: r.j.message ?? "Jara couldn't match this G$ transfer yet. Don't send G$ again; contact support with your order reference.",
+            recoveryError: r.j.message ?? "Jara couldn't match this G$ payment yet. Don't send G$ again; contact support with your order reference.",
           };
           if (p.orderId) store<Pending>(PENDING, { id: p.orderId, txHash: p.txHash, amountNgn: p.amountNgn, phone: p.phone, network: p.network, gd: p.gd ?? "", at: Date.now() });
           if (alive()) set({ kind: "progress", p });
@@ -497,11 +499,24 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
       if (!alive()) return;
       p = { ...p, orderId: quote.id, gd: quote.gd, phone: quote.phone || p.phone, waitingForWallet: true };
       set({ kind: "progress", p });
-      // Save the order before asking the wallet to send. If its RPC times out after broadcasting, never create a second order blindly.
+      // Jara only accepts payments made through JaraPartnerPay (D215): approve exactly this order's G$ for it, then pay.
+      // The approve moves no money, so any failure up to the pay step is safe to try again.
+      const gdWei = BigInt(quote.gdWei);
+      const reader = createPublicClient({ chain: celo, transport: http() });
+      const allowed = await reader.readContract({ address: CELO.gd, abi: ERC20_ABI, functionName: "allowance", args: [owner, quote.payContract] }).catch(() => BigInt(0));
+      if (allowed < gdWei) {
+        if (alive()) set({ kind: "progress", p: (p = { ...p, twoPrompts: true }) });
+        // Always the G$ contract we know, never a token address a server names.
+        const approveHash = await writeWalletContract(client, connectedWallet, { account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "approve", args: [quote.payContract, gdWei] });
+        if (!alive()) return;
+        const approved = await reader.waitForTransactionReceipt({ hash: approveHash, timeout: 120_000 }).catch(() => null);
+        if (!approved || approved.status !== "success") throw new Plain("Your wallet didn't finish getting ready to pay. Nothing was paid. Try again.");
+      }
+      if (!alive()) return;
+      // Save the order before asking the wallet to pay. If its RPC times out after broadcasting, never create a second order blindly.
       store<Pending>(PENDING, { id: quote.id, amountNgn, phone: p.phone, network, gd: quote.gd, at: Date.now() });
       writeStarted = true;
-      // Always the G$ contract we know, never a token address a server names.
-      hash = await writeWalletContract(client, connectedWallet, { account: owner, chain: celo, address: CELO.gd, abi: ERC20_ABI, functionName: "transfer", args: [quote.payTo, BigInt(quote.gdWei)] });
+      hash = await writeWalletContract(client, connectedWallet, { account: owner, chain: celo, address: quote.payContract, abi: JARA_PAY_ABI, functionName: "pay", args: [quote.orderRef, gdWei] });
     } catch (e) {
       const failure = e instanceof Plain ? null : classifyAirtimeWalletError(e);
       const definitelyUnsent = failure !== null && failure.category !== "ambiguous" && failure.category !== "disconnected";
@@ -522,7 +537,8 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
         const pending = store<Pending>(PENDING);
         if (pending?.id === quote.id) store(PENDING, null);
       }
-      const text = e instanceof Plain ? e.message : failure!.message;
+      // Before the pay step nothing can have left the wallet (an approve moves no money), so say that plainly.
+      const text = e instanceof Plain ? e.message : quote && !writeStarted ? (failure!.category === "ambiguous" || failure!.category === "disconnected" ? "Nothing was paid. Try again." : `Nothing was paid. ${failure!.message}`) : failure!.message;
       return set({ kind: "form", form: { ...f, error: text } });
     }
     if (!quote) return;

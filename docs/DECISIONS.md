@@ -2621,3 +2621,14 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 - **Not covered here:** a vote planned by recovery (`/api/daily/recover`, `start`) doesn't know the wallet, so it keeps the CELO path; the admin grant summary doesn't count `fee_coin` grants yet.
 - **Verified:** unit tests for the USDm grant (sends a USDm transfer and no CELO, once per plan and day, separate from the CELO grant, skips with an owner alert when the fund has no USDm, skips above the ceiling), the pre-check, the fee-coin hint and the cleaned diagnostics; typecheck; `drizzle-kit check` and `generate` show no drift.
 - **Not verified:** a real MiniPay phone run; that MiniPay honours the requested USDm `feeCurrency` (its docs say it does when the balance isn't dust); Celo's `eth_gasPrice` with a fee currency on the production RPC.
+
+### D215. Airtime is paid through Jara's JaraPartnerPay contract: approve, then pay (7 Dec 2026; decided by the owner after Jara matched a failed order by hand; fixes D203)
+- **What was wrong:** our sheet paid each airtime order with a plain G$ transfer to Jara's treasury. Jara's partner API changed (Calebux/jara PR 8) to close a replay hole: confirm now only accepts a `Paid(orderRef, payer, amount)` event from `JaraPartnerPay`, so every plain transfer got a 400 and Jara had to match the payment by hand.
+- **The fix:**
+  - `JaraPartnerPay` is pinned at `0xc454fB9fe5Cb627b7970a93E8BDE58A5461CB378` (`JARA_PAY_CONTRACT` in `src/lib/airtime.ts`; the server env var of the same name overrides it). Checked on Celo 7 Dec 2026: `token()` is G$ and `treasury()` is `0xcDEbe3A2442cfDa4Df27C675768e55702b1d0a7B`.
+  - The quote route refuses a quote whose `payContract` isn't the pinned address or whose `orderRef` isn't `keccak256(order id)`. Jara's own `calls` are never passed to the wallet: the browser builds them.
+  - The wallet approves exactly `gdWei` for the contract (skipped when the allowance already covers it, as on a retry), waits for that to be mined, then calls `pay(orderRef, gdWei)`. Confirm sends the pay hash. The approve moves no money, so any failure before the pay step goes back to the form with "Nothing was paid"; the saved pending order starts at the pay step.
+  - The fee grant covers both calls once. `pay` can't be estimated until the approve is mined, so it uses a fixed 250,000 gas (`JARA_PAY_GAS`). `sponsorPaymentFee` now takes several calls, each optionally with a fixed gas.
+  - Copy says "payment" instead of "transfer"; the paste-a-hash box asks for the last transaction, not the approval.
+- **Not verified:** a real purchase through the contract on Celo; MiniPay (our airtime fee grant still sends CELO, which MiniPay can't spend: the D214 USDm path isn't wired into airtime).
+- **Note:** two decisions above are both numbered D214 (GoodCash recipient, MiniPay USDm). Left as they are; this one is D215.
