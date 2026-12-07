@@ -8,7 +8,7 @@ import { dailyRewards } from "@/server/db/daily-build-schema";
 
 import { signGdTransfer } from "./payout";
 import { dailySettings } from "./rules";
-import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, type PayDeps, type PayResult } from "./service";
+import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, walletShort, type PayDeps, type PayResult } from "./service";
 
 /**
  * Bonuses (D209), paid from the rewards wallet by the same machinery as a day's reward: the same signer, the same nonce
@@ -59,7 +59,7 @@ export async function payBonus(db: Db, user: { id: string; wallet: string }, roo
 }
 
 /** A check run inside the rewards lock, before signing, with the G$ wei about to go out: a reason not to pay now, or null. */
-export type PayPrecheck = (t: Db, pay: { wei: bigint; dayCapWei: bigint }) => Promise<string | null>;
+export type PayPrecheck = (t: Db, pay: { wei: bigint }) => Promise<string | null>;
 
 /**
  * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
@@ -67,7 +67,7 @@ export type PayPrecheck = (t: Db, pay: { wei: bigint; dayCapWei: bigint }) => Pr
  */
 export async function payKeyed(
   db: Db,
-  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck; ownDayLimit?: boolean },
+  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck },
   deps: PayDeps,
 ): Promise<PayResult & { naira: number }> {
   const { user, root, kind, key, naira, gdDay } = input;
@@ -75,7 +75,7 @@ export async function payKeyed(
 
   const prepared = await db.transaction(async (raw) => {
     const t = raw as unknown as Db;
-    // The same lock as a day's reward: one nonce sequence, and the day cap is counted exactly.
+    // The same lock as a day's reward: one nonce sequence for the rewards wallet.
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
     if (existing) return { row: existing, skipped: null };
@@ -86,14 +86,10 @@ export async function payKeyed(
     const gd = Math.min(s.payoutMaxGd, Math.round(naira / price));
     if (gd <= 0) return { row: null, skipped: "no_price" };
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    const held = input.precheck ? await input.precheck(t, { wei, dayCapWei: BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18) }) : null;
+    const held = input.precheck ? await input.precheck(t, { wei }) : null;
     if (held) return { row: null, skipped: held };
-    if (!input.ownDayLimit) {
-      // Referral pay has its own day limit (D218) and doesn't count here, so it never crowds out rewards and bonuses.
-      const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, gdDay), ne(dailyRewards.kind, "referral"), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
-      const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
-      if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return { row: null, skipped: "day_cap" };
-    }
+    // No day limit over everyone (D220). A wallet that can't cover this waits (tried again on the next tap or sweep).
+    if (await walletShort(deps, wei)) return { row: null, skipped: "wallet_low" };
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(user.wallet), amountWei: wei, nonce });
@@ -104,7 +100,10 @@ export async function payKeyed(
     return { row, skipped: null };
   });
 
-  if (!prepared.row) return { naira, status: "skipped", amountGd: 0, reason: prepared.skipped ?? undefined };
+  if (!prepared.row) {
+    if (prepared.skipped === "wallet_low") await checkRewardsLow(db, deps);
+    return { naira, status: "skipped", amountGd: 0, reason: prepared.skipped ?? undefined };
+  }
   const row = prepared.row;
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
   if (row.status === "confirmed") return { naira: row.naira, status: "confirmed", amountGd, txHash: row.txHash ?? undefined };

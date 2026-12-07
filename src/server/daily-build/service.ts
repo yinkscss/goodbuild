@@ -588,6 +588,19 @@ export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "ch
   }
 }
 
+/** Skips that are only a wait: the day is paid in place on a later try (D220). */
+export const HELD_REASONS = ["day_cap", "wallet_low"];
+
+/** True when the rewards wallet can't cover this payout. An unreadable balance doesn't hold a payout back. */
+export async function walletShort(deps: Pick<PayDeps, "signer" | "chain">, wei: bigint): Promise<boolean> {
+  if (!deps.signer || !deps.chain.balances) return false;
+  try {
+    return (await deps.chain.balances(deps.signer.address)).gdWei < wei;
+  } catch {
+    return false;
+  }
+}
+
 export type PayResult = { status: "confirmed" | "signed" | "skipped" | "needs_review"; amountGd: number; reason?: string; txHash?: string };
 
 /**
@@ -604,11 +617,15 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
 
   const prepared = await db.transaction(async (raw) => {
     const t = raw as unknown as Db;
-    // One lock for every payout: one nonce sequence for the rewards wallet, and the day cap is counted exactly.
+    // One lock for every payout: one nonce sequence for the rewards wallet.
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
-    if (existing) return { row: existing, fresh: false };
+    // A day the old day limit skipped (D220) is paid now, in place; any other row stands.
+    const retry = existing?.status === "skipped" && HELD_REASONS.includes(existing.error ?? "") ? existing : null;
+    if (existing && !retry) return { row: existing, fresh: false };
     const skip = async (reason: string, ngn = "0") => {
+      // A retry that still can't pay leaves the row as it was, so the next try finds it again.
+      if (retry) return { row: retry, fresh: false };
       const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira, amountWei: "0", ngnPerGd: ngn, status: "skipped", error: reason }).returning();
       return { row, fresh: false };
     };
@@ -618,26 +635,43 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     if (!price) return skip("no_price");
     const gd = topUpGd(naira, price, s);
     if (gd <= 0) return skip("covered_by_ubi", String(price));
-    const sent = await t.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.gdDay, c.gdDay), ne(dailyRewards.kind, "referral"), inArray(dailyRewards.status, ["claimed", "signed", "confirmed", "needs_review"])));
+    // No day limit over everyone (D220). A wallet that can't cover this waits instead of sending a transfer that
+    // would fail on chain, and the owner hears about it on Telegram (checkRewardsLow).
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    const dayTotal = sent.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
-    if (dayTotal + wei > BigInt(s.dayCapGd) * BigInt(10) ** BigInt(18)) return skip("day_cap", String(price));
+    if (await walletShort(deps, wei)) return skip("wallet_low", String(price));
     // The nonce: after anything this wallet already signed, and never below what the chain has seen.
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
-    const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx }).returning();
+    const values = { naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null };
+    const [row] = retry
+      ? await t.update(dailyRewards).set(values).where(eq(dailyRewards.id, retry.id)).returning()
+      : await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, ...values }).returning();
     return { row, fresh: true };
   });
 
   const row = prepared.row;
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
-  if (row.status === "skipped") return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
+  if (row.status === "skipped") {
+    if (row.error === "wallet_low") await checkRewardsLow(db, deps);
+    return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
+  }
   if (row.status === "confirmed") return { status: "confirmed", amountGd, txHash: row.txHash ?? undefined };
   if (row.status === "needs_review") return { status: "needs_review", amountGd };
   const sent = await sendSigned(db, row.id, deps);
   await checkRewardsLow(db, deps);
   return sent;
+}
+
+/** Pay this person's days that waited on the old day limit or an empty wallet (D220). `payDay` pays the row in place. */
+export async function repayCapSkipped(db: Db, userId: string, deps: PayDeps): Promise<PayResult[]> {
+  const rows = await db
+    .select({ completionId: dailyRewards.completionId })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.userId, userId), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, HELD_REASONS)));
+  const results: PayResult[] = [];
+  for (const r of rows) if (r.completionId) results.push(await payDay(db, r.completionId, deps));
+  return results;
 }
 
 /** Broadcast (or re-broadcast) a saved payout and record what the chain says. */

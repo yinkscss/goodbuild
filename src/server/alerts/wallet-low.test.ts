@@ -43,7 +43,7 @@ it("the two wallets throttle separately, and a message that wasn't delivered doe
 
 it("rewards wallet: low CELO alone alerts, and enough of both does not", async () => {
   const send = vi.fn(async (_t: string) => true);
-  expect(await checkRewardsWallet(db, ADDR, { gdWei: parseEther("50000"), celoWei: parseEther("5") }, send)).toBe(false);
-  expect(await checkRewardsWallet(db, ADDR, { gdWei: parseEther("50000"), celoWei: parseEther("0.5") }, send)).toBe(true);
+  expect(await checkRewardsWallet(db, ADDR, { gdWei: parseEther("150000"), celoWei: parseEther("5") }, send)).toBe(false);
+  expect(await checkRewardsWallet(db, ADDR, { gdWei: parseEther("150000"), celoWei: parseEther("0.5") }, send)).toBe(true);
   expect(send).toHaveBeenCalledWith(`GoodBuild: rewards wallet low — 0.5 CELO left. Top up ${ADDR}.`);
 });

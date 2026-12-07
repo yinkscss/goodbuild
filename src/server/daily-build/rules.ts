@@ -17,8 +17,6 @@ export interface DailySettings {
   capNaira: number;
   /** G$ the person's UBI claim is taken to cover each day (the UBI counts toward the day's naira). */
   ubiGd: number;
-  /** The most G$ the rewards wallet sends in one GoodDollar day, across everyone. */
-  dayCapGd: number;
   /** The most G$ one payout may be, whatever the price says. */
   payoutMaxGd: number;
   /** Naira a person needs before cash out opens. */
@@ -36,7 +34,6 @@ export function dailySettings(env: Env = process.env): DailySettings {
     stepNaira: num(env.DAILY_STEP_NAIRA, 50),
     capNaira: num(env.DAILY_CAP_NAIRA, 500),
     ubiGd: num(env.DAILY_UBI_GD, 126),
-    dayCapGd: num(env.DAILY_DAY_CAP_GD, 100_000),
     payoutMaxGd: num(env.DAILY_PAYOUT_MAX_GD, 6_000),
     cashOutMinNaira: num(env.DAILY_CASHOUT_MIN_NAIRA, 1_000),
     minNgnPerGd: num(env.DAILY_MIN_NGN_PER_GD, 0.01),
