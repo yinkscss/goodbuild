@@ -7,6 +7,7 @@ import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trop
 import { useAuth } from "@/lib/auth/context";
 import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
+import { ShareRow } from "./bonus-card";
 import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
@@ -78,7 +79,7 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
   const blocked = !data.status.verified ? "Verify to build today" : builtOn ? `Built on ${builtOn.gdDay}.` : data.status.doneToday ? "You've built today. Come back tomorrow." : !isToday ? `Opens after day ${product.day - 1}.` : null;
 
   const result = run.result ?? previewResult;
-  if (result) return <Reward product={product} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} />;
+  if (result) return <Reward product={product} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} share={data.status.verified && data.status.enabled ? { paidToday: Boolean(data.status.sharePaidToday), pending: Boolean(data.status.sharePending) } : null} />;
 
   return (
     <div>
@@ -170,7 +171,7 @@ function Steps({ steps, error }: { steps: RunStep[]; error: string | null }) {
   );
 }
 
-function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut, minNaira }: { product: DailyProductJson; result: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void; minNaira: number }) {
+export function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut, minNaira, share }: { product: DailyProductJson; result: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void; minNaira: number; share: { paidToday: boolean; pending: boolean } | null }) {
   const [copied, setCopied] = React.useState(false);
   const [shown, setShown] = React.useState<"idle" | "busy" | "done" | string>("idle");
   const paid = result.reward.status === "confirmed";
@@ -219,6 +220,12 @@ function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeCashOut,
       </div>
       {shown !== "idle" && shown !== "busy" && shown !== "done" && <p className="mt-2 text-xs text-danger">{shown}</p>}
       {result.url && <p className="mt-3 truncate font-mono text-xs text-grey-600">{result.url}</p>}
+      {share && result.url && (
+        // The post bonus (D216) right where people are proudest of the build, not only on the streak page.
+        <ul className="mt-4 rounded-[20px] bg-surface p-4 text-left shadow-card">
+          <ShareRow app={{ name: result.name || product.name, url: result.url }} day={product.day} paidToday={share.paidToday} pending={share.pending} />
+        </ul>
+      )}
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">
         <span className="font-semibold">Cash out to your bank</span>
         <span className="block text-xs text-grey-600">Straight from your own wallet, in one tap.</span>

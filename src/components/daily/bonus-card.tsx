@@ -119,7 +119,7 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
   return (
     <section aria-label="Bonuses" className="min-w-0 rounded-card bg-surface p-4 shadow-card">
       <ul className="grid grid-cols-1 gap-2">
-        {showShare && <ShareRow status={status} onClaimed={onClaimed} />}
+        {showShare && <ShareRow app={status.shareApp ?? null} day={Math.max(1, status.completed.length)} paidToday={Boolean(status.sharePaidToday)} pending={Boolean(status.sharePending)} onClaimed={onClaimed} />}
         {showHackathon && (
           <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <p className="min-w-0 flex-1 text-sm font-semibold">
@@ -196,16 +196,16 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
 const BTN_ROW = "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-5 text-sm font-semibold outline-none focus-visible:shadow-focus disabled:opacity-45";
 
 /** Post about your build on X, every day (D216): pick a post, X opens it filled in, then upload a screenshot of it. */
-function ShareRow({ status, onClaimed }: { status: DailyStatusJson; onClaimed?: () => void }) {
+export function ShareRow(props: { app: { name: string; url: string } | null; day: number; paidToday: boolean; pending: boolean; onClaimed?: () => void }) {
+  const { app, day, onClaimed } = props;
   const fileRef = React.useRef<HTMLInputElement>(null);
   const [step, setStep] = React.useState<"idle" | "pick" | "posted">("idle");
   const [busy, setBusy] = React.useState(false);
   const [paid, setPaid] = React.useState(false);
   const [waiting, setWaiting] = React.useState(false);
   const [note, setNote] = React.useState<Note | null>(null);
-  const app = status.shareApp;
-  const paidToday = paid || Boolean(status.sharePaidToday);
-  const pending = waiting || Boolean(status.sharePending);
+  const paidToday = paid || props.paidToday;
+  const pending = waiting || props.pending;
 
   const upload = async (image: File) => {
     setBusy(true);
@@ -275,7 +275,7 @@ function ShareRow({ status, onClaimed }: { status: DailyStatusJson; onClaimed?: 
       {!paidToday && !pending && step === "pick" && app && (
         <div className="mt-2 grid gap-2">
           <p className="text-xs text-grey-600">Pick a post. X opens with it ready; just tap Post there.</p>
-          {shareTemplates(app, Math.max(1, status.completed.length)).map((text) => (
+          {shareTemplates(app, day).map((text) => (
             <a
               key={text}
               href={xIntent(text)}
