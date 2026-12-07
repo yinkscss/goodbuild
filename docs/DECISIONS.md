@@ -2666,3 +2666,11 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
   - Don't send G$ by hand for any request that isn't accepted, including ones from old Telegram alerts.
 - **Page:** the Referrals page says "You get ₦300 in G$ for every friend who finishes the steps", shows paid and on-the-way, and links to the wallet cash-out. Earlier payouts still show, with their own cash-out.
 - **Not verified:** the backlog size on production, and a real payment end to end.
+
+### D218. Referral pay: 200 friends a day, under a limit of its own (7 Dec 2026; decided by the owner; amends D217)
+- **What:** up to 200 friends are paid per GoodDollar day in all (`REFERRAL_PAY_DAY_FRIENDS`). This replaces D217's `REFERRAL_PAY_DAY_SHARE` (0.3 of the G$ day cap, about 14 friends).
+- **Why:** the owner wanted the backlog cleared and more transactions. 200 friends is about 420,000 G$ a day at ₦0.1427 per G$, more than the whole 100,000 G$ day cap (`DAILY_DAY_CAP_GD`), so a share of that cap could never reach it.
+- **How:**
+  - Referral pay no longer counts toward `DAILY_DAY_CAP_GD`, and that cap doesn't hold it back (`payKeyed`'s `ownDayLimit`). The day's build rewards and bonuses keep their full 100,000 G$.
+  - The per-inviter limit (10 a day) and the total budget (`REFERRAL_PAY_BUDGET_NAIRA`, ₦300,000, about 1,000 friends) are unchanged.
+- **Funding:** at full speed referral pay alone needs about ₦60,000, or about 420,000 G$, a day in the rewards wallet. The low-balance alert still fires.
