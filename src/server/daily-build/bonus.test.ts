@@ -9,7 +9,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 vi.mock("server-only", () => ({}));
 
 import { scriptedModel } from "@/server/agent/fake-model";
-import { gdDayKey } from "@/server/credits/free-grants";
+import { gdDayKey, gdDayStart } from "@/server/credits/free-grants";
 import { createTestDb, type Db } from "@/server/db/client";
 import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
 import { hackathonEntries } from "@/server/db/hackathon-schema";
@@ -23,7 +23,7 @@ import { claimHackathonPostBonus } from "./hackathon-bonus";
 import { claimFollowBonus, decideFollowClaim, followClaimImage, listFollowClaims, parseVerdict, purgeOldImages } from "./follow";
 import type { RewardChain } from "./payout";
 import { dailyStatus } from "./service";
-import { claimShareBonus, parseShareVerdict } from "./share";
+import { claimShareBonus, parseShareVerdict, shareSystem } from "./share";
 
 const ENV = { DAILY_BUILD: "on" };
 const signer = privateKeyToAccount(generatePrivateKey());
@@ -376,6 +376,23 @@ describe("the share-on-X bonus (D216)", () => {
     expect(await claimShareBonus(db, v, fresh(), { ...deps(v.root), model: null })).toEqual({ status: "pending" });
     expect(await claimShareBonus(db, v, fresh(), { ...deps(v.root), model: null })).toEqual({ status: "pending" });
     expect(await db.select().from(dailyFollowClaims).where(eq(dailyFollowClaims.userId, v.id))).toHaveLength(1);
+  });
+
+  it("asks for a post made since today's GoodDollar day began, so one post isn't paid twice", () => {
+    expect(shareSystem("Brick Blitz", "7 Dec 2026", 3.6)).toContain("within the last 3 hours");
+    expect(shareSystem("Brick Blitz", "7 Dec 2026", 0.2)).toContain("within the last 1 hour:");
+  });
+
+  it("counts only today's tries, so yesterday's misses don't block today", async () => {
+    await setSwitch("on");
+    const { u } = await sharer();
+    const no = () => scriptedModel([{ text: '{"posted": false, "tags_goodbuildit": true, "names_app": true, "recent": true, "author": "tobi", "confidence": "high"}' }]).client;
+    const img = () => new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, ...Array.from(randomUUID(), (c) => c.charCodeAt(0))]);
+    // Three misses just before today's day began (within the last 24 hours).
+    const lateYesterday = new Date(gdDayStart(new Date()).getTime() - 60_000);
+    for (let i = 0; i < 3; i++) expect(await claimShareBonus(db, u, img(), { ...deps(u.root), model: no(), now: lateYesterday })).toEqual({ status: "rejected" });
+    await expect(claimShareBonus(db, u, img(), { ...deps(u.root), model: no(), now: lateYesterday })).rejects.toMatchObject({ code: "too_many" });
+    expect(await claimShareBonus(db, u, img(), { ...deps(u.root), model: posted() })).toMatchObject({ status: "confirmed" });
   });
 
   it("reads the model's answer strictly", () => {

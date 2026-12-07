@@ -7,7 +7,7 @@ import type { Db } from "@/server/db/client";
 import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
 import { users } from "@/server/db/schema";
 
-import { gdDayKey } from "@/server/credits/free-grants";
+import { gdDayKey, gdDayStart } from "@/server/credits/free-grants";
 
 import { bonusKey, payBonus, type BonusDeps } from "./bonus";
 import { dailyBuildEnabled } from "./rules";
@@ -157,7 +157,8 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   const facts = (await spec.precheck?.(db, user)) ?? {};
 
   await purgeOldImages(db, now);
-  const since = new Date(now.getTime() - 24 * 3_600_000);
+  // A daily kind counts today's tries only, so a bad evening doesn't block the next GoodDollar day.
+  const since = spec.daily ? gdDayStart(now) : new Date(now.getTime() - 24 * 3_600_000);
   const [{ n: tries }] = await db
     .select({ n: count() })
     .from(dailyFollowClaims)
