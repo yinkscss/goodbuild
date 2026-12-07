@@ -2592,6 +2592,13 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 - **Verified:** an end-to-end run in headless Chromium for day 1 (tip jar), day 9 (crowdfund), day 25 (staking) and day 2 (a game): start through the real path, the run check on the person's own files (no errors, screenshots), the real `prepareDeploy` and `completeDay` with the CREATE2 address, the real publish build, then the built app opened (no runtime error, address in the page). Start timings before and after: 25 to 32 ms total, unchanged.
 - **Not verified:** a real mainnet day; reads against the live chain (the e2e stubs the RPC); the repair against production data.
 
+### D214. GoodCash's FlowState recipient updated (7 Dec 2026)
+
+- **Decided by:** the user.
+- **Change:** GoodCash's recipient is now `0xfb5ded21c08c8cda342f212419c4904b59550599`, built in as the default in `goodcashRecipient()` (`FLOWSTATE_GOODCASH_RECIPIENT` still overrides it). The 50/50 split with GoodBuildIt now applies. The earlier address from D158 is still accepted when confirming old split-vote transactions.
+- **Verified:** on 7 Dec 2026 the pinned council's `recipients()` on Celo returned this address as active (6726 votes). Every plan still re-checks this and falls back to 100% GoodBuildIt if it is not active.
+- **Supersedes:** the "environment variable only, no default" part of D208. If `FLOWSTATE_GOODCASH_RECIPIENT` is set in production to the old address, remove or update it.
+
 ### D213. Open stats show app use, the funnel by people and who came back; mainnet verification retries itself (7 Dec 2026; owner asked to close the gaps from the mentor review)
 - **Why:** the mentor review found /stats counted only GoodBuild's own transactions (deploys, upgrades, credit buys), so nothing showed whether anyone uses the apps people build; Season 5's theme is products people come back to. 11 of 35 mainnet contracts were not source-verified, and nothing retried after the first check.
 - **App use:** `src/server/stats/app-activity.ts` reads each mainnet contract's transaction list from Celoscan (Etherscan v2, the existing `ETHERSCAN_API_KEY`), counting successful transactions sent straight to the contract, minus its deploy, and separately those from wallets other than the deployer. Saved per contract in `contract_activity` (migration 0046). The worker refreshes 20 contracts every 30 minutes, oldest check first. Counts only, like the rest of /stats. Calls through another contract aren't seen, so the figure is a floor; a contract over 1,000 transactions is shown as "at least".

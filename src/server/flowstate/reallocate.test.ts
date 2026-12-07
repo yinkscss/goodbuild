@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 
 import fixture from "../../../test/fixtures/flowstate-runtime.json";
 import { GOODBUILDIT_RECIPIENT } from "@/lib/flowstate/config";
-import { goodcashRecipient, planDailyVote, planReallocation } from "./reallocate";
+import { GOODCASH_RECIPIENT, goodcashRecipient, planDailyVote, planReallocation } from "./reallocate";
 
 const wallet = "0x1111111111111111111111111111111111111111" as Address;
 const GOODCASH = "0xafdeebb89cda1669361117ea2eae3411f1228cb6" as Address;
@@ -65,8 +65,8 @@ describe("planReallocation", () => {
 });
 
 describe("goodcashRecipient", () => {
-  it("is null unless the environment holds an address", () => {
-    expect(goodcashRecipient({})).toBeNull();
+  it("defaults to the built-in address and is null for an invalid override", () => {
+    expect(goodcashRecipient({})).toBe(GOODCASH_RECIPIENT);
     expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: "not an address" })).toBeNull();
     expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH })).toBe(GOODCASH);
   });
@@ -81,7 +81,7 @@ function client(opts: { power: number; votes: Array<[Address, number]>; goodcash
           return wallet;
         case "recipients": {
           const who = String(args.args?.[0]).toLowerCase();
-          return who === GOODCASH && !opts.goodcashActive ? ["0x0000000000000000000000000000000000000000", n(0)] : [args.args?.[0], n(1)];
+          return (who === GOODCASH || who === GOODCASH_RECIPIENT) && !opts.goodcashActive ? ["0x0000000000000000000000000000000000000000", n(0)] : [args.args?.[0], n(1)];
         }
         case "voters":
           return [wallet, n(opts.power)];
@@ -108,8 +108,8 @@ describe("planDailyVote", () => {
     expect(c.simulateContract).toHaveBeenCalledTimes(1);
   });
 
-  it("with GoodCash unset it plans 100% GoodBuildIt", async () => {
-    const c = client({ power: 10, votes: [[OTHER, 6]], goodcashActive: true });
+  it("with GoodCash unset but not active on the council it plans 100% GoodBuildIt", async () => {
+    const c = client({ power: 10, votes: [[OTHER, 6]], goodcashActive: false });
     const plan = await planDailyVote(c, wallet, {});
     if (plan.status !== "ready") throw new Error(plan.status);
     expect(plan.goodcash).toBeNull();

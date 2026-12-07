@@ -19,8 +19,11 @@ import {
 import { readGoodIdRoot } from "@/server/goodid";
 import { celoFees } from "@/server/gas-grant/grant";
 
-// Used only to confirm transactions sent by the previous split-vote flow.
-const LEGACY_GOODCASH_RECIPIENT = "0xafdeebb89cda1669361117ea2eae3411f1228cb6";
+// GoodCash recipients a split vote may name when confirming: the earlier address (D158) and the current one (D214).
+const GOODCASH_RECIPIENTS = [
+  "0xafdeebb89cda1669361117ea2eae3411f1228cb6",
+  "0xfb5ded21c08c8cda342f212419c4904b59550599",
+];
 
 export class FlowstateError extends Error {
   constructor(
@@ -183,7 +186,7 @@ export async function confirmFlowstateVote(
     ours.recipient.toLowerCase() !== GOODBUILDIT_RECIPIENT ||
     ours.amount <= BigInt(0) ||
     (partner &&
-      (partner.recipient.toLowerCase() !== LEGACY_GOODCASH_RECIPIENT ||
+      (!GOODCASH_RECIPIENTS.includes(partner.recipient.toLowerCase()) ||
         partner.amount <= BigInt(0)))
   )
     throw new FlowstateError(
