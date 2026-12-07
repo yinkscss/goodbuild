@@ -588,7 +588,7 @@ export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "ch
   }
 }
 
-/** Skips that are only a wait: the day is paid in place on a later try (D219). */
+/** Skips that are only a wait: the day is paid in place on a later try (D220). */
 export const HELD_REASONS = ["day_cap", "wallet_low"];
 
 /** True when the rewards wallet can't cover this payout. An unreadable balance doesn't hold a payout back. */
@@ -620,7 +620,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     // One lock for every payout: one nonce sequence for the rewards wallet.
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
-    // A day the old day limit skipped (D219) is paid now, in place; any other row stands.
+    // A day the old day limit skipped (D220) is paid now, in place; any other row stands.
     const retry = existing?.status === "skipped" && HELD_REASONS.includes(existing.error ?? "") ? existing : null;
     if (existing && !retry) return { row: existing, fresh: false };
     const skip = async (reason: string, ngn = "0") => {
@@ -635,7 +635,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     if (!price) return skip("no_price");
     const gd = topUpGd(naira, price, s);
     if (gd <= 0) return skip("covered_by_ubi", String(price));
-    // No day limit over everyone (D219). A wallet that can't cover this waits instead of sending a transfer that
+    // No day limit over everyone (D220). A wallet that can't cover this waits instead of sending a transfer that
     // would fail on chain, and the owner hears about it on Telegram (checkRewardsLow).
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
     if (await walletShort(deps, wei)) return skip("wallet_low", String(price));
@@ -663,7 +663,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   return sent;
 }
 
-/** Pay this person's days that waited on the old day limit or an empty wallet (D219). `payDay` pays the row in place. */
+/** Pay this person's days that waited on the old day limit or an empty wallet (D220). `payDay` pays the row in place. */
 export async function repayCapSkipped(db: Db, userId: string, deps: PayDeps): Promise<PayResult[]> {
   const rows = await db
     .select({ completionId: dailyRewards.completionId })

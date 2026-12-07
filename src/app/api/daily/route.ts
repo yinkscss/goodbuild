@@ -17,7 +17,7 @@ export async function GET() {
   try {
     const session = await requireSession();
     const db = await getDb();
-    // Days skipped by the old day limit (D219) are paid in the background; the next load shows them.
+    // Days skipped by the old day limit (D220) are paid in the background; the next load shows them.
     void repaySkippedDays(db, session.user.id);
     const status = await dailyStatus(db, session.user.id);
     // The naira value of what they've earned (only here, not in every page's top bar) and when the next day opens.

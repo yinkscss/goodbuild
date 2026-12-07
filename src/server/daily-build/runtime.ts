@@ -191,7 +191,7 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }, options: D
 export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { completion: { id: string; gdDay: string; projectId: string | null } }, options: DailyTxOptions = {}) =>
   runTapExtras(db, user, done, { vote: voteFor(db, user, options) });
 
-/** Pay this person's days the old day limit skipped (D219). Never throws: it runs beside the page load. */
+/** Pay this person's days the old day limit skipped (D220). Never throws: it runs beside the page load. */
 export async function repaySkippedDays(db: Db, userId: string): Promise<void> {
   try {
     await repayCapSkipped(db, userId, payDeps());

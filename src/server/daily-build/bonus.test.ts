@@ -117,7 +117,7 @@ describe("the hackathon bonus", () => {
     expect((await claimHackathonPostBonus(db, u, d)).status).toBe("confirmed");
   });
 
-  it("is for verified people only, with no day limit over everyone (D219)", async () => {
+  it("is for verified people only, with no day limit over everyone (D220)", async () => {
     await setSwitch("on");
     const stranger = await person(false);
     await expect(claimHackathonPostBonus(db, stranger, deps(null))).rejects.toMatchObject({ code: "not_verified" });

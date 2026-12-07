@@ -219,7 +219,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(rows[0]).toMatchObject({ naira: 250, nonce: 7, status: "confirmed" });
     });
 
-    it("skips with no price or no key, and has no day limit over everyone (D219)", async () => {
+    it("skips with no price or no key, and has no day limit over everyone (D220)", async () => {
       expect((await payDay(db, (await counted()).id, { signer: rewardSigner, chain: chain(), price: async () => null, env: ENV })).reason).toBe("no_price");
       expect((await payDay(db, (await counted()).id, { signer: null, chain: chain(), price: async () => 0.153, env: ENV })).reason).toBe("no_rewards_key");
       // The old setting is ignored now.
