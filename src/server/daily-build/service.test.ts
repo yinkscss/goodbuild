@@ -239,6 +239,19 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(paid.status).toBe("confirmed");
     });
 
+    it("waits when the rewards wallet has the G$ but not the CELO for the network fee (D225)", async () => {
+      // 8 Dec 2026: 0.137 CELO against a payout signed with gas 500,000 at up to 291 gwei (0.1455 CELO).
+      const c = await counted();
+      const fees = async () => ({ maxFeePerGas: BigInt(242.5e9), maxPriorityFeePerGas: BigInt(2.5e9) });
+      const short = { ...chain(), fees, balances: async () => ({ celoWei: BigInt(137e15), gdWei: BigInt(10) ** BigInt(24) }) };
+      const r = await payDay(db, c.id, { signer: rewardSigner, chain: short, price: async () => 0.153, env: ENV });
+      expect(r).toMatchObject({ status: "skipped", reason: "wallet_low" });
+      expect(short.sent).toHaveLength(0);
+      const topped = { ...chain(), fees, balances: async () => ({ celoWei: BigInt(15e18), gdWei: BigInt(10) ** BigInt(24) }) };
+      const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: topped, price: async () => 0.153, env: ENV });
+      expect(paid.status).toBe("confirmed");
+    });
+
     it("pays a day the old day limit skipped, once", async () => {
       const c = await counted();
       const key = `daily-reward:${c.root}:${c.gdDay}`;

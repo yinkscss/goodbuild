@@ -74,6 +74,12 @@ export function viemRewardChain(client: PublicClient = createPublicClient({ chai
 export const REWARD_GAS_LIMIT = BigInt(500_000);
 
 /** A signed G$ transfer from the rewards wallet. Signed before anything is saved or sent. */
+/** The max fee a payout is signed with: 20% over the estimate, so a small rise in the base fee doesn't strand it. */
+export const rewardMaxFee = (fees: { maxFeePerGas: bigint }) => (fees.maxFeePerGas * BigInt(12)) / BigInt(10);
+
+/** The most CELO a payout can cost in network fees. Celo refuses the transaction unless the wallet holds this (D225). */
+export const rewardFeeWei = (fees: { maxFeePerGas: bigint }) => REWARD_GAS_LIMIT * rewardMaxFee(fees);
+
 export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, input: { token: Address; to: Address; amountWei: bigint; nonce: number }): Promise<Hex> {
   const fees = await chain.fees();
   return signer.signTransaction({
@@ -83,7 +89,7 @@ export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, i
     data: encodeFunctionData({ abi: ERC20, functionName: "transfer", args: [input.to, input.amountWei] }),
     nonce: input.nonce,
     gas: REWARD_GAS_LIMIT,
-    maxFeePerGas: (fees.maxFeePerGas * BigInt(12)) / BigInt(10),
+    maxFeePerGas: rewardMaxFee(fees),
     maxPriorityFeePerGas: fees.maxPriorityFeePerGas,
     value: BigInt(0),
   });
