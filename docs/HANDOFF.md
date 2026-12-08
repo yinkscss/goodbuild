@@ -140,9 +140,9 @@ Generated apps now update by themselves after a confirmed transaction, a saved-d
 
 Each person now gets their own app name, contract name (for example `LanternPoll7f3a`) and address for every daily product, from curated Nigerian-campus word lists that keep the product's kind. The day page shows it as the name part of the sentence (still editable); starting the day saves the product under it and renames the deployed contract everywhere (`src/server/daily-build/names.ts`, `rename.ts`, `naming.ts`). No migration. Tests: `names.test.ts`, `rename.test.ts` (compiles and tests renamed products), `service.test.ts`.
 
-## One-tap FlowState vote for GoodBuildIt (4 Dec 2026, D199)
+## One-tap FlowState vote split with GoodCash (8 Dec 2026, D222; was all to GoodBuildIt under D199)
 
-The invite, hackathon, project approval, and free-credits flows use the same vote dialog. It gives 100% of the wallet's available FlowState points to GoodBuildIt in one vote transaction. Previously allocated points stay on the ballot, and the app can confirm a pending transaction sent by the earlier split flow. No migration is required.
+The invite, hackathon, project approval, and free-credits flows use the same vote dialog. It splits the wallet's available FlowState points 50/50 between GoodBuildIt and GoodCash (`0xfb5d…0599`) in one vote transaction, falling back to GoodBuildIt only when the split can't happen. Previously allocated points stay on the ballot, and the app can confirm a pending transaction sent by the earlier split flow. No migration is required.
 
 ## Kadpoly hackathon (23 Nov 2026, D167, branch `claude/kadpoly-hackathon-version-625135`)
 A third hackathon, for Kaduna Polytechnic: `/hackathon/kadpoly` and in-app `/home/hackathon/kadpoly`.

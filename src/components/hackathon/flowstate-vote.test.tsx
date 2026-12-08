@@ -7,6 +7,7 @@ import { FlowstateVote } from "./flowstate-vote";
 import {
   FLOWSTATE_COUNCIL,
   GOODBUILDIT_RECIPIENT,
+  GOODCASH_RECIPIENT,
 } from "@/lib/flowstate/config";
 const wallet = "0x1111111111111111111111111111111111111111";
 const hash = "0x" + "a".repeat(64);
@@ -17,13 +18,16 @@ const status = {
   allocated: "0",
   available: "10",
   support: "0",
+  partnerSupport: "0",
+  partnerActive: true,
   spreadLeft: null,
   spreadFull: false,
 };
 const review = {
   ...status,
   additional: "10",
-  after: "10",
+  after: "5",
+  partnerAfter: "5" as string | null,
   gas: "100000",
   maxFeePerGas: "2000000000",
   maxPriorityFeePerGas: "1000000000",
@@ -46,7 +50,7 @@ function setup() {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       let data = status;
       if (body?.action === "prepare") data = review;
-      if (body?.action === "confirm") data = { ...status, available: "0", support: "10" };
+      if (body?.action === "confirm") data = { ...status, available: "0", support: "5", partnerSupport: "5" };
       return new Response(JSON.stringify(data));
     }),
   );
@@ -65,13 +69,10 @@ function setup() {
   );
   return { client, onConfirmed };
 }
-it("votes with one tap: Celo first, then all available points go to GoodBuildIt, then confirms", async () => {
+it("votes with one tap: Celo first, then all available points split with GoodCash, then confirms", async () => {
   const { client, onConfirmed } = setup();
   await userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
   await screen.findByText("✓ Thank you for voting!");
-  expect(screen.getByRole("dialog", { name: "Support GoodBuildIt" })).toHaveAccessibleDescription(
-    /all your available points go to GoodBuildIt/i,
-  );
   // No slider, no amounts to choose.
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   const prepares = vi.mocked(fetch).mock.calls
@@ -84,7 +85,8 @@ it("votes with one tap: Celo first, then all available points go to GoodBuildIt,
       functionName: "vote",
       args: [
         [
-          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) },
+          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) },
+          { recipient: GOODCASH_RECIPIENT, amount: BigInt(5) },
         ],
       ],
       gas: BigInt(100000),
@@ -92,16 +94,6 @@ it("votes with one tap: Celo first, then all available points go to GoodBuildIt,
   );
   expect(client.signMessage).not.toHaveBeenCalled();
   expect(onConfirmed).toHaveBeenCalledOnce();
-});
-it("does not sign if an older backend prepares a split vote", async () => {
-  const { client, onConfirmed } = setup();
-  vi.stubGlobal("fetch", vi.fn(async (_url, init?: RequestInit) =>
-    new Response(JSON.stringify(init?.body ? { ...review, after: "5", partnerAfter: "5" } : status)),
-  ));
-  await userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent(/prepare all your points/);
-  expect(client.writeContract).not.toHaveBeenCalled();
-  expect(onConfirmed).not.toHaveBeenCalled();
 });
 it("recovers from a persisted reverted transaction without marking a vote confirmed", async () => {
   localStorage.setItem(`gb:flowstate:pending:${wallet}`, hash);
@@ -207,13 +199,13 @@ it("never asks someone who already used every vote to vote again: it confirms th
   expect(onConfirmed).toHaveBeenCalledOnce();
 });
 
-it("adds all remaining points to an earlier GoodBuildIt vote", async () => {
+it("an earlier partial vote doesn't stop the tap: the points left are split and cast", async () => {
   const { client } = setup();
   const remaining = { ...status, allocated: "1", available: "9", support: "1" };
   const fetcher = vi.fn(async (_url, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...remaining, additional: body.additional, after: "10" }));
-    if (body?.action === "confirm") return new Response(JSON.stringify({ ...remaining, available: "0", support: "10" }));
+    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...remaining, additional: body.additional, after: "6", partnerAfter: "4" }));
+    if (body?.action === "confirm") return new Response(JSON.stringify({ ...remaining, available: "0", support: "6", partnerSupport: "4" }));
     return new Response(JSON.stringify(remaining));
   });
   vi.stubGlobal("fetch", fetcher);
@@ -223,7 +215,8 @@ it("adds all remaining points to an earlier GoodBuildIt vote", async () => {
   expect(client.writeContract).toHaveBeenCalledTimes(1);
   expect(client.writeContract).toHaveBeenLastCalledWith(expect.objectContaining({
     args: [[
-      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) },
+      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(6) },
+      { recipient: GOODCASH_RECIPIENT, amount: BigInt(4) },
     ]],
   }));
 });
@@ -235,8 +228,8 @@ it("lets a voter give points that appear later with one more tap", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (body?.action === "existing") return new Response(JSON.stringify({ ...spent, hash: null }));
-    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...current, additional: body.additional, after: "12" }));
-    if (body?.action === "confirm") return new Response(JSON.stringify({ ...current, available: "0", support: "12" }));
+    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...current, additional: body.additional, after: "11", partnerAfter: "1" }));
+    if (body?.action === "confirm") return new Response(JSON.stringify({ ...current, available: "0", support: "11", partnerSupport: "1" }));
     return new Response(JSON.stringify(current));
   }));
   await userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
@@ -249,7 +242,8 @@ it("lets a voter give points that appear later with one more tap", async () => {
   await waitFor(() => expect(client.writeContract).toHaveBeenCalledTimes(1));
   expect(client.writeContract).toHaveBeenLastCalledWith(expect.objectContaining({
     args: [[
-      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(12) },
+      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(11) },
+      { recipient: GOODCASH_RECIPIENT, amount: BigInt(1) },
     ]],
   }));
 });
