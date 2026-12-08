@@ -10,6 +10,9 @@ import { sweepRankSnapshot } from "../src/server/hackathon/ranks";
 import { enqueueTakedowns, flushRegistry } from "../src/server/registry/outbox";
 import { sweepUnverified } from "../src/server/deploy/verify-sweep";
 import { refreshAppActivity } from "../src/server/stats/app-activity";
+import { resendStuckPayouts } from "../src/server/daily-build/resend";
+import { viemRewardChain } from "../src/server/daily-build/payout";
+import { sendTelegram } from "../src/server/support/ticket";
 
 if (!process.env.DATABASE_URL) {
   console.error("pnpm worker needs DATABASE_URL (Postgres). PGlite can't be shared with the web server.");
@@ -41,6 +44,26 @@ flush();
 const sweepVerify = () => void getDb().then((db) => sweepUnverified(db)).catch((e) => console.warn(`[worker] verify retry: ${(e as Error).message}`));
 setInterval(sweepVerify, 15 * 60 * 1000).unref();
 sweepVerify();
+
+// Every 2 minutes: re-send rewards-wallet payouts that were signed but never landed, lowest nonce first (D225). One
+// dropped payout otherwise holds up every later one. Needs no key: it only re-sends transactions already signed. A
+// payout the chain keeps refusing pings the owner on Telegram once per stuck nonce.
+let payoutAlerted: number | null = null;
+const sweepPayouts = () =>
+  void getDb()
+    .then(async (db) => {
+      const r = await resendStuckPayouts(db, viemRewardChain());
+      if (r.checked) console.log(`[worker] payouts: ${r.checked} waiting, ${r.settled} landed, ${r.resent} re-sent, ${r.failed.length} refused`);
+      const first = r.failed[0];
+      if (first && first.nonce !== payoutAlerted) {
+        payoutAlerted = first.nonce;
+        await sendTelegram(`Rewards payout ${first.nonce} keeps failing to send (${first.error}). Every later payout waits behind it.`, process.env, fetch);
+      }
+      if (!first) payoutAlerted = null;
+    })
+    .catch((e) => console.warn(`[worker] payout re-send: ${(e as Error).message}`));
+setInterval(sweepPayouts, 2 * 60 * 1000).unref();
+sweepPayouts();
 
 // Every 30 minutes: count transactions to the apps' mainnet contracts from Celoscan, for /stats (D213). Needs ETHERSCAN_API_KEY.
 const sweepActivity = () => void getDb().then((db) => refreshAppActivity(db)).catch((e) => console.warn(`[worker] app activity: ${(e as Error).message}`));

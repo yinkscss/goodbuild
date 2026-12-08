@@ -35,7 +35,7 @@ import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
 import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
-import { signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
+import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { dailyBuildEnabled, dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd, type DailySettings } from "./rules";
 
 /**
@@ -596,11 +596,17 @@ export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "ch
 /** Skips that are only a wait: the day is paid in place on a later try (D220). */
 export const HELD_REASONS = ["day_cap", "wallet_low"];
 
-/** True when the rewards wallet can't cover this payout. An unreadable balance doesn't hold a payout back. */
+/**
+ * True when the rewards wallet can't cover this payout: the G$ itself, or the CELO for its network fee. A payout
+ * signed without the fee's CELO is refused by Celo and holds up every later one (8 Dec 2026, D225), so it waits as
+ * `wallet_low` instead and is paid on a later try. An unreadable balance or fee doesn't hold a payout back.
+ */
 export async function walletShort(deps: Pick<PayDeps, "signer" | "chain">, wei: bigint): Promise<boolean> {
   if (!deps.signer || !deps.chain.balances) return false;
   try {
-    return (await deps.chain.balances(deps.signer.address)).gdWei < wei;
+    const b = await deps.chain.balances(deps.signer.address);
+    if (b.gdWei < wei) return true;
+    return b.celoWei < rewardFeeWei(await deps.chain.fees());
   } catch {
     return false;
   }

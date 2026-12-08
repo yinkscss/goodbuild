@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth/context";
 import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { ShareRow } from "./bonus-card";
+import { rewardNote } from "./reward-note";
 import { CashOutSheet } from "./cash-out";
 import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
@@ -188,7 +189,7 @@ export function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeC
       <div className="mt-5 grid grid-cols-2 gap-2">
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
           <b className="display block text-[20px] text-violet">{paid ? `+${Math.round(result.reward.amountGd).toLocaleString("en-US")}` : naira(result.naira)}</b>
-          <small className="text-[11px] text-grey-600">{paid ? `G$, about ${naira(result.naira)}` : "Today counts. G$ rewards are paused right now."}</small>
+          <small className="text-[11px] text-grey-600">{paid ? `G$, about ${naira(result.naira)}` : `Today counts. ${rewardNote(result.reward)}`}</small>
         </div>
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
           <b className="display block text-[20px] text-violet">{product.day}/28</b>

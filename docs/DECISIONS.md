@@ -2702,3 +2702,23 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 - **Falls back to GoodBuildIt only** when GoodCash isn't an active council recipient (checked on every status read), there is one point to give, or the ballot has room for GoodBuildIt but not both.
 - **Unchanged:** credits, invite bonuses, approvals and ambassador pay depend on GoodBuildIt support only. Confirmation accepts GoodBuildIt alone or GoodBuildIt then GoodCash (either address, D158 or D214).
 - **Not verified against live Celo:** tests use a mocked contract and wallet. The first real tap after deploy should raise both projects' votes on FlowState.
+
+### D224. The reward screen says why today's G$ hasn't arrived, instead of always "paused" (8 Dec 2026; asked for by the owner)
+
+The reward screen said "G$ rewards are paused right now" for every payout that wasn't confirmed yet. On 8 Dec 2026 rewards were on and the rewards wallet held 152,388 G$, yet people saw "paused" because their payouts were signed and waiting. Now `rewardNote` (`src/components/daily/reward-note.ts`) gives one line per case: signed → on its way; held for a low wallet or the old day cap → saved and will be sent; covered by the daily claim → says so; under review → being checked; "paused" only when rewards are switched off, the server has no rewards key or there is no G$ price.
+
+Found at the same time: payout nonce 161 (13:44 UTC, 8 Dec) never reached Celo (the chain's next nonce was still 161), and nothing re-sent a signed payout unless the same day was paid again. Every later payout (162–178, 18 payouts, about 30,000 G$) waited behind it. The cause and fix are D225.
+
+### D225. Payouts wait when the rewards wallet lacks CELO for the fee, and the worker re-sends payouts that never landed (8 Dec 2026; asked for by the owner)
+
+**Cause.** Each payout is signed with gas 500,000 at 1.2× the estimated max fee. On 8 Dec 2026 that was up to 291 gwei, so Celo accepts it only if the rewards wallet holds 0.1455 CELO. It held 0.137 CELO (plenty of G$: 152,388). Celo refused payout 161; `sendSigned` only logged the refusal, the row stayed `signed`, and every later nonce queued behind it. `walletShort` checked only G$. A simulated call of payout 161 succeeds now that the wallet has 15.14 CELO (topped up the same evening), but nothing had re-sent it.
+
+**Fixes.**
+- `walletShort` also holds a payout as `wallet_low` when the wallet's CELO is below the payout's worst-case fee (`rewardFeeWei` in `payout.ts`). Days, bonuses and referrals all go through it. A held payout is paid on a later try, and the owner gets the low-wallet alert (whose CELO line is 1 CELO).
+- Every 2 minutes `pnpm worker` runs `resendStuckPayouts` (`src/server/daily-build/resend.ts`) over payouts still `signed` after 2 minutes, lowest nonce first: a receipt records `confirmed` (or `needs_review` if reverted); otherwise it sends the saved signed transaction again. "Already known" counts as sent. "Nonce too low" with no receipt means another transaction took the nonce, so it is held as `needs_review` (`nonce_used`). Any other refusal keeps it `signed` to try again and pings the owner on Telegram once per stuck nonce.
+
+The worker needs no key for this: it only re-sends transactions already signed, which pay only what they were signed for, once. The key stays on the web server (D197).
+
+**Not covered:** a payout signed when fees were lower can't be re-priced by the worker if the base fee climbs past its max fee. It stays `signed` and the owner is pinged.
+
+On deploy, with the wallet topped up, the worker sends nonces 161–178 within a few minutes.
