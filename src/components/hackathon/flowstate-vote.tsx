@@ -169,7 +169,8 @@ export function FlowstateVote({
   }
   async function signer() {
     if (!wallet) throw new Error("Connect with your email first.");
-    await auth.switchChain(FLOWSTATE_CHAIN_ID);
+    // MiniPay is Celo-only and answers wallet_switchEthereumChain with "Method not found", so only switch when needed.
+    if (auth.wallet?.chainId !== FLOWSTATE_CHAIN_ID) await auth.switchChain(FLOWSTATE_CHAIN_ID);
     const client = await auth.getWalletClient();
     const [account] = await client.getAddresses();
     if (account?.toLowerCase() !== wallet.toLowerCase())
