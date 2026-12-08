@@ -19,8 +19,11 @@ export interface VerifyOutcome {
 
 /** Fully qualified name of the deployed contract inside the standard JSON input. */
 function identifier(d: Pick<Deployment, "stdJsonInput" | "contractName">): string | null {
-  const sources = (d.stdJsonInput as { sources?: Record<string, unknown> } | null)?.sources ?? {};
-  const file = Object.keys(sources).find((p) => p.startsWith("contracts/") && p === `contracts/${d.contractName}.sol`);
+  const sources = (d.stdJsonInput as { sources?: Record<string, { content?: string }> } | null)?.sources ?? {};
+  const named = Object.keys(sources).find((p) => p === `contracts/${d.contractName}.sol`);
+  // A contract in a file of another name (a 28-day product can declare two contracts in one file): the file that declares it.
+  const declares = new RegExp(`\\b(?:abstract\\s+)?contract\\s+${d.contractName.replace(/[^\w$]/g, "")}\\b`);
+  const file = named ?? Object.keys(sources).find((p) => p.startsWith("contracts/") && !p.endsWith(".t.sol") && declares.test(sources[p]?.content ?? ""));
   return file ? `${file}:${d.contractName}` : null;
 }
 

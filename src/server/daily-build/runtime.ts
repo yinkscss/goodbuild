@@ -21,6 +21,7 @@ import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
 import { runTapExtras } from "./tap-extras";
 import { prepareDailyVote, type VoteDeps } from "./vote";
+import { verifyDailyDeployment } from "./verify";
 import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, repayCapSkipped, type completeDay, type DailyTx } from "./service";
 
 /** The live wiring the API routes use: Celo, the turn pipeline, the gas wallet and the rewards wallet. */
@@ -140,8 +141,24 @@ export const completionReader = (daily: Address, hash: Hex) => readCompletion(da
 
 const findLogs = (daily: Address, account: Address, since: Date) => findCompletions(dailyReadClient() as never, daily, account, since);
 
+/**
+ * The product contract's source verification on Sourcify, after the reply (like a normal deploy's), so Sourcify never
+ * holds up the count or the reward. Outside a request (a script, a test) it just runs. Never throws.
+ */
+async function verifyAfterReply(db: Db, deploymentId: string | null | undefined) {
+  if (!deploymentId) return;
+  const run = () => verifyDailyDeployment(db, deploymentId).then(() => undefined);
+  try {
+    const { after } = await import("next/server");
+    after(run);
+  } catch {
+    void run();
+  }
+}
+
 /** What the day's reply says once it is counted: paid, and the app published with its vote planned (D208). Never throws past the day. */
 export async function payAndExtras(db: Db, user: { id: string; wallet: string }, done: Awaited<ReturnType<typeof completeDay>>, options: DailyTxOptions = {}) {
+  await verifyAfterReply(db, done.deploymentId);
   let reward;
   try {
     reward = await payDay(db, done.completion.id, payDeps());

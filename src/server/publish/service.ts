@@ -19,6 +19,7 @@ import { contractState } from "@/server/deploy/contract-state";
 import { publicClientFor } from "@/server/deploy/service";
 import { hasChangeableContracts } from "@/server/deploy/upgradeable";
 import { buildPublishedApp, PublishBuildError, type PublishedFile } from "./build";
+import { matchesShippedSource } from "@/server/daily-build/shipped";
 
 export type PublishErrorCode = "invalid_slug" | "reserved_slug" | "slug_taken" | "slug_locked" | "busy" | "disabled" | "build_failed" | "not_published";
 
@@ -146,7 +147,9 @@ export async function publishApp(db: Db, project: Project, slug: string, deps: {
   let built: PublishedFile[];
   try {
     const changeableContract = await hasChangeableContracts(db, project, saved, deps.client ?? publicClientFor(project.chainId));
-    built = await (deps.build ?? buildPublishedApp)({ files, assets, title: project.name, reportUrl: reportUrl(slug), hasUndeployedContracts: undeployed.length > 0, dataClientId: clientId, changeableContract, showBadge: owner?.showBadge ?? true, walletConnectProjectId: walletConnectProjectId() });
+    // A 28-day product whose contracts are still GoodBuild's own, byte for byte (D206): not called unaudited (D221).
+    const shippedContracts = await matchesShippedSource(db, project.id, saved);
+    built = await (deps.build ?? buildPublishedApp)({ files, assets, title: project.name, reportUrl: reportUrl(slug), hasUndeployedContracts: undeployed.length > 0, dataClientId: clientId, changeableContract, shippedContracts, showBadge: owner?.showBadge ?? true, walletConnectProjectId: walletConnectProjectId() });
   } catch (error) {
     if (error instanceof PublishBuildError) throw new PublishError("build_failed", error.message, error.details);
     throw error;
