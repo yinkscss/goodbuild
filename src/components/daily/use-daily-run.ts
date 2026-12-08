@@ -7,6 +7,7 @@ import { celo } from "viem/chains";
 import { useClaimUbi } from "@/components/credits/use-claim-ubi";
 import { useAuth } from "@/lib/auth/context";
 import { sendWalletTransaction, walletErrorDetail, walletTransactionError } from "@/lib/auth/wallet-transactions";
+import { rewardNote } from "./reward-note";
 import { CountError, STILL_CONFIRMING, countDay, recoverDailyBeforeRetry, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
 
 export type StepState = "pending" | "run" | "ok" | "skipped" | "failed";
@@ -264,7 +265,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
         }
         const done: CountedDay = outcome.data;
         const countedProject = done.projectId ?? projectId ?? "";
-        mark("pay", done.reward.status === "confirmed" ? "ok" : "skipped", done.reward.status === "confirmed" ? `${Math.round(done.reward.amountGd).toLocaleString("en-US")} G$ sent to your wallet` : "Your day counts. The G$ reward is paused right now.");
+        mark("pay", done.reward.status === "confirmed" ? "ok" : "skipped", done.reward.status === "confirmed" ? `${Math.round(done.reward.amountGd).toLocaleString("en-US")} G$ sent to your wallet` : `Your day counts. ${rewardNote(done.reward)}`);
 
         // 5. The server already published the app with the count (D208). Only if that didn't happen (an older server, or the
         // publish failed there) is it tried from here. A failure never undoes the day.

@@ -2702,3 +2702,9 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 - **Falls back to GoodBuildIt only** when GoodCash isn't an active council recipient (checked on every status read), there is one point to give, or the ballot has room for GoodBuildIt but not both.
 - **Unchanged:** credits, invite bonuses, approvals and ambassador pay depend on GoodBuildIt support only. Confirmation accepts GoodBuildIt alone or GoodBuildIt then GoodCash (either address, D158 or D214).
 - **Not verified against live Celo:** tests use a mocked contract and wallet. The first real tap after deploy should raise both projects' votes on FlowState.
+
+### D224. The reward screen says why today's G$ hasn't arrived, instead of always "paused" (8 Dec 2026; asked for by the owner)
+
+The reward screen said "G$ rewards are paused right now" for every payout that wasn't confirmed yet. On 8 Dec 2026 rewards were on and the rewards wallet held 152,388 G$, yet people saw "paused" because their payouts were signed and waiting. Now `rewardNote` (`src/components/daily/reward-note.ts`) gives one line per case: signed → on its way; held for a low wallet or the old day cap → saved and will be sent; covered by the daily claim → says so; under review → being checked; "paused" only when rewards are switched off, the server has no rewards key or there is no G$ price.
+
+Found at the same time, not fixed here: payout nonce 161 (13:44 UTC, 8 Dec) was signed with a normal fee but never reached Celo (the chain's next nonce is still 161), and nothing re-sends a signed payout unless the same day is paid again. Every later payout (162–178 so far) waits behind it.
