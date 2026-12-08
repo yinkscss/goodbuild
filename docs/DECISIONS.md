@@ -2707,4 +2707,12 @@ The "do your face check first, then come back" dead ends on the 28-day build (st
 
 The reward screen said "G$ rewards are paused right now" for every payout that wasn't confirmed yet. On 8 Dec 2026 rewards were on and the rewards wallet held 152,388 G$, yet people saw "paused" because their payouts were signed and waiting. Now `rewardNote` (`src/components/daily/reward-note.ts`) gives one line per case: signed → on its way; held for a low wallet or the old day cap → saved and will be sent; covered by the daily claim → says so; under review → being checked; "paused" only when rewards are switched off, the server has no rewards key or there is no G$ price.
 
-Found at the same time, not fixed here: payout nonce 161 (13:44 UTC, 8 Dec) was signed with a normal fee but never reached Celo (the chain's next nonce is still 161), and nothing re-sends a signed payout unless the same day is paid again. Every later payout (162–178 so far) waits behind it.
+Found at the same time: payout nonce 161 (13:44 UTC, 8 Dec) was signed with a normal fee but never reached Celo (the chain's next nonce is still 161), and nothing re-sent a signed payout unless the same day was paid again. Every later payout (162–178, 18 payouts, about 30,000 G$) waited behind it. Fixed by D225.
+
+### D225. The worker re-sends payouts that were signed but never landed, lowest nonce first (8 Dec 2026; asked for by the owner)
+
+Every 2 minutes `pnpm worker` runs `resendStuckPayouts` (`src/server/daily-build/resend.ts`) over rewards-wallet payouts (days, bonuses, referrals) still `signed` after 2 minutes. For each, lowest nonce first: if the chain has a receipt it records `confirmed` (or `needs_review` if reverted); otherwise it sends the saved signed transaction again. "Already known" counts as sent. "Nonce too low" with no receipt for this payout means another transaction took the nonce, so it can never land: it is held as `needs_review` (`nonce_used`) for the owner. Any other refusal keeps the payout `signed` to try again and pings the owner on Telegram once per stuck nonce.
+
+Why the worker can do this without the rewards key: it only re-sends transactions already signed, which can pay only what they were signed for, once. The key stays on the web server (D197). Re-sending can't pay twice.
+
+On deploy this clears the backlog from D224 (nonces 161–178) on its own, unless Celo refuses 161, which the Telegram ping would show.
