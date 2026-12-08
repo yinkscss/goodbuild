@@ -24,6 +24,8 @@ import "./hackathon.css";
 type Review = FlowstateStatus & {
   additional: string;
   after: string;
+  /** GoodCash's new total, or null when the vote goes to GoodBuildIt only (D158). */
+  partnerAfter: string | null;
   gas: string;
   maxFeePerGas: string;
   maxPriorityFeePerGas: string;
@@ -61,8 +63,9 @@ async function request(body?: unknown) {
   return data;
 }
 /**
- * One tap checks the wallet, enables voting if needed, then casts all available points for
- * GoodBuildIt in one transaction and confirms it on-chain.
+ * One tap (D155, D158): checks the wallet, turns voting on if it isn't yet, splits all of the person's
+ * free points 50/50 between GoodBuildIt and our partner GoodCash in one transaction, and confirms it
+ * on-chain. No slider, no amounts.
  */
 export function FlowstateVote({
   onConfirmed,
@@ -135,7 +138,7 @@ export function FlowstateVote({
       let next: FlowstateStatus = await request();
       applyStatus(next);
       if (!next.verified) return; // the pop-up shows the verify step
-      // Every point left goes into the vote. Already voted for us with nothing left (here, on
+      // Every point left goes into the vote (D158). Already voted for us with nothing left (here, on
       // /hackathon, or on FlowState itself)? Don't ask again: confirm it.
       if (next.registered && BigInt(next.available) <= BigInt(0) && BigInt(next.support) > BigInt(0)) {
         await confirmExisting();
@@ -193,7 +196,7 @@ export function FlowstateVote({
     return next;
   }
   /**
-   * Gives every available point to GoodBuildIt: switch to Celo, price the vote (covering the network
+   * Gives every available point, split between GoodBuildIt and GoodCash (D158): switch to Celo, price the vote (covering the network
    * fee if the wallet is short), then the wallet's own confirmation. Pricing runs after every wallet
    * prompt that can move the ballot, so what the wallet shows is what the server just checked.
    */
@@ -205,11 +208,6 @@ export function FlowstateVote({
     setBusy("Getting your vote ready… this can take up to 30 seconds.");
     const { client, account, connectedWallet } = await signer();
     const ready: Review = await request({ action: "prepare", additional: current.available });
-    const after = BigInt(ready.after);
-    // An older API instance may still price a split vote during rollout.
-    if (after !== BigInt(ready.support) + BigInt(current.available)) {
-      throw new Error("We couldn’t prepare all your points for GoodBuildIt. Try again in a moment.");
-    }
     setBusy("Confirm the vote in your wallet…");
     const hash = await writeWalletContract(client, connectedWallet, {
       account,
@@ -217,7 +215,7 @@ export function FlowstateVote({
       address: FLOWSTATE_COUNCIL,
       abi: FLOWSTATE_ABI,
       functionName: "vote",
-      args: [flowstateVoteArgs(after)],
+      args: [flowstateVoteArgs(ready.after, ready.partnerAfter ?? null)],
       gas: BigInt(ready.gas),
       maxFeePerGas: BigInt(ready.maxFeePerGas),
       maxPriorityFeePerGas: BigInt(ready.maxPriorityFeePerGas),
@@ -261,10 +259,11 @@ export function FlowstateVote({
           }}
         >
           <DialogTitle className="pr-8 text-2xl font-bold">
-            Support GoodBuildIt
+            Support GoodBuild and GoodCash
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Vote on FlowState with your signed-in wallet. All your available points go to GoodBuildIt.
+            Vote on FlowState with your signed-in wallet. Your votes are split equally between GoodBuildIt
+            and our partner GoodCash.
           </DialogDescription>
           {busy && (
             <p role="status" className="rounded-block bg-tint p-3 text-sm text-violet">

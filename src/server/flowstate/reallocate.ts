@@ -4,6 +4,7 @@ import {
   FLOWSTATE_ABI,
   FLOWSTATE_COUNCIL,
   GOODBUILDIT_RECIPIENT,
+  GOODCASH_RECIPIENT as GOODCASH_PARTNER,
 } from "@/lib/flowstate/config";
 import { flowstateStatus } from "./service";
 
@@ -20,7 +21,7 @@ export interface Allocation {
 const lc = (a: string) => a.toLowerCase();
 
 /** GoodCash's FlowState recipient (D214). Checked as an active council recipient on every plan. */
-export const GOODCASH_RECIPIENT = "0xfb5ded21c08c8cda342f212419c4904b59550599" as Address;
+export const GOODCASH_RECIPIENT = GOODCASH_PARTNER as Address;
 
 /**
  * GoodCash's recipient: FLOWSTATE_GOODCASH_RECIPIENT when set, otherwise GOODCASH_RECIPIENT. A set value that is not an

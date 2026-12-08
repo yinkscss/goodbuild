@@ -96,7 +96,7 @@ export default function HackathonPage() {
               <br />
               four easy steps
             </h2>
-            <p>Use your email to create a wallet, verify with GoodDollar, vote for GoodBuildIt here on FlowState, then claim free credits. We’ll walk you through each step.</p>
+            <p>Use your email to create a wallet, verify with GoodDollar, vote for GoodBuildIt and our partner GoodCash here on FlowState, then claim free credits. We’ll walk you through each step.</p>
           </div>
           <RegisterSteps />
         </section>
@@ -143,7 +143,7 @@ export default function HackathonPage() {
         <section id="vote" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Vote for a project</h2>
-            <p>Each verified person gets 3 approvals. Put them all on one project or spread them around. To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then support GoodBuildIt on FlowState. Claiming credits isn’t needed to approve.</p>
+            <p>Each verified person gets 3 approvals. Put them all on one project or spread them around. To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then vote for GoodBuildIt and GoodCash on FlowState. Claiming credits isn’t needed to approve.</p>
           </div>
           <VoteList />
         </section>

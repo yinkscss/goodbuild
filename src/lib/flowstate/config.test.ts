@@ -2,6 +2,7 @@ import { expect, it } from "vitest";
 import {
   flowstateClaimMessage,
   GOODBUILDIT_RECIPIENT,
+  GOODCASH_RECIPIENT,
   flowstateVoteArgs,
   planFlowstateSupport,
 } from "./config";
@@ -12,25 +13,57 @@ const status = {
   allocated: "7",
   available: "3",
   support: "2",
+  partnerSupport: "0",
+  partnerActive: true,
   spreadLeft: null as number | null,
   spreadFull: false,
 };
-it("adds every requested point to GoodBuildIt’s existing allocation", () => {
+it("splits the new points 50/50 with GoodCash, the odd point to GoodBuildIt, keeping existing totals", () => {
   expect(planFlowstateSupport(status, BigInt(3))).toEqual({
-    after: BigInt(5),
-    votes: [{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) }],
+    after: BigInt(4),
+    partnerAfter: BigInt(1),
+    votes: [
+      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(4) },
+      { recipient: GOODCASH_RECIPIENT, amount: BigInt(1) },
+    ],
   });
-});
-it("can add GoodBuildIt with one open slot or increase its support on a full ballot", () => {
   expect(
-    planFlowstateSupport({ ...status, support: "0", spreadLeft: 1 }, BigInt(3)).votes,
-  ).toEqual([{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(3) }]);
-  expect(
-    planFlowstateSupport({ ...status, spreadLeft: 0, spreadFull: true }, BigInt(3)).votes,
-  ).toEqual([{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) }]);
+    planFlowstateSupport(
+      { ...status, available: "10", support: "0", partnerSupport: "5" },
+      BigInt(10),
+    ).votes,
+  ).toEqual([
+    { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) },
+    { recipient: GOODCASH_RECIPIENT, amount: BigInt(10) },
+  ]);
 });
-it("builds wallet args for the pinned GoodBuildIt recipient", () => {
-  expect(flowstateVoteArgs(BigInt(6))).toEqual([
+it("gives everything to GoodBuildIt when the split can't happen", () => {
+  const solo = (s: typeof status, n: number) => planFlowstateSupport(s, BigInt(n));
+  // One point only.
+  expect(solo(status, 1)).toEqual({
+    after: BigInt(3),
+    partnerAfter: null,
+    votes: [{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(3) }],
+  });
+  // GoodCash not an active recipient.
+  expect(solo({ ...status, partnerActive: false }, 3).votes).toEqual([
+    { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) },
+  ]);
+  // Room for one new project only, and both are new.
+  expect(solo({ ...status, support: "0", spreadLeft: 1 }, 3).votes).toEqual([
+    { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(3) },
+  ]);
+  // GoodBuildIt already on the ballot, room for GoodCash.
+  expect(solo({ ...status, spreadLeft: 1 }, 2).votes).toHaveLength(2);
+  // No room at all, but both already on the ballot: still splits.
+  expect(solo({ ...status, partnerSupport: "1", spreadLeft: 0 }, 2).votes).toHaveLength(2);
+});
+it("builds wallet args only from the pinned recipients", () => {
+  expect(flowstateVoteArgs("6", "4")).toEqual([
+    { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(6) },
+    { recipient: GOODCASH_RECIPIENT, amount: BigInt(4) },
+  ]);
+  expect(flowstateVoteArgs("6", null)).toEqual([
     { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(6) },
   ]);
 });
