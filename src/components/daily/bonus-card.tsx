@@ -38,6 +38,7 @@ const REASON: Record<string, string> = {
   rewards_off: "Rewards are paused right now. Try again later.",
   no_price: "We can't price G$ right now. Try again in a bit.",
   day_cap: "Today's rewards are used up. Try again tomorrow.",
+  wallet_low: "We're topping up the rewards. Tap again in a little while.",
   no_rewards_key: "Rewards are paused right now. Try again later.",
 };
 

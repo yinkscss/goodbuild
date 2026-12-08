@@ -68,7 +68,7 @@ describe("buildPublishedApp", () => {
     expect(page(await build({}, { showBadge: false }))).not.toContain("data-goodbuild-bar ");
   });
 
-  it("doesn't call a 28-day product's unchanged contract unaudited, and still links it to Celoscan (D218)", async () => {
+  it("doesn't call a 28-day product's unchanged contract unaudited, and still links it to Celoscan (D221)", async () => {
     const page = (out: Awaited<ReturnType<typeof build>>) => text(named(out, /^index\.html$/));
     const files = {
       "contracts/Pool.sol": "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.24;\ncontract Pool {}\n",

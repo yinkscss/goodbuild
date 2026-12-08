@@ -95,7 +95,7 @@ describe("automatic referral pay (D217)", () => {
     expect((await payReferral(db, ids[2], capped)).reason).toBe("referral_daily_max");
 
     const other = await inviterWith(1);
-    expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_DAY_SHARE: "0.05" }))).reason).toBe("referral_day_total");
+    expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_DAY_FRIENDS: "2" }))).reason).toBe("referral_day_total");
     expect((await payReferral(db, other.ids[0], deps({ REFERRAL_PAY_BUDGET_NAIRA: "700" }))).reason).toBe("referral_budget");
   });
 

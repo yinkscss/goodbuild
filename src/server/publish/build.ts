@@ -36,7 +36,7 @@ export interface BuildInput {
   reportUrl?: string;
   /**
    * The app's contracts are a 28-day product's, still exactly as GoodBuild wrote and tested them (D206's shipped-source
-   * rule, `matchesShippedSource`). They are GoodBuild's own code, so the page doesn't call them unaudited (D218); a
+   * rule, `matchesShippedSource`). They are GoodBuild's own code, so the page doesn't call them unaudited (D221); a
    * mainnet contract still links to Celoscan.
    */
   shippedContracts?: boolean;
@@ -234,7 +234,7 @@ export const hasBar = (hasUndeployedContracts: boolean, changeableContract: bool
 /** What every app with its own contracts tells visitors (GB-02 review): GoodBuild hasn't audited them. The owner can't turn it off. */
 export const UNAUDITED_LABEL = "Unaudited contract";
 
-/** A 28-day product's contract, unchanged from GoodBuild's own code (D218): the page links it to Celoscan without the unaudited label. */
+/** A 28-day product's contract, unchanged from GoodBuild's own code (D221): the page links it to Celoscan without the unaudited label. */
 export const SHIPPED_LABEL = "Contract";
 
 /** The project has contracts of its own (not tests), so its published page says they're unaudited. */
@@ -266,7 +266,7 @@ export function bar(hasUndeployedContracts: boolean, reportUrl?: string, changea
   const demo = hasUndeployedContracts ? "Demo: this app's contract isn't deployed yet, so on-chain actions won't work." : "";
   // Mainnet contracts link to Celoscan, so a visitor can read what the address runs (D156).
   const scan = contractAddresses.map((a, i) => `<a href="${escapeHtml(explorerAddressUrl(42220, a))}"${blank} rel="noreferrer" style="color:inherit;text-decoration:underline">${contractAddresses.length > 1 ? `Celoscan ${i + 1}` : "Celoscan"}</a>`);
-  // GoodBuild's own 28-day contract (D218): no unaudited label, only the Celoscan link.
+  // GoodBuild's own 28-day contract (D221): no unaudited label, only the Celoscan link.
   const unauditedNote = unaudited ? [UNAUDITED_LABEL, scan.length ? `(${scan.join(", ")})` : ""].filter(Boolean).join(" ") : shipped && scan.length ? `${SHIPPED_LABEL} (${scan.join(", ")})` : "";
   const notices = [unauditedNote, changeableContract ? CAN_BE_CHANGED_LABEL : "", demo, report].filter(Boolean).join(" · ");
   const note = notices ? `<span style="padding:0 4px">${notices}</span>` : "";

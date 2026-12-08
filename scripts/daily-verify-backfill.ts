@@ -1,5 +1,5 @@
 /**
- * One-off backfill for 28-day product contracts counted before D218 (docs/DECISIONS.md): their `deployments` rows have
+ * One-off backfill for 28-day product contracts counted before D221 (docs/DECISIONS.md): their `deployments` rows have
  * no standard JSON, so the app showed them as "Not verified yet" and the hourly sweep skipped them. For each row this
  * compiles the deployed version, checks it hashes to the recorded source, saves the standard JSON and the constructor
  * arguments (read back from the person's `complete` transaction), and submits it to Sourcify. Idempotent: a row with
@@ -9,7 +9,7 @@
  * The contract each product creates in its constructor (a pot, a ballot) is submitted too.
  *
  * With --republish, every live 28-day app whose contracts are still GoodBuild's own is published again, so its page
- * drops the "Unaudited contract" notice (D218). Run that only after the release with D218 is live.
+ * drops the "Unaudited contract" notice (D221). Run that only after the release with D221 is live.
  *
  *   pnpm verify:daily-backfill -- --dry-run              # list the rows and the apps, change nothing
  *   pnpm verify:daily-backfill                           # save sources and verify
@@ -31,7 +31,7 @@ import { saveDailySources, unverifiedDailyDeployments, verifyChildContracts } fr
 import { verifyDeployment } from "../src/server/deploy/verify";
 import { publishApp } from "../src/server/publish/service";
 
-/** Publish again every live 28-day app whose contracts are unchanged, so its page is built with D218's notice. */
+/** Publish again every live 28-day app whose contracts are unchanged, so its page is built with D221's notice. */
 async function republishLive(db: Db, dryRun: boolean) {
   const live = await db
     .select({ project: projects, slug: publications.slug })

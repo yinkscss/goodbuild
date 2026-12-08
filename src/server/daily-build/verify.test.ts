@@ -1,5 +1,5 @@
 // @vitest-environment node
-// D218: a 28-day product contract, deployed by the person's own GoodBuildDaily.complete call, gets its sources saved
+// D221: a 28-day product contract, deployed by the person's own GoodBuildDaily.complete call, gets its sources saved
 // and goes to Sourcify, like a contract from the deploy modal. And its published page doesn't call it unaudited.
 import { randomUUID } from "node:crypto";
 
@@ -62,7 +62,7 @@ function sourcify() {
   return { f, sent };
 }
 
-describe("28-day product contracts are source verified (D218)", () => {
+describe("28-day product contracts are source verified (D221)", () => {
   it("records the constructor arguments, saves the sources and submits the deployed contract to Sourcify", async () => {
     const { u, started, tx, txHash, done } = await countedDay();
     expect(done.deploymentId).toBeTruthy();
