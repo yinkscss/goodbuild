@@ -16,10 +16,10 @@ import { SITE_URL } from "@/config/site-url";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = {
-  title: { absolute: "GoodBuild Hackathon · 1,000,000 G$ prize pool" },
+  title: { absolute: "GoodBuild Hackathon · 300,000 G$ prize pool" },
   description: "Ship a dApp on Celo that moves GoodDollar. Connect your wallet, verify once with GoodDollar, and get free build credits. Share your project and earn verified community approvals.",
   alternates: { canonical: `${SITE_URL}/hackathon` },
-  openGraph: { title: "GoodBuild Hackathon", description: "A 1,000,000 G$ pool. Build, share, and earn verified community approvals." },
+  openGraph: { title: "GoodBuild Hackathon", description: "A 300,000 G$ pool for the top 3. Build, share, and earn verified community approvals." },
 };
 
 const TRACK_ICONS: Record<TrackIcon, LucideIcon> = { card: CreditCard, clock: Clock, people: Users, pad: Gamepad2, star: Star };
@@ -76,7 +76,7 @@ export default function HackathonPage() {
         <section id="prizes" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>The prize pool</h2>
-            <p>Build something useful, share it with everyone, and gather verified approvals. The top 20 share 700,000 G$ in rank prizes, and 300,000 G$ is shared by approvals, up to 5,000 G$ each. The total never goes over 1,000,000 G$.</p>
+            <p>Build something useful, share it with everyone, and gather verified approvals. The 3 projects with the most approvals share 300,000 G$: 150,000 G$ for 1st, 90,000 for 2nd and 60,000 for 3rd. From 9 Dec, each new approval a top-3 project receives adds 10,000 G$ to its prize.</p>
           </div>
           <OnView className={styles.prizes} activeClassName={styles.grow}>
             {PRIZES.map((p) => (
@@ -84,7 +84,7 @@ export default function HackathonPage() {
             ))}
           </OnView>
           <div className={styles.strip}>
-            <span>One fixed pool · never exceeded</span>
+            <span>Base prizes for the top 3 · plus 10,000 G$ per new approval</span>
             <b>{HACKATHON.poolGd.toLocaleString("en-US")} G$</b>
           </div>
         </section>
@@ -133,7 +133,7 @@ export default function HackathonPage() {
         <section id="leaderboard" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Live leaderboard</h2>
-            <p>The top 20 published projects share the rank prizes. It updates as verified people approve.</p>
+            <p>The top 3 published projects share the prize pool. It updates as verified people approve.</p>
           </div>
           <div className={cn(styles.card, styles.pad32)}>
             <Ladder mode="web" />
@@ -310,5 +310,5 @@ function Poster() {
 }
 
 function PrizeCard({ prize: p }: { prize: Prize }) {
-  return <div className={cn(styles.card, styles.prize, styles.pThird)}><p className={styles.eyebrow}>{p.label}</p><p className={styles.prizeNote}>{p.note}</p>{p.id === "approvals" && <p className="text-sm font-medium text-violet">Rankings and earnings update with approvals</p>}</div>;
+  return <div className={cn(styles.card, styles.prize, styles.pThird)}><p className={styles.eyebrow}>{p.label}</p><p className={styles.prizeNote}>{p.note}</p>{p.id === "approvals" && <p className="text-sm font-medium text-violet">Rankings update with approvals</p>}</div>;
 }

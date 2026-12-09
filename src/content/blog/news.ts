@@ -6,7 +6,7 @@ export const newsPosts: Post[] = [
     query: "futminna hackathon scholarship",
     cluster: "news",
     title: "FUTMinna Hackathon: Win a ₦150,000 Scholarship",
-    description: "Update: the FUTMinna hackathon scholarship round has joined the one GoodBuild Hackathon, open to everyone with a 1,000,000 G$ pool until 31 December.",
+    description: "Update: the FUTMinna hackathon scholarship round has joined the one GoodBuild Hackathon, open to everyone with a 300,000 G$ top-3 pool until 31 Dec.",
     date: "2026-11-21",
     intro: "GoodBuild has opened registration for the FUTMinna hackathon, its first at a university. One creative builder at the Federal University of Technology Minna wins a ₦150,000 scholarship, and it is the first of many hackathons across Nigerian universities.",
     image: { src: "/blog/futminna-hackathon.png", alt: "FUTMinna Hackathon: build something good and win a ₦150,000 scholarship, by GoodBuild and GoodCash" },
@@ -14,7 +14,7 @@ export const newsPosts: Post[] = [
       {
         heading: "Update, 24 November: one hackathon for everyone",
         paragraphs: [
-          "The FUTMinna hackathon has joined the main [GoodBuild Hackathon](/hackathon). There is now one hackathon for everyone, students or not, with one leaderboard and a 1,000,000 G$ prize pool. Projects with the most verified approvals rank highest. Entries and approvals close on 31 December 2026. If you already signed up, entered or approved projects, all of it carried over. The ₦150,000 scholarship described below is no longer offered. [See the hackathon](/hackathon).",
+          "The FUTMinna hackathon has joined the main [GoodBuild Hackathon](/hackathon). There is now one hackathon for everyone, students or not, with one leaderboard and a 300,000 G$ prize pool for the top 3. Projects with the most verified approvals rank highest. Entries and approvals close on 31 December 2026. If you already signed up, entered or approved projects, all of it carried over. The ₦150,000 scholarship described below is no longer offered. [See the hackathon](/hackathon).",
         ],
       },
       {
@@ -64,7 +64,7 @@ export const newsPosts: Post[] = [
     query: "kaduna polytechnic hackathon scholarship",
     cluster: "news",
     title: "Kaduna Polytechnic Hackathon: Top 3 Win Full Tuition",
-    description: "Update: the Kaduna Polytechnic hackathon scholarship round has joined the one GoodBuild Hackathon, open to everyone with a 1,000,000 G$ pool to 31 December.",
+    description: "Update: the Kaduna Polytechnic hackathon scholarship round joined the one GoodBuild Hackathon, open to all with a 300,000 G$ top-3 pool to 31 Dec.",
     date: "2026-11-23",
     intro: "GoodBuild and GoodCash open their Kaduna Polytechnic (Kadpoly) hackathon today, Monday 23 November 2026. The top three students win a scholarship that pays their full tuition fee for the session, and the next two join a waitlist of five in case a winner cannot be confirmed.",
     image: { src: "/blog/kadpoly-hackathon-scholarship.png", alt: "Kaduna Polytechnic Hackathon: build something good, three students win full tuition, top five waitlisted, by GoodBuild and GoodCash" },
@@ -72,7 +72,7 @@ export const newsPosts: Post[] = [
       {
         heading: "Update, 24 November: one hackathon for everyone",
         paragraphs: [
-          "The Kadpoly hackathon has joined the main [GoodBuild Hackathon](/hackathon). There is now one hackathon for everyone, students or not, with one leaderboard and a 1,000,000 G$ prize pool. Projects with the most verified approvals rank highest. Entries and approvals close on 31 December 2026. If you already signed up, entered or approved projects, all of it carried over. The full-tuition scholarship described below is no longer offered. [See the hackathon](/hackathon).",
+          "The Kadpoly hackathon has joined the main [GoodBuild Hackathon](/hackathon). There is now one hackathon for everyone, students or not, with one leaderboard and a 300,000 G$ prize pool for the top 3. Projects with the most verified approvals rank highest. Entries and approvals close on 31 December 2026. If you already signed up, entered or approved projects, all of it carried over. The full-tuition scholarship described below is no longer offered. [See the hackathon](/hackathon).",
         ],
       },
       {
@@ -115,7 +115,7 @@ export const newsPosts: Post[] = [
       },
     ],
     faq: [
-      { q: "Is the tuition scholarship still on?", a: "No. Since 24 November the Kadpoly hackathon is part of the one GoodBuild Hackathon, open to everyone, with a 1,000,000 G$ pool ranked by verified approvals." },
+      { q: "Is the tuition scholarship still on?", a: "No. Since 24 November the Kadpoly hackathon is part of the one GoodBuild Hackathon, open to everyone, with a 300,000 G$ pool for the top 3 by verified approvals." },
       { q: "Do I need to code?", a: "No. You describe what you want and GoodBuild builds it with AI, then you deploy it from your own wallet." },
       { q: "When does it close?", a: "Submissions and voting close on 31 December 2026, for everyone." },
     ],
