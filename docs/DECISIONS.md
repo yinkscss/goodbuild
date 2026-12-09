@@ -1628,6 +1628,7 @@ Format: decision, date, who decided, rationale. **User** decisions are fixed unl
 
 ### D130. Hackathon runs 18 Nov to 10 Dec 2026, one capped 1,000,000 G$ pool, top 20 paid, credits stay usable (18 Nov 2026; replaces the Jan to Feb draft and the D100 expiry)
 - Decided by: the owner. Built by Claude.
+- **Prize split superseded by D226 (9 Dec 2026):** 300,000 G$ to the top 3 only, plus 10,000 G$ per new approval for the top 3.
 - **Dates:** registration, submissions and voting all open 18 Nov and close together at the end of 10 Dec (`CLAIMS_CLOSE` = `2026-12-10T23:00:00Z`). Builders are told to submit by 5 Dec for a fair vote window. Winners announced 12 Dec (proposed). The old build-start, mid-point and demo-day stages are gone.
 - **Rewards (`src/lib/hackathon-rewards.ts`):** a fixed 1,000,000 G$ pool that is never exceeded. 700,000 G$ in rank prizes for the top 20 published projects (175k, 105k, 70k, 42k x2, 21k x5, 16.1k x10). The other 300,000 G$ is shared by approvals at `min(5,000, 300,000 / total approvals)` G$ each, rounded down, on every published project. Fewer than 20 eligible entries leave unused rank prizes unpaid. Earnings are estimates until the close.
 - **Replaces:** ten equal 100,000 G$ slots and an uncapped 50,000 G$ per approval funded outside the pool.
@@ -2722,3 +2723,12 @@ The worker needs no key for this: it only re-sends transactions already signed, 
 **Not covered:** a payout signed when fees were lower can't be re-priced by the worker if the base fee climbs past its max fee. It stays `signed` and the owner is pinged.
 
 On deploy, with the wallet topped up, the worker sends nonces 161–178 within a few minutes.
+
+### D226. Hackathon prizes: top 3 only, 300,000 G$ pool, +10,000 G$ per new approval (9 Dec 2026; replaces D130's split)
+**Decided by:** owner.
+- The base pool is 300,000 G$, paid only to the top 3 published projects by verified approvals: 150,000 G$ for 1st, 90,000 for 2nd, 60,000 for 3rd (same 50/30/20 shape as the old top 3). Unused places stay unpaid.
+- The old per-approval pool (300,000 G$, up to 5,000 G$ per approval for every project) is gone.
+- **New-approval bonus:** each top-3 project earns 10,000 G$ for every approval received from 9 Dec 2026 10:40 WAT (`BONUS_FROM`), uncapped, so the total can exceed 300,000 G$. Earlier approvals still count for rank but earn no bonus. The bonus follows the current rank: a project that drops to 4th loses its estimate.
+- The prize zone is the top 3 (`HACKATHON.zone`). Projects below 3rd show no amount anywhere: not on leaderboard rows, not in "your rank" on the in-app board.
+- Leagues, badges and Rising Star stay as before; they never carried money.
+- **Why:** owner capped the base prize budget and wants rewards concentrated on the winners, with a reason for leaders to keep gathering approvals.

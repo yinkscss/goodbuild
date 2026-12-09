@@ -8,19 +8,20 @@ it("assigns leagues by approvals", () => {
   expect([4, 5, 14, 15, 29, 30].map(leagueFor)).toEqual([null, "Bronze", "Bronze", "Silver", "Silver", "Gold"]);
 });
 
-it("ranks only published projects and marks the top 20 as the prize zone", () => {
+it("ranks only published projects and marks the top 3 as the prize zone (D226)", () => {
   const { rows } = buildLadder([...many(22), { id: "idea", liveUrl: "", approvals: 500 }]);
   expect(rows).toHaveLength(22);
   expect(rows.some((r) => r.entry.id === "idea")).toBe(false);
-  expect(rows[19].inPrizeZone).toBe(true);
-  expect(rows[20].inPrizeZone).toBe(false);
+  expect(rows[2].inPrizeZone).toBe(true);
+  expect(rows[3].inPrizeZone).toBe(false);
+  expect(rows.slice(3).every((r) => r.entry.totalGd === 0)).toBe(true);
 });
 
 it("counts how many approvals a project outside the zone needs, counting ties", () => {
-  const entries = many(21); // p20 has 80 approvals; p19 holds rank 20 with 81 and was submitted earlier
-  const { mine, gapToPrizeZone } = buildLadder(entries, "p20");
-  expect(mine?.entry.rank).toBe(21);
-  expect(gapToPrizeZone).toBe(2); // 81 only ties p19, who wins ties by submitting earlier, so 82 is needed
+  const entries = many(4); // p3 has 97 approvals; p2 holds rank 3 with 98 and was submitted earlier
+  const { mine, gapToPrizeZone } = buildLadder(entries, "p3");
+  expect(mine?.entry.rank).toBe(4);
+  expect(gapToPrizeZone).toBe(2); // 98 only ties p2, who wins ties by submitting earlier, so 99 is needed
 });
 
 it("reports 0 when already in the zone and null without a project", () => {

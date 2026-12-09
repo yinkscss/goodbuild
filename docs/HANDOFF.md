@@ -79,7 +79,7 @@ Seen live: the workspace sat on "Step 1 of 7" with an empty preview for 9+ minut
 - Type-check, browser and kit tests fail in some sandboxes the same way on the base commit.
 
 ## One hackathon to 31 Dec (24 Nov 2026, D170, branch `claude/unified-hackathon-consolidation-06b240`)
-- FUTMinna and Kadpoly are merged into the main hackathon. There is one leaderboard, the prize is the 1,000,000 G$ pool, and everything closes at the end of 31 Dec. The campus pages redirect to the main ones, and the switch is gone.
+- FUTMinna and Kadpoly are merged into the main hackathon. There is one leaderboard, the prize is a 300,000 G$ pool for the top 3 plus 10,000 G$ per new approval for the top 3 (D226), and everything closes at the end of 31 Dec. The campus pages redirect to the main ones, and the switch is gone.
 - **Migration 0035** moves campus signups, projects, approvals and rank history to `million-2027`.
 - **Before deploying:**
   - Download the FUTMinna and Kadpoly CSVs from the **live** `/hackathon/admin` now. This branch removes those buttons, and after the merge the split is gone.
@@ -197,7 +197,7 @@ Fixes GB-01 from GoodDollar's security review: a paid G$ credit purchase could g
 A GitHub logo in the workspace top bar and a Settings → GitHub tab. Connect once (OAuth, `public_repo`), then one tap creates a public repo for the app and pushes it to `main`; every new version (turn, revert, network switch) is pushed after that. One way, never a force push: if `main` has commits GoodBuild didn't write, sync pauses and the person chooses to replace. Design and limits: D96. **Needs the owner:** create a GitHub OAuth App (callback `https://goodbuildit.xyz/api/github/callback`) and set `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` in `.env.production`, then `up -d web worker`; run migration 0017. **UNVERIFIED:** everything against real GitHub (tests use a mocked `fetch`).
 
 ## Hackathon page (12 Nov 2026, D98, branch `claude/nifty-einstein-da5v5l`)
-A public page at `/hackathon` for the 1,000,000 G$ hackathon. Registration reuses sign-in and GoodDollar verification, then claims 20 credits, plus 30 after a first Celo deploy, one grant per GoodDollar root (D99). Migration 0018 runs with the deploy. Details: [HACKATHON.md](HACKATHON.md).
+A public page at `/hackathon` for the hackathon (300,000 G$ pool, top 3 only, D226). Registration reuses sign-in and GoodDollar verification, then claims 20 credits, plus 30 after a first Celo deploy, one grant per GoodDollar root (D99). Migration 0018 runs with the deploy. Details: [HACKATHON.md](HACKATHON.md).
 
 ## Start here (5 Nov 2026)
 **Live:** https://goodbuildit.xyz, on one VPS with Cloudflare in front. How it runs, how to reach it and what not to break: [DEPLOY.md](DEPLOY.md). Merging a PR to `main` deploys it, so every merge is a release.

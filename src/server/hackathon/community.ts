@@ -11,7 +11,7 @@ import {
   hackathonRegistrations,
 } from "@/server/db/hackathon-schema";
 import { users } from "@/server/db/schema";
-import { allocateHackathonRewards } from "@/lib/hackathon-rewards";
+import { allocateHackathonRewards, BONUS_FROM } from "@/lib/hackathon-rewards";
 import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
 import { HACKATHON_CLOSE } from "@/lib/hackathon-events";
 import { HACKATHON_ID } from "./ids";
@@ -149,6 +149,7 @@ export async function listEntries(db: Db) {
       liveUrl: hackathonEntries.liveUrl,
       sourceUrl: hackathonEntries.sourceUrl,
       approvals: sql<number>`count(${hackathonApprovals.id})::int`,
+      newApprovals: sql<number>`(count(${hackathonApprovals.id}) filter (where ${hackathonApprovals.createdAt} >= ${BONUS_FROM}::timestamptz))::int`,
     })
     .from(hackathonEntries)
     .leftJoin(
