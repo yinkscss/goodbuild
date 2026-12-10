@@ -76,6 +76,8 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
   // A transaction was sent and not counted yet: the button finishes that one, it never builds or sends again.
   const sent = readSavedTx(auth.wallet?.address ?? auth.user?.wallet) !== null;
   const run = useDailyRun({ onCounted: onBack });
+  // Renewed in place after an "expired" error: hide the button once GoodDollar has sent them back verified.
+  const [renewed, setRenewed] = React.useState(false);
   const guard = useNameGuard();
   const isToday = data.status.nextDay === product.day && !data.status.doneToday;
   const builtOn = data.status.completed.find((c) => c.day === product.day);
@@ -107,7 +109,7 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
               </p>
             </>
           )}
-          {!data.status.verified && <VerifyStep onVerified={onVerified} className="mt-6" />}
+          {(!data.status.verified || (run.needsVerify && !renewed)) && <VerifyStep onVerified={() => (setRenewed(true), onVerified())} className="mt-6" />}
           <div className="mt-6 flex items-center justify-between text-xs text-grey-600">
             <span>Free · earns about {naira(data.status.todayNaira)} in G$</span>
             <span>Celo</span>
