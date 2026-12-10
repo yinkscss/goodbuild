@@ -31,7 +31,8 @@ export type PaymentFeeDeps = {
 export class PaymentFeeError extends Error {
   readonly code = "network_fee";
   readonly status = 422;
-  constructor(message: string) {
+  /** `needs_network_fee` when we couldn't cover the fee and the wallet needs its own CELO (D227: the cash-out sheet links GoodCash's help). */
+  constructor(message: string, readonly reason?: "needs_network_fee") {
     super(message);
   }
 }
@@ -104,6 +105,6 @@ export async function sponsorPaymentFee(
     if (error instanceof GasGrantError && error.code === "pending") {
       throw new PaymentFeeError("Your network-fee top-up is still confirming. Wait a moment and try again.");
     }
-    throw new PaymentFeeError("Network fee needed. Add a little CELO to your wallet, or try again in a moment.");
+    throw new PaymentFeeError("Network fee needed. Add a little CELO to your wallet, or try again in a moment.", "needs_network_fee");
   }
 }

@@ -11,6 +11,7 @@ import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
 import { endedText, type QuoteView, type StreakStep } from "@/lib/cashout/streak-goodcash";
+import { cashOutWeekOn, GOODCASH_URL, NUDGE, walletLacksCelo } from "@/lib/cashout/cashout-week";
 import { GOODCASH_ROUTER, TRANSFER_AND_CALL_ABI, checkCashOutTx, type CashOutOrder, type CashOutTx } from "@/lib/goodcash/cashout";
 import { cn } from "@/lib/utils";
 import { AirtimeView, useAirtime } from "./airtime";
@@ -319,7 +320,18 @@ function ReadyGoodCash({ s, h }: { s: Extract<CashOutState, { kind: "ready-gc" }
           <p className="px-1 text-center text-xs text-grey-600">Usually in your bank within minutes. If anything fails, the money comes back to your wallet.</p>
         </>
       )}
-      {s.error && (
+      {s.error && s.errorCode === "needs_network_fee" && cashOutWeekOn() ? (
+        <p role="alert" className="flex items-start gap-2 rounded-[14px] bg-surface p-3 text-sm shadow-card">
+          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+          <span className="min-w-0 flex-1">
+            {NUDGE.networkFee}{" "}
+            <a href={GOODCASH_URL} target="_blank" rel="noreferrer" className="font-semibold text-violet underline underline-offset-2">
+              goodcash.xyz
+            </a>
+            .
+          </span>
+        </p>
+      ) : s.error && (
         <>
           <Problem text={s.error} retry={s.errorCode === "not_verified" ? undefined : h.onRetry} />
           {s.errorCode === "not_verified" && (
@@ -588,8 +600,13 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     } catch (e) {
       if (!hash) {
         attemptRef.current = null;
-        const code = e instanceof Plain ? e.code : undefined;
-        const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing was sent from your wallet.";
+        // D227: no CELO for the network fee, from our server (fee not covered) or from a CELO-paying wallet. MiniPay pays
+        // fees in stablecoins and keeps its own message.
+        const miniPay = auth.wallet?.externalId === "minipay";
+        const noCelo = !(e instanceof Plain) && walletLacksCelo(e, miniPay);
+        const raw = e instanceof Plain ? e.code : noCelo ? "needs_network_fee" : undefined;
+        const code = raw === "needs_network_fee" && miniPay ? "network_fee" : raw;
+        const text = e instanceof Plain ? e.message : noCelo ? "You need a little CELO for the network fee. Nothing was sent." : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing was sent from your wallet.";
         return setState({ ...s, quote, quoting: false, error: text, errorCode: code });
       }
     }
@@ -644,6 +661,8 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
           <div className="mx-auto mb-4 h-1.5 w-10 rounded-full bg-grey-400/50" aria-hidden />
           <D.Title className="eyebrow mb-3 px-1">{air.state ? "Buy airtime" : "Cash out to your bank"}</D.Title>
           {air.state ? <AirtimeView state={air.state} h={air.h} /> : <CashOutView state={state} h={h} airtime={summary?.airtime ?? false} />}
+          {/* D227: GoodCash asks for this line on every cash-out screen it powers. */}
+          {!air.state && summary?.provider === "goodcash" && <p className="mt-3 text-center text-[11px] text-grey-600">{NUDGE.poweredBy}</p>}
         </D.Content>
       </D.Portal>
     </D.Root>
