@@ -5,7 +5,7 @@ import { useAuth } from "@/lib/auth/context";
 import { buildLadder, type LadderRow } from "@/lib/hackathon-ladder";
 import { HACKATHON } from "@/lib/hackathon-events";
 
-type Entry = { id: string; alias: string; title: string; liveUrl: string; sourceUrl: string; approvals: number; newApprovals?: number; pitch: string; prevRank?: number | null; stars?: number[] };
+type Entry = { id: string; alias: string; title: string; liveUrl: string; sourceUrl: string; approvals: number; pitch: string; prevRank?: number | null; stars?: number[] };
 
 const LEAGUE_STYLE = {
   Gold: "bg-[#fff1cf] text-[#8a5a00]",
@@ -84,8 +84,7 @@ export function Ladder({ mode }: { mode: "web" | "app" }) {
             {gapToPrizeZone === 0
               ? `You’re in the ${zoneLabel}.`
               : `${gapToPrizeZone ?? "A few"} more ${gapToPrizeZone === 1 ? "approval" : "approvals"} to reach the ${zoneLabel}.`}{" "}
-            {mine.entry.totalGd > 0 &&
-              `Estimated prize: ${gd(mine.entry.totalGd)} G$ (an estimate until voting closes on ${config.closesLabel}).`}
+            {`Estimated earnings: ${gd(mine.entry.totalGd)} G$ (an estimate until voting closes on ${config.closesLabel}).`}
           </p>
         </div>
       )}
@@ -122,7 +121,7 @@ export function Ladder({ mode }: { mode: "web" | "app" }) {
         </>
       )}
       <p className="mt-4 text-xs text-grey-600">
-        Ranked by verified approvals; ties go to the earlier submission. Only the top 3 win prizes. Amounts are estimates, not balances or confirmed payments.
+        Ranked by verified approvals; ties go to the earlier submission. Amounts are estimates, not balances or confirmed payments.
       </p>
     </div>
   );
@@ -152,8 +151,7 @@ function LadderItem<T extends Entry>({ row, you }: { row: LadderRow<T>; you: boo
           )}
         </p>
         <p className="text-xs text-grey-600">
-          by {entry.alias}
-          {entry.totalGd > 0 && ` · est. ${gd(entry.totalGd)} G$`}
+          by {entry.alias} · est. {gd(entry.totalGd)} G$
         </p>
       </div>
       <p className="text-right tabular-nums">

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { createTestDb, type Db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
 import { users } from "@/server/db/schema";
-import { flowstateVoters, hackathonApprovals, hackathonParticipants } from "@/server/db/hackathon-schema";
+import { flowstateVoters, hackathonParticipants } from "@/server/db/hackathon-schema";
 import {
   approveEntry,
   voteStatus,
@@ -331,15 +331,4 @@ it("retries a dropped Celo read and flags a check that keeps failing, instead of
     throw new Error("rpc down");
   };
   expect(await voteStatus(db, voter, down)).toMatchObject({ signedIn: true, verified: false, checkFailed: true });
-});
-
-it("counts only approvals from the bonus start as new approvals (D226)", async () => {
-  const owner = await user();
-  const entry = await saveEntry(db, owner, { alias: "B", title: "App", pitch: "P", liveUrl: "https://example.com", sourceUrl: "" });
-  await db.insert(hackathonApprovals).values([
-    { entryId: entry.id, goodidRoot: "a", createdAt: new Date("2026-12-08T12:00:00Z") },
-    { entryId: entry.id, goodidRoot: "b", createdAt: new Date("2026-12-09T09:40:00Z") },
-    { entryId: entry.id, goodidRoot: "c", createdAt: new Date("2026-12-10T08:00:00Z") },
-  ]);
-  expect((await listEntries(db))[0]).toMatchObject({ approvals: 3, newApprovals: 2 });
 });

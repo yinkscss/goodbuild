@@ -1,26 +1,40 @@
 /**
- * Hackathon rewards (D226, replaces D130's split): a fixed 300,000 G$ prize pool paid only to the
- * top 3 published projects by verified approvals. On top of that, each of the top 3 earns 10,000 G$
- * for every approval received from BONUS_FROM on (uncapped). Projects below 3rd earn nothing.
- * Ranking uses all approvals. Estimates until the close.
+ * Hackathon rewards (D130): one fixed pool of 1,000,000 G$, never exceeded.
+ * - 700,000 G$ goes to the top 20 published projects by approvals, on a fixed rank table.
+ * - 300,000 G$ is shared by approvals: each pays up to 5,000 G$, less when total approvals are
+ *   too many for the pool, so the pool can't run out. Rounded down per approval.
+ * Everything here is an estimate until the close, when the final rate is known.
  */
-export const RESERVE_POOL_GD = 300_000;
-export const APPROVAL_BONUS_GD = 10_000;
-/** Approvals received at or after this moment earn the bonus (D226; 9 Dec 2026, 10:40 WAT). */
-export const BONUS_FROM = "2026-12-09T09:40:00Z";
+export const RESERVE_POOL_GD = 1_000_000;
+export const RANK_POOL_GD = 700_000;
+export const APPROVAL_POOL_GD = RESERVE_POOL_GD - RANK_POOL_GD;
+export const APPROVAL_TOPUP_MAX_GD = 5_000;
 
-/** Prize for rank 1 to 3. Sums to RESERVE_POOL_GD. */
-export const RANK_REWARDS_GD: readonly number[] = [150_000, 90_000, 60_000];
+/** Prize for rank 1 to 20. Sums to RANK_POOL_GD. */
+export const RANK_REWARDS_GD: readonly number[] = [
+  175_000, 105_000, 70_000, 42_000, 42_000,
+  21_000, 21_000, 21_000, 21_000, 21_000,
+  16_100, 16_100, 16_100, 16_100, 16_100, 16_100, 16_100, 16_100, 16_100, 16_100,
+];
 export const REWARD_SLOTS = RANK_REWARDS_GD.length;
+
+/** G$ paid per approval given the total approvals on published projects. */
+export function approvalRateGd(totalApprovals: number): number {
+  if (totalApprovals <= 0) return APPROVAL_TOPUP_MAX_GD;
+  return Math.floor(Math.min(APPROVAL_TOPUP_MAX_GD, APPROVAL_POOL_GD / totalApprovals));
+}
 
 /** Input ties keep the server's submission-time/id order. Ideas never occupy reward slots. */
 export function allocateHackathonRewards<
-  T extends { liveUrl: string; approvals: number; /** Approvals since BONUS_FROM. */ newApprovals?: number },
+  T extends { liveUrl: string; approvals: number },
 >(entries: T[]) {
   const ranked = [...entries].sort(
     (a, b) =>
       Number(Boolean(b.liveUrl)) - Number(Boolean(a.liveUrl)) ||
       b.approvals - a.approvals,
+  );
+  const rate = approvalRateGd(
+    ranked.reduce((sum, e) => sum + (e.liveUrl ? e.approvals : 0), 0),
   );
   let rank = 0;
   return ranked.map((entry) => {
@@ -29,7 +43,7 @@ export function allocateHackathonRewards<
       position !== null && position <= REWARD_SLOTS
         ? RANK_REWARDS_GD[position - 1]
         : 0;
-    const topupGd = baseGd > 0 ? (entry.newApprovals ?? 0) * APPROVAL_BONUS_GD : 0;
+    const topupGd = entry.liveUrl ? entry.approvals * rate : 0;
     return {
       ...entry,
       rank: position,
