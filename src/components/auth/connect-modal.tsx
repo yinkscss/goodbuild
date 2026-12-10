@@ -174,6 +174,20 @@ function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolea
               </p>
             </form>
 
+            <label className="mt-3 flex cursor-pointer items-start gap-2 rounded-block bg-tint px-3 py-2.5 text-xs text-violet-ink">
+          <input
+            ref={attestRef}
+            type="checkbox"
+            checked={attested}
+            onChange={(e) => {
+              setAttested(e.target.checked);
+              if (e.target.checked) setLocalError(null);
+            }}
+            className="mt-0.5 size-4 accent-[#592E81]"
+          />
+          <span>I&apos;m 18 or older and not a US person. Signing in is free and gasless.</span>
+        </label>
+
             <div className="my-5 flex items-center gap-3 text-[11px] tracking-[.18em] text-grey-400 uppercase">
               <span className="h-px flex-1 bg-hairline" />
               or connect a wallet
@@ -243,22 +257,6 @@ function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolea
             <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
             {error}
           </p>
-        )}
-
-        {auth.configured && (
-        <label className="mt-5 flex cursor-pointer items-start justify-center gap-2 text-[11px] text-grey-600">
-          <input
-            ref={attestRef}
-            type="checkbox"
-            checked={attested}
-            onChange={(e) => {
-              setAttested(e.target.checked);
-              if (e.target.checked) setLocalError(null);
-            }}
-            className="mt-px size-3.5 accent-[#592E81]"
-          />
-          <span>I&apos;m 18 or older and not a US person. Signing in is free and gasless.</span>
-        </label>
         )}
     </>
   );
