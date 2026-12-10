@@ -38,7 +38,7 @@ export interface Ladder<T extends Entry> {
 
 /**
  * Build the ranked ladder from the public entry list; `myId` marks the viewer's own project. `zone` is
- * how many places count as the prize zone: the top 3 by default.
+ * how many places count as the prize zone: the top 20 by default.
  */
 export function buildLadder<T extends Entry>(entries: T[], myId?: string | null, zone: number = REWARD_SLOTS): Ladder<T> {
   const rows = allocateHackathonRewards(entries)
@@ -55,7 +55,7 @@ export function buildLadder<T extends Entry>(entries: T[], myId?: string | null,
   if (mine) {
     if (mine.inPrizeZone) gap = 0;
     else {
-      // Smallest k so that k more approvals put this project in the prize zone, ties included.
+      // Smallest k so that k more approvals put this project in the top 20, ties included.
       for (let k = 1; k <= 100_000; k++) {
         const test = allocateHackathonRewards(
           entries.map((e) => (e.id === myId ? { ...e, approvals: e.approvals + k } : e)),
