@@ -5,7 +5,7 @@
 
 export const HACKATHON = {
   name: "GoodBuild Hackathon",
-  poolGd: 300_000,
+  poolGd: 1_000_000,
   /** DRAFT dates (West Africa Time). */
   window: "18 Nov to 31 Dec 2026",
 } as const;
@@ -18,18 +18,18 @@ export interface Prize {
 export const PRIZES: Prize[] = [
   {
     id: "reserve",
-    label: "300,000 G$ in base prizes",
-    note: "Paid only to the top 3 published projects by verified approvals, plus a bonus for each new approval they receive.",
+    label: "1,000,000 G$ total pool",
+    note: "A fixed pool that is never exceeded. 700,000 G$ goes to rank prizes and 300,000 G$ is shared by approvals.",
   },
   {
     id: "base",
-    label: "Top 3 prizes",
-    note: "150,000 G$ for 1st, 90,000 G$ for 2nd and 60,000 G$ for 3rd. Unused places stay unpaid.",
+    label: "Top 20 rank prizes",
+    note: "175,000 G$ for 1st, 105,000 for 2nd, 70,000 for 3rd, 42,000 each for 4th and 5th, 21,000 each for 6th to 10th, 16,100 each for 11th to 20th. Unused slots stay unpaid.",
   },
   {
     id: "approvals",
-    label: "+10,000 G$ per new approval",
-    note: "From 9 Dec, each verified approval a top-3 project receives adds 10,000 G$ to its prize. Approvals set the ranking; projects below 3rd don't win a prize.",
+    label: "Up to 5,000 G$ per approval",
+    note: "Every verified approval pays up to 5,000 G$ on any published project, including those outside the top 20. The rate drops if approvals would overrun the 300,000 G$ approval pool.",
   },
 ];
 
@@ -137,7 +137,7 @@ export const PARTNERS: Array<{
   {
     name: ["Jara"],
     role: "Sponsor",
-    body: "Sponsor of the GoodBuild Hackathon.",
+    body: "Sponsor of the GoodBuild Million Hackathon.",
     href: "https://usejara.xyz/",
   },
 ];
@@ -174,7 +174,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: "How do rewards work?",
-    a: "There are 300,000 G$ in base prizes, and only the top 3 published projects by verified approvals win: 150,000 G$ for 1st, 90,000 G$ for 2nd and 60,000 G$ for 3rd. On top of that, every verified approval a top-3 project receives from 9 Dec adds 10,000 G$ to its prize. Projects below 3rd don't win a prize. Fewer than 3 eligible entries leave unused prizes unpaid. Ties go to the earlier submission. Prizes are estimates until voting closes on 31 Dec; they are not your build-credit balance.",
+    a: "The total pool is 1,000,000 G$ and is never exceeded. 700,000 G$ goes to the top 20 published projects by verified approvals: 175,000 G$ for 1st, 105,000 for 2nd, 70,000 for 3rd, 42,000 each for 4th and 5th, 21,000 each for 6th to 10th and 16,100 each for 11th to 20th. The other 300,000 G$ is shared by approvals: each pays up to 5,000 G$, less if there are many approvals, and applies to every published project. Fewer than 20 eligible entries leave unused rank prizes unpaid. Ties go to the earlier submission. Earnings are estimates until voting closes on 31 Dec; they are not your build-credit balance.",
   },
   {
     q: "Do I have to vote on FlowState to get credits?",
@@ -186,7 +186,7 @@ export const FAQ: Array<{ q: string; a: string }> = [
   },
   {
     q: "I'm at FUTMinna or Kadpoly. Is there a separate hackathon for my school?",
-    a: "Not any more. On 24 Nov the FUTMinna and Kadpoly hackathons joined this one, so there is one hackathon for everyone with one leaderboard and the 300,000 G$ pool for the top 3, closing 31 Dec. If you already signed up, entered or approved projects there, all of it carried over. The school scholarships are no longer offered.",
+    a: "Not any more. On 24 Nov the FUTMinna and Kadpoly hackathons joined this one, so there is one hackathon for everyone with one leaderboard and the 1,000,000 G$ pool, closing 31 Dec. If you already signed up, entered or approved projects there, all of it carried over. The school scholarships are no longer offered.",
   },
 ];
 

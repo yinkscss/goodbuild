@@ -14,7 +14,7 @@ export const HACKATHON = {
   /** Where a shared project vote link opens. */
   votePage: "/hackathon/projects",
   /** Leaderboard places marked as the prize zone. */
-  zone: 3,
+  zone: 20,
   zoneLabel: "prize zone",
   /** Entries, approvals and credit claims stop at this moment (end of 31 Dec in WAT). */
   closesAt: "2026-12-31T23:00:00Z",
