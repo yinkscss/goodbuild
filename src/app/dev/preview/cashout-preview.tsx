@@ -40,6 +40,8 @@ const STATES: Record<string, CashOutState> = {
   edit: { kind: "ready-gc", summary: SUMMARY, amountG: 20_000, quote: { ...QUOTE, amountG: 20_000, naira: 2_416, fees: [{ ...QUOTE.fees[0], naira: 307 }, { ...QUOTE.fees[1], naira: 28 }, { ...QUOTE.fees[2], naira: 31 }] }, quoting: false, editing: true },
   short: { kind: "ready-gc", summary: { ...SUMMARY, balanceNaira: 640, balanceGd: 4_170, defaultAmountG: 4_170 }, amountG: 4_170, quote: null, quoting: false, editing: false },
   error: { kind: "ready-gc", summary: SUMMARY, amountG: 52_000, quote: QUOTE, quoting: false, editing: false, error: "You cancelled it in your wallet. Nothing was sent." },
+  /** D227: no CELO for the network fee during Cash Out Week. */
+  "network-fee": { kind: "ready-gc", summary: SUMMARY, amountG: 52_000, quote: QUOTE, quoting: false, editing: false, error: "Network fee needed. Add a little CELO to your wallet, or try again in a moment.", errorCode: "needs_network_fee" },
   "not-verified": { kind: "ready-gc", summary: SUMMARY, amountG: 52_000, quote: QUOTE, quoting: false, editing: false, error: "Your GoodDollar face check has run out. Verify again, then come back. Your G$ is safe.", errorCode: "not_verified" },
   "fees-changed": { kind: "ready-gc", summary: SUMMARY, amountG: 52_000, quote: { ...QUOTE, naira: 6_204 }, quoting: false, editing: false, error: "The fees changed while you were looking. We've updated them. Check the new amount and tap again." },
   "paycrest-ready": { kind: "ready", summary: PAYCREST, amount: PAYCREST.cashable, editing: false },

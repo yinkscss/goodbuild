@@ -19,9 +19,9 @@ import { OnboardPreview } from "./onboard-preview";
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network | named | profile-unnamed | profile-named | profile-edit-name | profile-picker | profile-save-fails.
  * Name and picture question (D204): ?onboard=arrive | day | named | fails.
- * One-tap cash out (D210, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
+ * One-tap cash out (D210, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | network-fee | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
  * Airtime for G$ (D203): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
- * 28-day build (D197, D205): ?daily=home | home-done | path | done | deep | fresh | unverified | finished | day | reward.
+ * 28-day build (D197, D205): ?daily=home | home-done | path | done | deep | fresh | unverified | finished | day | reward; add "-nudge" (Cash Out Week card or line, D227) or "-nudge-after" (after the week) to any of them.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
 export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">) {

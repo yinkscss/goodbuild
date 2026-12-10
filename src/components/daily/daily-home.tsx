@@ -10,6 +10,8 @@ import { cn } from "@/lib/utils";
 import { ShareRow } from "./bonus-card";
 import { rewardNote } from "./reward-note";
 import { CashOutSheet } from "./cash-out";
+import { useCanCashOut } from "./cashout-nudge";
+import { NUDGE } from "@/lib/cashout/cashout-week";
 import { NameGate, useNameGuard } from "./name-gate";
 import { MakeItYours } from "./make-it-yours";
 import { StreakView } from "./streak-view";
@@ -176,6 +178,8 @@ export function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeC
   const [copied, setCopied] = React.useState(false);
   const [shown, setShown] = React.useState<"idle" | "busy" | "done" | string>("idle");
   const paid = result.reward.status === "confirmed";
+  // Cash Out Week (D227): after a paid reward, for people GoodCash would cash out now. Asked once the reward has landed.
+  const canCashOut = useCanCashOut(paid);
   return (
     <div className="mx-auto max-w-[520px] text-center">
       <div className="mx-auto mt-4 grid size-[132px] place-items-center rounded-full bg-surface shadow-card ring-8 ring-violet">
@@ -229,7 +233,7 @@ export function Reward({ product, result, onBack, onCashOut, cashOutOpen, closeC
       )}
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">
         <span className="font-semibold">Cash out to your bank</span>
-        <span className="block text-xs text-grey-600">Straight from your own wallet, in one tap.</span>
+        <span className="block text-xs text-grey-600">{paid && canCashOut ? NUDGE.afterReward : "Straight from your own wallet, in one tap."}</span>
       </button>
       <button type="button" onClick={onBack} className="mt-3 px-3 py-3 text-sm font-semibold text-violet">
         Back

@@ -2723,6 +2723,16 @@ The worker needs no key for this: it only re-sends transactions already signed, 
 
 On deploy, with the wallet topped up, the worker sends nonces 161–178 within a few minutes.
 
+### D227. Cash Out Week nudge for streak builders (10 Dec 2026; amends D210's naming rule)
+**Decided by:** owner (GoodCash's Cash Out Week brief). Built by Claude.
+- **What GoodCash runs:** until 15 Dec 2026 23:59 Lagos time (`CASH_OUT_WEEK_ENDS` = `2026-12-15T22:59:59Z`), a person whose first ever GoodCash cash out happens that week gets ₦300 extra in G$, once per GoodDollar-verified person, paid by GoodCash automatically after the cash out. GoodBuild pays nothing extra; it only nudges.
+- **Who sees it:** `GET /api/cashout/nudge` answers `canCashOut` from GoodCash itself: it reads the wallet's G$ fresh, checks GoodCash's limits (cached 5 min), then asks for a quote on `min(balance, maximumG)`; `amount_too_small`, a quote with `enough: false`, or any other doubt answers no. No minimum is hard-coded. Nothing is called after the week, for an empty wallet, or when cash out is off. People who can't cash out see nothing: no balance to compare, no countdown.
+- **Where:** a card under the streak scoreboard and under Home's streak card ("Cash out" opens the existing GoodCash sheet), and the reward screen's cash-out button subtitle after a paid reward ("Your G$ can go to your bank now. Cash out with GoodCash."). The ₦300 sentence only for people whose GoodDollar face check is valid right now: the endpoint reads GoodDollar's identity contract live (`bonus`), because the stored root never expires.
+- **Network fee:** when our fee sponsorship can't cover it (`PaymentFeeError` reason `needs_network_fee`, the catch-all case only) or a CELO-paying wallet reports insufficient funds, the sheet says "You need a little CELO for the network fee. This week GoodCash pays it for you at goodcash.xyz" with the link. Not for MiniPay, which pays fees in stablecoins and keeps its own message. After the week the usual message returns.
+- **After the week:** the card, the line, the ₦300 text and the network-fee link all disappear by themselves. The plain card is not kept, because the streak page already has its own Cash out button.
+- **Naming (amends D210):** GoodCash's docs now ask to "Keep 'Powered by GoodCash' visible", so the card and every screen of the GoodCash cash-out sheet show that line. Fee lines stay in our own words.
+- **Secret key:** never in the browser; every GoodCash call is the server's (`gc_sk_` stays in server env).
+
 ### D228. Hackathon prize change reverted: back to D130's rules (10 Dec 2026; reverts D226)
 **Decided by:** owner, after participants objected publicly.
 - On 9 Dec, D226 (PR #266) changed the prizes to the top 3 only (300,000 G$ base, 150k/90k/60k, plus 10,000 G$ per new approval for the top 3) and hid every amount below 3rd. Participants read this as a sudden rule change that wiped amounts they had already been shown.

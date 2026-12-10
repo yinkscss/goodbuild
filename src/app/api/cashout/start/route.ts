@@ -50,7 +50,7 @@ export async function POST(request: Request) {
       const started = await startCashOut(await getDb(), session.user.id, session.user.wallet as `0x${string}`, parsed.data.naira);
       return NextResponse.json({ cashOut: started }, { status: 201 });
     } catch (error) {
-      if (error instanceof PaymentFeeError) return NextResponse.json({ error: error.code, message: error.message }, { status: error.status, headers: noStore });
+      if (error instanceof PaymentFeeError) return NextResponse.json({ error: error.reason ?? error.code, message: error.message }, { status: error.status, headers: noStore });
       return cashOutErrorResponse(error) ?? errorResponse(error);
     }
   } catch (error) {

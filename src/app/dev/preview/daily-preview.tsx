@@ -1,6 +1,7 @@
 "use client";
 
 import { SendGateProvider } from "@/components/auth/send-gate";
+import { NudgeOverride } from "@/components/daily/cashout-nudge";
 import { DailyHome } from "@/components/daily/daily-home";
 import { TodayBuildCard } from "@/components/daily/today-card";
 import type { DailyJson, DailyProductJson } from "@/components/daily/use-daily";
@@ -62,7 +63,11 @@ const STATES: Record<string, DailyJson> = {
 };
 
 /** D197, D205: the 28-day build screens for design review, with example data and no database. */
-export function DailyPreview({ state }: { state: string }) {
+export function DailyPreview({ state: raw }: { state: string }) {
+  // Cash Out Week (D227): "-nudge" shows the card or line as if GoodCash would cash this wallet out; "-nudge-after" is the
+  // same after the week ends (nothing shows). Without either, the nudge stays hidden.
+  const nudge = raw.endsWith("-nudge-after") ? { canCashOut: true, now: Date.parse("2026-12-16T09:00:00Z") } : raw.endsWith("-nudge") ? { canCashOut: true, now: Date.parse("2026-12-12T09:00:00Z") } : { canCashOut: false };
+  const state = raw.replace(/-nudge(-after)?$/, "");
   const data = STATES[state] ?? STATES.path;
   const reward = { projectId: "00000000-0000-0000-0000-000000000000", streak: 3, naira: 350, url: "https://class-poll-7k2q.goodbuildit.xyz", reward: { status: "confirmed" as const, amountGd: 2161 } };
   const body =
@@ -82,6 +87,7 @@ export function DailyPreview({ state }: { state: string }) {
       </div>
     );
   return (
+    <NudgeOverride.Provider value={nudge}>
     <AuthContextProvider value={auth}>
       <SendGateProvider>
         <div className="flex min-h-dvh">
@@ -92,6 +98,7 @@ export function DailyPreview({ state }: { state: string }) {
         </div>
       </SendGateProvider>
     </AuthContextProvider>
+    </NudgeOverride.Provider>
   );
 }
 
