@@ -29,6 +29,8 @@ export class CountError extends Error {
   constructor(
     message: string,
     public forgetTx = false,
+    /** The server's error code, when it sent one (e.g. "expired"). */
+    public code?: string,
   ) {
     super(message);
   }
@@ -80,7 +82,7 @@ export async function countDay(o: { post: Post; projectId: string; hash: Hex; wa
       if (rec) return rec;
       throw new CountError(r.json.message ?? "We couldn't find that build on Celo.", true);
     }
-    throw new CountError(r.json.message ?? "We couldn't count today's build.");
+    throw new CountError(r.json.message ?? "We couldn't count today's build.", false, r.json.error);
   }
   throw new CountError(STILL_CONFIRMING);
 }

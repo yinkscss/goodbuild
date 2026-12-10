@@ -121,6 +121,8 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
   const [error, setError] = React.useState<string | null>(null);
   const [result, setResult] = React.useState<RunResult | null>(null);
   const [running, setRunning] = React.useState(false);
+  /** The GoodDollar face check is missing or has expired: the screen offers a Verify button instead of a dead end. */
+  const [needsVerify, setNeedsVerify] = React.useState(false);
   const project = React.useRef<string | null>(null);
   /** The address the server made for this person's name (D202). */
   const slug = React.useRef<string | null>(null);
@@ -151,6 +153,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
     async (input: { day: number; name: string; changes: Record<string, string> }) => {
       setRunning(true);
       setError(null);
+      setNeedsVerify(false);
       setResult(null);
       setSteps(STEPS);
       let walletExternalId = auth.wallet?.externalId;
@@ -178,7 +181,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
             outcome = await settleStart({ post, wait, first });
           } else {
             const started = first.json as { projectId: string; jobId: string | null; note: string | null; slug?: string; name?: string; edits?: Array<{ how: string }>; message?: string };
-            if (!first.ok) throw new Error(started.message ?? "We couldn't start today's build.");
+            if (!first.ok) throw new CountError(started.message ?? "We couldn't start today's build.", false, (first.json as { error?: string }).error);
             projectId = started.projectId;
             slug.current = started.slug ?? null;
             appName.current = started.name ?? null;
@@ -283,6 +286,7 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
         if (done.vote) void castVote(done.vote);
       } catch (e) {
         const text = (e as Error).message ?? "";
+        if (e instanceof CountError && (e.code === "expired" || e.code === "not_verified")) setNeedsVerify(true);
         // A transaction that can never count is forgotten, so the person isn't stuck; any other failure keeps it.
         if (e instanceof CountError && e.forgetTx) {
           save(walletOf(), "", null);
@@ -306,5 +310,5 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
     [auth, claimUbi, castVote, onCounted],
   );
 
-  return { steps, error, result, running, run };
+  return { steps, error, result, running, needsVerify, run };
 }
