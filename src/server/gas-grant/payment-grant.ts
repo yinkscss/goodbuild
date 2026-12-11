@@ -5,7 +5,7 @@ import { celo } from "viem/chains";
 
 import type { Db } from "@/server/db/client";
 import { ensureGas, GasGrantError, type GrantDeps, type GrantRule } from "./grant";
-import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY } from "./deploy-grant";
+import { DEPLOY_GRANTS_PER_DAY } from "./deploy-grant";
 import { gasGrantDeps } from "./runtime";
 
 const FEE_BUFFER_NUM = BigInt(13);
@@ -44,7 +44,6 @@ export function paymentFeeRule(action: PaymentAction, operationId: string, walle
     planKey: `${action}:${operationId}:${wallet.toLowerCase()}`,
     dayLimit: DEPLOY_GRANTS_PER_DAY,
     scope: "person",
-    dayBudgetWei: DEPLOY_DAY_BUDGET_WEI,
   };
 }
 

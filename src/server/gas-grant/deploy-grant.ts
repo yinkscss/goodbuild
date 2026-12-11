@@ -23,10 +23,7 @@ import { ensureGas, grantsEnabled, type GrantDeps, type GrantRule } from "./gran
  */
 export const DEPLOY_GRANTS_PER_DAY = 3;
 export const DEPLOY_GRANTS_PER_DAY_BUYER = 10;
-/** Above this a deploy isn't covered at all (a half-funded multi-contract deploy would strand). */
-export const DEPLOY_MAX_WEI = BigInt("3000000000000000000"); // 3 CELO
-/** The most CELO deploy top-ups may send per UTC day, over everyone. Votes have their own limit. */
-export const DEPLOY_DAY_BUDGET_WEI = BigInt("20000000000000000000"); // 20 CELO
+// No per-deploy ceiling and no daily CELO budget (owner, 11 Dec 2026): a top-up fails only when the gas wallet is out of CELO.
 export const GAS_DEPLOY_GRANTS_KEY = "gas_deploy_grants";
 
 /** Fixed cost of a creation plus a guess for the constructor's storage writes. */
@@ -89,7 +86,6 @@ export function deployRule(plan: DeployFeePlan, needWei: bigint, buyer: boolean,
     planKey: `${plan.projectId}:${plan.chainId}:${plan.sourceHash}:${day}`,
     dayLimit: buyer ? DEPLOY_GRANTS_PER_DAY_BUYER : DEPLOY_GRANTS_PER_DAY,
     scope: "person",
-    dayBudgetWei: DEPLOY_DAY_BUDGET_WEI,
   };
 }
 
@@ -116,10 +112,6 @@ export async function sponsorDeployFee(
     if (!deps.signer || !(await deployGrantsEnabled(db))) return "skipped";
     const { maxFeePerGas } = await deps.chain.fees();
     const need = estimateDeployFeeWei(plan, maxFeePerGas);
-    if (need > DEPLOY_MAX_WEI) {
-      console.warn(`[gas-grant] deploy fee estimate ${need} is above the ceiling; not covered`);
-      return "skipped";
-    }
     const rule = deployRule(plan, need, await hasBoughtCredits(db, user.id), now);
     const outcome = await ensureGas(db, { id: user.id, wallet: user.wallet as Address }, need, "deploy", { ...deps, now: () => now, waitMs: deps.waitMs ?? 20_000 }, rule);
     return outcome.kind === "enough" ? "enough" : "granted";
