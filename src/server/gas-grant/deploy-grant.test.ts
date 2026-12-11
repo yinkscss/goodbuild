@@ -8,7 +8,7 @@ import { createTestDb, type Db } from "@/server/db/client";
 import { gasGrants } from "@/server/db/gas-grant-schema";
 import { balances, ledgerEntries, users } from "@/server/db/schema";
 import { appSettings } from "@/server/db/settings-schema";
-import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, DEPLOY_GRANTS_PER_DAY_BUYER, DEPLOY_MAX_WEI, estimateDeployFeeWei, sponsorDeployFee, type DeployFeePlan } from "./deploy-grant";
+import { DEPLOY_GRANTS_PER_DAY, DEPLOY_GRANTS_PER_DAY_BUYER, estimateDeployFeeWei, sponsorDeployFee, type DeployFeePlan } from "./deploy-grant";
 import { ensureGas, GRANT_TARGET_WEI, type GrantChain, type GrantDeps } from "./grant";
 
 // A throwaway key that only ever signs in this test. It never touches a network.
@@ -101,13 +101,10 @@ it("sends nothing when the wallet already has enough, on Sepolia, or when everyt
   expect(await db.select().from(gasGrants)).toHaveLength(0);
 });
 
-it("never throws and sends nothing for the unverified, with no key, with the switch off, or above the ceiling", async () => {
+it("never throws and sends nothing for the unverified, with no key or with the switch off", async () => {
   const u = await newUser();
   expect(await sponsorDeployFee(db, u, plan(), deps(fakeChain({ verified: false }).chain))).toBe("skipped");
   expect(await sponsorDeployFee(db, u, plan(), deps(fakeChain().chain, { signer: null }))).toBe("skipped");
-  const huge = plan({ steps: [{ name: "Big", bytecodeBytes: 24_576 }, { name: "Big2", bytecodeBytes: 24_576 }] });
-  expect(estimateDeployFeeWei(huge, FEE)).toBeGreaterThan(DEPLOY_MAX_WEI);
-  expect(await sponsorDeployFee(db, u, huge, deps(fakeChain().chain))).toBe("skipped");
   await db.insert(appSettings).values({ key: "gas_deploy_grants", value: "off" });
   expect(await sponsorDeployFee(db, u, plan(), deps(fakeChain().chain))).toBe("skipped");
   expect(await db.select().from(gasGrants)).toHaveLength(0);
@@ -187,17 +184,14 @@ it("a deploy grant doesn't use up the vote grant, and the vote grant doesn't use
   expect(vote.kind === "granted" && vote.amountWei).toBe(GRANT_TARGET_WEI);
 });
 
-it("deploy top-ups stop at the daily CELO budget, whoever asks", async () => {
+it("a very large deploy is covered, and there is no daily CELO budget (owner, 11 Dec 2026)", async () => {
   const f = fakeChain();
-  const big = plan({ steps: [{ name: "Big", bytecodeBytes: 12_000 }] });
-  const each = estimateDeployFeeWei(big, FEE);
-  expect(each).toBeLessThan(DEPLOY_MAX_WEI);
-  const fits = Number(DEPLOY_DAY_BUDGET_WEI / each);
+  const huge = plan({ steps: [{ name: "Big", bytecodeBytes: 24_576 }, { name: "Big2", bytecodeBytes: 24_576 }] });
+  expect(await sponsorDeployFee(db, await newUser(), huge, deps(f.chain))).toBe("granted");
   const now = new Date("2026-11-19T10:00:00Z");
-  for (let i = 0; i < fits; i++) {
-    expect(await sponsorDeployFee(db, await newUser(), { ...big, sourceHash: randomUUID() }, deps(f.chain), now)).toBe("granted");
+  for (let i = 0; i < 30; i++) {
+    expect(await sponsorDeployFee(db, await newUser(), { ...huge, sourceHash: randomUUID() }, deps(f.chain), now)).toBe("granted");
   }
-  expect(await sponsorDeployFee(db, await newUser(), { ...big, sourceHash: randomUUID() }, deps(f.chain), now)).toBe("skipped");
 });
 
 it("two deploy requests at once for the same plan send one transfer", async () => {

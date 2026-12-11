@@ -2738,3 +2738,9 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - On 9 Dec, D226 (PR #266) changed the prizes to the top 3 only (300,000 G$ base, 150k/90k/60k, plus 10,000 G$ per new approval for the top 3) and hid every amount below 3rd. Participants read this as a sudden rule change that wiped amounts they had already been shown.
 - **Now:** D130's rules are back in full: one 1,000,000 G$ pool, top 20 rank prizes (700,000 G$) and up to 5,000 G$ per verified approval for every published project (300,000 G$). Amounts are worked out live from approvals, so every project's estimate returns as it was, with nothing lost.
 - **Lesson:** don't change a running competition's prizes in a way that takes away amounts already shown. If prizes must change, apply them from a stated time forward and keep what was earned before it, and announce first.
+
+### D230. Network-fee top-ups: no 3 CELO ceiling, no 20 CELO daily budget (11 Dec 2026; amends D157, D219)
+**Decided by:** owner.
+- **Problem:** a daily build showed "You need a little CELO on Celo for the network fee" even though the gas wallet had CELO. The top-up is skipped silently when a limit trips, and two of the limits were a 3 CELO per-deploy ceiling and a 20 CELO a day budget over everyone.
+- **Change:** both are removed for deploy, daily-vote and payment top-ups (`deploy-grant.ts`, `payment-grant.ts`, `daily-build/runtime.ts`). A top-up now fails only when the gas wallet is out of CELO (it alerts the owner then). Unchanged: the per-person daily count (3, or 10 for buyers), the per-action payment cap (`PAYMENT_MAX_FEE_WEI`), the vote's own limit, and the USDm limits for MiniPay.
+- **Risk:** a wrong fee estimate or a burst of requests can now drain the gas wallet. The low-balance alert is the only guard.

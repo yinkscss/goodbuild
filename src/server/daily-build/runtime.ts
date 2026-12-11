@@ -8,7 +8,7 @@ import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
-import { DEPLOY_DAY_BUDGET_WEI, DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
+import { DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
 import { STABLECOINS } from "@/config/stablecoins";
 import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
@@ -198,7 +198,7 @@ export const voteFor = (db: Db, user: { id: string; wallet: string }, options: D
     client,
     ...(feeCoin ? { feeCoin } : {}),
     ensureGas: async (needWei) => {
-      const rule = { reason: "deploy" as const, targetWei: needWei, planKey: `daily-vote:${completion.id}`, dayLimit: DEPLOY_GRANTS_PER_DAY, scope: "person" as const, dayBudgetWei: DEPLOY_DAY_BUDGET_WEI };
+      const rule = { reason: "deploy" as const, targetWei: needWei, planKey: `daily-vote:${completion.id}`, dayLimit: DEPLOY_GRANTS_PER_DAY, scope: "person" as const };
       await ensureGas(db, user, needWei, "deploy", gasGrantDeps(), rule);
     },
   });

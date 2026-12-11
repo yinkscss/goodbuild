@@ -12,7 +12,6 @@ import { DEPLOY_CREDITS, START_CREDITS } from "@/server/hackathon/claim";
 import { hackathonReport, type HackathonReport } from "@/server/hackathon/admin";
 import { loadSession } from "@/server/home-data";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
-import { DEPLOY_DAY_BUDGET_WEI } from "@/server/gas-grant/deploy-grant";
 import { GRANT_TARGET_WEI, GRANTS_PER_DAY, grantSummary } from "@/server/gas-grant/grant";
 import { formatEther } from "viem";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
@@ -61,7 +60,7 @@ function GasTiles({ g }: { g: Awaited<ReturnType<typeof grantSummary>> }) {
       <Tile label="Fees covered" value={fmt(g.total)} note={`People topped up to ${formatEther(GRANT_TARGET_WEI)} CELO for the vote`} />
       <Tile label="Today" value={`${fmt(g.today)} / ${GRANTS_PER_DAY}`} note="Daily limit, resets at midnight UTC" />
       <Tile label="Needs a look" value={fmt(g.needsReview)} note="Top-ups that didn't confirm; not retried" />
-      <Tile label="Deploy fees today" value={`${fmt(g.deploy.today)} · ${(Number(g.deploy.todayWei) / 1e18).toFixed(2)} CELO`} note={`Budget ${formatEther(DEPLOY_DAY_BUDGET_WEI)} CELO a day; ${fmt(g.deploy.total)} covered in all`} />
+      <Tile label="Deploy fees today" value={`${fmt(g.deploy.today)} · ${(Number(g.deploy.todayWei) / 1e18).toFixed(2)} CELO`} note={`${fmt(g.deploy.total)} covered in all`} />
     </div>
   );
 }
