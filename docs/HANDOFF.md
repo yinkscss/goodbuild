@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Login fix, wallets on the approval step, "Get your free credits" (12 Dec 2026, D231, branch `claude/login-wallet-and-credits`)
+- Sessions: a day-old session rotated in a Server Component signed people out. Now only rotated where the cookie can be written, with a 2-minute grace for the old cookie (`src/server/auth/service.ts`, `http.ts`).
+- Approval step 1 offers "Continue with email" and "Connect a wallet" (`vote-list.tsx`).
+- Home shows "Get your free credits" (`FreeCreditsCard welcomeOnly`) until the 40-credit welcome is paid; the vote it runs goes 100% to GoodBuildIt. Welcomes are outside the free budget and are always the full 40.
+- **Not verified:** rotation on production, a live GoodBuild-only vote.
+
 ## Referral pay is automatic, ₦300 of G$ per friend (7 Dec 2026, D217, branch `claude/referral-auto-pay`)
 - Each friend who finishes the steps pays the inviter ₦300 of G$ from the rewards wallet (`src/server/ambassador/pay.ts`, built on `payKeyed` in `daily-build/bonus.ts`). There is no minimum and no request. Limits: `REFERRAL_PAY_DAILY_MAX`, `REFERRAL_PAY_DAY_FRIENDS` (200 a day, outside the G$ day cap, D218), `REFERRAL_PAY_BUDGET_NAIRA`.
 - Old earnings: requests not yet accepted are closed and paid at ₦300; accepted ones stay at 5,000 G$ for the owner. The admin page has "Pay waiting referrals". There is no migration.

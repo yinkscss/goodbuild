@@ -378,8 +378,11 @@ function ApprovalSteps({
         </p>
       )}
       <ol className="m-0 mt-5 grid list-none gap-3 p-0">
-        <Step n={1} done={status.signedIn} title="Connect your email" note="We create your wallet for you.">
-          <button type="button" className={BTN} onClick={openConnect}>Connect with email</button>
+        <Step n={1} done={status.signedIn} title="Sign in" note="With your email (we create a wallet for you) or your own wallet.">
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={BTN} onClick={openConnect}>Continue with email</button>
+            <button type="button" className={BTN_SECONDARY} onClick={openConnect}>Connect a wallet</button>
+          </div>
         </Step>
         <Step n={2} done={status.verified} title="Verify with GoodDollar" note="A free face check that proves you’re one person.">
           <button type="button" className={BTN} disabled={!status.signedIn || verify.busy} onClick={() => void verify.verify()}>
@@ -413,6 +416,7 @@ function ApprovalSteps({
 }
 
 const BTN = "rounded-full bg-violet px-4 py-2 text-sm font-medium text-white outline-none focus-visible:shadow-focus disabled:opacity-50";
+const BTN_SECONDARY = "rounded-full bg-surface px-4 py-2 text-sm font-medium text-violet outline-none focus-visible:shadow-focus disabled:opacity-50";
 
 function Step({ n, done, title, note, children }: { n: number; done: boolean; title: string; note?: string; children: React.ReactNode }) {
   return (

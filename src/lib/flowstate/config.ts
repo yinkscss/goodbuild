@@ -63,11 +63,13 @@ const MAX_VOTE = BigInt(2) ** BigInt(96);
  * Plans a vote that adds `additional` points (D158): half to GoodCash, the rest (half plus any odd
  * point) to GoodBuildIt. Each amount is that project's new total, so other projects on the ballot keep
  * their votes. Falls back to all for GoodBuildIt when GoodCash isn't active, the ballot has room for
- * only one new project, or there is a single point to give.
+ * only one new project, or there is a single point to give. `goodBuildOnly` (the free-credits vote,
+ * D231) gives every point to GoodBuildIt.
  */
 export function planFlowstateSupport(
   status: FlowstateStatus,
   additional: bigint,
+  opts: { goodBuildOnly?: boolean } = {},
 ) {
   if (!status.verified) throw new Error("Verify with GoodDollar first.");
   if (!status.registered)
@@ -87,6 +89,7 @@ export function planFlowstateSupport(
       "Your ballot already supports the maximum number of projects. Manage it on FlowState to make room.",
     );
   const split =
+    !opts.goodBuildOnly &&
     status.partnerActive && additional >= BigInt(2) && room(gbNew + gcNew);
   const partnerShare = split ? additional / BigInt(2) : BigInt(0);
   const after = support + additional - partnerShare;

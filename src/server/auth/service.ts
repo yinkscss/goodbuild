@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { and, eq, gt, isNull, or } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
 import { sessions, users, type User } from "@/server/db/schema";
-import { SESSION_ROTATE_AFTER_SECONDS, SESSION_TTL_SECONDS } from "./config";
+import { SESSION_ROTATE_AFTER_SECONDS, SESSION_ROTATE_GRACE_SECONDS, SESSION_TTL_SECONDS } from "./config";
 import { enqueueRegistryEvent } from "@/server/registry/outbox";
 import { AuthError } from "./errors";
 import { readSessionToken, signSessionToken } from "./tokens";
@@ -81,16 +81,25 @@ export interface ResolvedSession {
   user: User;
   sessionId: string;
   chainId: number;
+  /** The session is a day old and hasn't been rotated yet. */
+  dueForRotation: boolean;
   /** Set when the cookie should be replaced (rotation). */
   rotated?: IssuedSession;
 }
 
 /**
- * Resolve a session cookie: valid signature, live (unrevoked, unexpired) DB row,
- * and an existing user. Rotates the session once it's a day old: the old row is
- * revoked and a fresh 7-day session is issued.
+ * Resolve a session cookie: valid signature, live (unexpired, and unrevoked or still inside its
+ * rotation grace) DB row, and an existing user. With `rotate` (the default), a session that's a day
+ * old is rotated: a fresh 7-day session is issued and the old one keeps working for
+ * SESSION_ROTATE_GRACE_SECONDS, so requests already in flight with the old cookie aren't signed out.
+ * Callers that can't write the new cookie (Server Components) pass `rotate: false`.
  */
-export async function resolveSession(db: Db, token: string | undefined, now = new Date()): Promise<ResolvedSession | null> {
+export async function resolveSession(
+  db: Db,
+  token: string | undefined,
+  now = new Date(),
+  opts: { rotate?: boolean } = {},
+): Promise<ResolvedSession | null> {
   const claims = await readSessionToken(token, now.getTime());
   if (!claims) return null;
 
@@ -98,18 +107,28 @@ export async function resolveSession(db: Db, token: string | undefined, now = ne
     .select({ session: sessions, user: users })
     .from(sessions)
     .innerJoin(users, eq(users.id, sessions.userId))
-    .where(and(eq(sessions.id, claims.sid), isNull(sessions.revokedAt), gt(sessions.expiresAt, now)))
+    .where(and(eq(sessions.id, claims.sid), or(isNull(sessions.revokedAt), gt(sessions.revokedAt, now)), gt(sessions.expiresAt, now)))
     .limit(1);
   if (!row || row.user.id !== claims.sub) return null;
 
-  const resolved: ResolvedSession = { user: row.user, sessionId: row.session.id, chainId: row.session.chainId };
-  const ageSeconds = now.getTime() / 1000 - claims.iat;
-  if (ageSeconds > SESSION_ROTATE_AFTER_SECONDS) {
-    await db.update(sessions).set({ revokedAt: now }).where(eq(sessions.id, row.session.id));
-    resolved.rotated = await issueSession(db, row.user, row.session.chainId, now, row.session.id);
-    resolved.sessionId = resolved.rotated.sessionId;
-  }
-  return resolved;
+  // A session already rotated (inside its grace) is never rotated again, or every parallel request would mint one.
+  const dueForRotation = row.session.revokedAt === null && now.getTime() / 1000 - claims.iat > SESSION_ROTATE_AFTER_SECONDS;
+  const resolved: ResolvedSession = { user: row.user, sessionId: row.session.id, chainId: row.session.chainId, dueForRotation };
+  return dueForRotation && opts.rotate !== false ? rotateSession(db, resolved, now) : resolved;
+}
+
+/** Issue the replacement for a resolved session; the old one stops working after the grace period. */
+export async function rotateSession(db: Db, resolved: ResolvedSession, now = new Date()): Promise<ResolvedSession> {
+  const graceEnds = new Date(now.getTime() + SESSION_ROTATE_GRACE_SECONDS * 1000);
+  const [claimed] = await db
+    .update(sessions)
+    .set({ revokedAt: graceEnds })
+    .where(and(eq(sessions.id, resolved.sessionId), isNull(sessions.revokedAt)))
+    .returning({ id: sessions.id });
+  // Another request rotated it a moment ago: keep using the old session (it's in its grace) without minting a second one.
+  if (!claimed) return { ...resolved, dueForRotation: false };
+  const rotated = await issueSession(db, resolved.user, resolved.chainId, now, resolved.sessionId);
+  return { ...resolved, sessionId: rotated.sessionId, dueForRotation: false, rotated };
 }
 
 export async function revokeSession(db: Db, token: string | undefined, now = new Date()): Promise<void> {

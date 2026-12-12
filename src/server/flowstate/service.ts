@@ -117,11 +117,12 @@ export async function prepareFlowstateVote(
   client: PublicClient,
   wallet: Address,
   additional: bigint,
+  opts: { goodBuildOnly?: boolean } = {},
 ) {
   const status = await flowstateStatus(client, wallet);
   let plan: ReturnType<typeof planFlowstateSupport>;
   try {
-    plan = planFlowstateSupport(status, additional);
+    plan = planFlowstateSupport(status, additional, opts);
   } catch (e) {
     throw new FlowstateError((e as Error).message, 400);
   }
