@@ -12,7 +12,7 @@ import { projects, turnJobs, usageEvents, users } from "@/server/db/schema";
 import { startTurn } from "@/server/jobs/jobs";
 import { createProjectFromPrompt } from "@/server/projects";
 import { NEEDS_VERIFICATION_MESSAGE, PLAN_LIMIT_UNVERIFIED_MESSAGE, OUT_OF_FREE_CREDITS_MESSAGE, checkAiAllowance, freeRemainingMicro, shouldOfferVerification } from "./cap";
-import { claimRefill, claimWelcome, dayKey, freeStatus, gdDayKey, gdDayStart, refillStatus, refillStatusGd, weekStart, type GoodIdentity } from "./free-grants";
+import { claimRefill, claimWelcome, dayKey, freeBudget, freeStatus, gdDayKey, gdDayStart, refillStatus, refillStatusGd, weekStart, type GoodIdentity } from "./free-grants";
 import { expireFreeCredits } from "./free-expiry";
 import { getBalanceMicro, postLedgerEntry } from "./ledger";
 import { MIGRATIONS, testBackends, type TestDatabase } from "./test-backends";
@@ -146,7 +146,7 @@ describe.each(testBackends())("free grants on $name", (backend) => {
     expect(await getBalanceMicro(db, second.id)).toBe(0);
   });
 
-  it("takes free AI used before D123 off the welcome, so nobody is paid twice", async () => {
+  it("gives the full welcome even to someone who had free AI before D123 (D231)", async () => {
     const r = address();
     const u = await newUser();
     const linked = await newUser();
@@ -160,13 +160,15 @@ describe.each(testBackends())("free grants on $name", (backend) => {
     // Paid usage and free usage after the start don't count.
     await db.insert(usageEvents).values({ userId: u.id, projectId: project.id, callId: randomUUID(), model: "m", inputTokens: 1, outputTokens: 1, providerCostMicro: 90_000, chargedMicro: 90_000, markupBps: 0, funding: "paid", createdAt: before });
     await db.insert(usageEvents).values({ userId: u.id, projectId: project.id, callId: randomUUID(), model: "m", inputTokens: 1, outputTokens: 1, providerCostMicro: 5_000, chargedMicro: 5_000, markupBps: 0, funding: "free" });
-    expect(credits((await claimWelcome(db, u, verifiedAs(r))).grantedMicro)).toBe(15);
+    expect(credits((await claimWelcome(db, u, verifiedAs(r))).grantedMicro)).toBe(40);
 
-    // Someone who used more than the welcome gets nothing, and the welcome still counts as done.
+    // Someone who used more than the welcome before isn't counted as done until it's paid.
     const heavy = await newUser();
     await use(heavy.id, 1_000_000);
     const r2 = address();
-    expect(await claimWelcome(db, heavy, verifiedAs(r2))).toEqual({ grantedMicro: 0, done: true });
+    await db.update(users).set({ goodidRoot: r2.toLowerCase(), verifiedAt: new Date() }).where(eq(users.id, heavy.id));
+    expect(await freeStatus(db, heavy.id, NOW, ENV)).toMatchObject({ verified: true, welcomeDone: false });
+    expect(credits((await claimWelcome(db, heavy, verifiedAs(r2))).grantedMicro)).toBe(40);
     expect(await freeStatus(db, heavy.id, NOW, ENV)).toMatchObject({ verified: true, welcomeDone: true });
   });
 
@@ -238,12 +240,10 @@ describe.each(testBackends())("free grants on $name", (backend) => {
     expect(credits(await getBalanceMicro(db, u.id))).toBe(40);
   });
 
-  it("stops every grant once the month's budget is spent", async () => {
+  it("stops refills once the month's budget is spent, but never the welcome (D231)", async () => {
     const r = address();
     const u = await newUser();
-    // Whatever else this month has granted, leave less than a welcome.
     const env = { ...ENV, FREE_BUDGET_CREDITS_PER_MONTH: "0" };
-    await expect(claimWelcome(db, u, verifiedAs(r, null, env))).rejects.toMatchObject({ code: "budget_full" });
     await expect(claimRefill(db, u, verifiedAs(r, null, env))).rejects.toMatchObject({ code: "budget_full" });
     expect(await getBalanceMicro(db, u.id)).toBe(0);
     expect(await shouldOfferVerification(db, u.id, env)).toBe(false);
@@ -354,9 +354,19 @@ describe.each(testBackends())("free grants on $name", (backend) => {
       await expect(claimRefill(db, u, verifiedAs(r, null, env, later))).rejects.toMatchObject({ code: "inactive" });
     });
 
-    it("stops grants once the week's share of the budget is spent, and says it comes back on Monday", async () => {
+    it("stops refills once the week's share of the budget is spent, and says it comes back on Monday", async () => {
       const u = await newUser();
-      await expect(claimWelcome(db, u, verifiedAs(address(), null, { ...STRICT, FREE_BUDGET_CREDITS_PER_WEEK: "0" }))).rejects.toMatchObject({ code: "budget_full", message: expect.stringMatching(/Monday/) });
+      await expect(claimRefill(db, u, verifiedAs(address(), null, { ...ENV, FREE_BUDGET_CREDITS_PER_WEEK: "0" }))).rejects.toMatchObject({ code: "budget_full", message: expect.stringMatching(/Monday/) });
+    });
+
+    it("pays the welcome whatever the budget, and doesn't count it against refills (D231)", async () => {
+      const u = await newUser();
+      const env = { ...STRICT, FREE_BUDGET_CREDITS_PER_WEEK: "0", FREE_BUDGET_CREDITS_PER_MONTH: "0" };
+      expect(credits((await claimWelcome(db, u, verifiedAs(address(), null, env))).grantedMicro)).toBe(40);
+      const before = await freeBudget(db, NOW, ENV);
+      const v = await newUser();
+      await claimWelcome(db, v, verifiedAs(address(), null, ENV));
+      expect((await freeBudget(db, NOW, ENV)).leftMicro).toBe(before.leftMicro);
     });
 
     it("gives unverified accounts 2 free plans a day, verified ones 5", async () => {

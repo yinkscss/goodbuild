@@ -73,7 +73,16 @@ export function resetQuietVoteCheck() {
   quietVoteChecked = false;
 }
 
-export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { compact?: boolean; onChange?: () => unknown }) {
+export function FreeCreditsCard({
+  compact = false,
+  welcomeOnly = false,
+  onChange: onChangeProp,
+}: {
+  compact?: boolean;
+  /** Home's "Get your free credits" (D231): only the welcome's steps, gone once it's paid. */
+  welcomeOnly?: boolean;
+  onChange?: () => unknown;
+}) {
   const router = useRouter();
   // Without a handler (the Credits page), re-render the server parts so the balance shows the new credits.
   const onChange = React.useCallback(() => (onChangeProp ? onChangeProp() : router.refresh()), [onChangeProp, router]);
@@ -198,6 +207,47 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
   const shell = compact ? "rounded-block bg-tint p-4 text-sm" : "rounded-card bg-surface p-6 shadow-card";
   const message = note ?? (verifyNote ? { text: verifyNote, tone: "error" as const } : null);
 
+  if (welcomeOnly) {
+    if (status.verified && !votePending) {
+      // Paid (or nothing left to do): show the thank-you once, then nothing.
+      return note ? (
+        <section className={shell} aria-label="Free credits">
+          <Note {...note} />
+        </section>
+      ) : null;
+    }
+    return (
+      <section className={shell} aria-label="Get your free credits">
+        <p className="flex items-center gap-2 font-semibold text-violet-ink">
+          <Gift className="size-4 shrink-0 text-violet" aria-hidden />
+          {status.welcomeCredits} free credits are waiting for you
+        </p>
+        <p className="mt-1 text-sm text-grey-600">
+          {status.verified
+            ? "You're verified. One last step: vote for GoodBuild on FlowState. It's free, and we cover the network fee."
+            : `Verify once with GoodDollar, a free face check that takes about a minute${status.welcomeNeedsVote ? ", then vote for GoodBuild (we cover the network fee)" : ""}.`}
+        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-3">
+          {status.verified ? (
+            <FlowstateVote goodBuildOnly label="Get your free credits" onConfirmed={() => void afterVote()} />
+          ) : (
+            <Button variant="primary" disabled={busy} onClick={() => void verify()}>
+              {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
+              Get your free credits
+            </Button>
+          )}
+          {!status.verified && (
+            <a href={LINK_WALLET_GUIDE} target="_blank" rel="noreferrer" className="text-xs text-violet hover:underline">
+              Already verified on another wallet?
+            </a>
+          )}
+        </div>
+        {message && <Note {...message} />}
+        {showLinkGuide && <p className="mt-1 text-xs text-grey-600">If you verified on another wallet, link this one to it, then try again.</p>}
+      </section>
+    );
+  }
+
   if (!status.verified) {
     return (
       <section className={shell} aria-label="Free credits">
@@ -215,9 +265,6 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
             </>
           )}
         </p>
-        {status.budgetFull ? (
-          <p className="mt-3 text-sm text-grey-600">This month&apos;s free credits are all gone. Verify now and you can claim refills from the 1st.</p>
-        ) : null}
         <div className="mt-3 flex flex-wrap items-center gap-3">
           <Button variant="primary" size={compact ? "sm" : "default"} disabled={busy} onClick={() => void verify()}>
             {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
@@ -241,10 +288,10 @@ export function FreeCreditsCard({ compact = false, onChange: onChangeProp }: { c
           Unlock {status.welcomeCredits} free credits
         </p>
         <p className="mt-1 text-sm text-grey-600">
-          You&apos;re verified. Last step: vote for us and our partner GoodCash. It takes a minute, and we cover the network fee.
+          You&apos;re verified. Last step: vote for GoodBuild on FlowState. It takes a minute, and we cover the network fee.
         </p>
         <div className="mt-3">
-          <FlowstateVote onConfirmed={() => void afterVote()} />
+          <FlowstateVote goodBuildOnly label="Get your free credits" onConfirmed={() => void afterVote()} />
         </div>
         {message && <Note {...message} />}
       </section>

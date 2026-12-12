@@ -6,7 +6,7 @@ import { NextResponse, connection } from "next/server";
 import { getDb } from "@/server/db/client";
 import { NONCE_COOKIE, SESSION_COOKIE, SESSION_TTL_SECONDS, NONCE_TTL_SECONDS, isProduction } from "./config";
 import { AuthError } from "./errors";
-import { resolveSession, type IssuedSession, type ResolvedSession } from "./service";
+import { resolveSession, rotateSession, type IssuedSession, type ResolvedSession } from "./service";
 
 const baseCookie = () => ({ httpOnly: true, secure: isProduction(), sameSite: "lax" as const, path: "/" });
 
@@ -42,21 +42,30 @@ export async function requestDomain(): Promise<string> {
   return h.get("host") ?? "localhost:3000";
 }
 
-/** Current session or null. Writes a rotated cookie when the session was refreshed. */
+/**
+ * Current session or null. A day-old session is rotated only where the new cookie can be written
+ * (route handlers, server actions). Server Components can't set cookies, so they leave it for the
+ * next API call: rotating there would revoke the cookie the browser still holds and sign the person out.
+ */
 export async function currentSession(): Promise<ResolvedSession | null> {
   // Sessions depend on the clock (expiry, rotation), so this always runs per request.
   await connection();
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const jar = await cookies();
+  const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const resolved = await resolveSession(await getDb(), token);
-  if (resolved?.rotated) {
-    try {
-      await setSessionCookie(resolved.rotated);
-    } catch {
-      // Server Components can't set cookies; the next route handler call rotates it.
-    }
+  const db = await getDb();
+  const resolved = await resolveSession(db, token, new Date(), { rotate: false });
+  if (!resolved?.dueForRotation) return resolved;
+  try {
+    // Throws in a Server Component. A throwaway cookie, never the session one: a request that loses the
+    // rotation race must not send the old token back to the browser after the winner sent the new one.
+    jar.set("gb_rotate_probe", "", { ...baseCookie(), maxAge: 0 });
+  } catch {
+    return resolved;
   }
-  return resolved;
+  const rotated = await rotateSession(db, resolved);
+  if (rotated.rotated) await setSessionCookie(rotated.rotated);
+  return rotated;
 }
 
 /** For route handlers: the session, or an AuthError("unauthenticated"). */

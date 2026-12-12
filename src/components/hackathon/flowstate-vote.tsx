@@ -71,11 +71,14 @@ export function FlowstateVote({
   onConfirmed,
   label = "Vote here with your wallet",
   verifyHref = "/hackathon#register",
+  goodBuildOnly = false,
 }: {
   onConfirmed?: () => void;
   label?: string;
   /** Where "Verify with GoodDollar first" goes, for pages that have their own verify step. */
   verifyHref?: string;
+  /** The free-credits vote (D231): every point goes to GoodBuildIt, none to GoodCash. */
+  goodBuildOnly?: boolean;
 }) {
   const auth = useAuth();
   const [open, setOpen] = React.useState(false);
@@ -168,7 +171,7 @@ export function FlowstateVote({
     });
   }
   async function signer() {
-    if (!wallet) throw new Error("Connect with your email first.");
+    if (!wallet) throw new Error("Sign in first, with your email or a wallet.");
     // MiniPay is Celo-only and answers wallet_switchEthereumChain with "Method not found", so only switch when needed.
     if (auth.wallet?.chainId !== FLOWSTATE_CHAIN_ID) await auth.switchChain(FLOWSTATE_CHAIN_ID);
     const client = await auth.getWalletClient();
@@ -208,7 +211,7 @@ export function FlowstateVote({
       throw new Error("Your ballot already supports the maximum number of projects. Free a spot on FlowState first.");
     setBusy("Getting your vote ready… this can take up to 30 seconds.");
     const { client, account, connectedWallet } = await signer();
-    const ready: Review = await request({ action: "prepare", additional: current.available });
+    const ready: Review = await request({ action: "prepare", additional: current.available, ...(goodBuildOnly ? { goodBuildOnly: true } : {}) });
     setBusy("Confirm the vote in your wallet…");
     const hash = await writeWalletContract(client, connectedWallet, {
       account,
@@ -260,11 +263,12 @@ export function FlowstateVote({
           }}
         >
           <DialogTitle className="pr-8 text-2xl font-bold">
-            Support GoodBuild and GoodCash
+            {goodBuildOnly ? "Support GoodBuild" : "Support GoodBuild and GoodCash"}
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Vote on FlowState with your signed-in wallet. Your votes are split equally between GoodBuildIt
-            and our partner GoodCash.
+            {goodBuildOnly
+              ? "Vote on FlowState with your signed-in wallet. All your votes go to GoodBuildIt."
+              : "Vote on FlowState with your signed-in wallet. Your votes are split equally between GoodBuildIt and our partner GoodCash."}
           </DialogDescription>
           {busy && (
             <p role="status" className="rounded-block bg-tint p-3 text-sm text-violet">

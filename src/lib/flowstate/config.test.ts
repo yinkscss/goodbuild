@@ -87,3 +87,10 @@ it("matches FlowState claim normalization and binds the council, wallet and time
     "Claim voting rights in this Flow Council.\n\nCouncil: 0x889e0aadaa3f8b28a794ef70da147827c620a590\nChain: 42220\nWallet: 0xabc\nIssued at: 2026-11-18T12:00:00Z",
   );
 });
+it("gives every new point to GoodBuildIt for the free-credits vote (D231)", () => {
+  expect(planFlowstateSupport(status, BigInt(3), { goodBuildOnly: true })).toEqual({
+    after: BigInt(5),
+    partnerAfter: null,
+    votes: [{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) }],
+  });
+});

@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 
 import { createTestDb, type Db } from "@/server/db/client";
 import { sessions } from "@/server/db/schema";
-import { SESSION_ROTATE_AFTER_SECONDS, SESSION_TTL_SECONDS } from "./config";
+import { SESSION_ROTATE_AFTER_SECONDS, SESSION_ROTATE_GRACE_SECONDS, SESSION_TTL_SECONDS } from "./config";
 import { issueSession, resolveSession, revokeSession, signInUser } from "./service";
 import { readNonceToken, signNonceToken } from "./tokens";
 
@@ -58,7 +58,7 @@ describe("sessions", () => {
     expect(await resolveSession(db, s.token)).toBeNull();
   });
 
-  it("rotates after a day: old session revoked, new one valid", async () => {
+  it("rotates after a day: new one valid, old one works only through the grace period", async () => {
     const user = await signInUser(db, { wallet: WALLET, walletKind: "external", attestation: yes });
     const t0 = new Date("2026-11-04T09:00:00Z");
     const s = await issueSession(db, user, 11142220, t0);
@@ -66,9 +66,36 @@ describe("sessions", () => {
     const resolved = await resolveSession(db, s.token, later);
     expect(resolved?.rotated).toBeDefined();
     const [old] = await db.select().from(sessions).where(eq(sessions.id, s.sessionId));
-    expect(old.revokedAt).not.toBeNull();
-    expect(await resolveSession(db, s.token, later)).toBeNull();
+    expect(old.revokedAt?.getTime()).toBe(later.getTime() + SESSION_ROTATE_GRACE_SECONDS * 1000);
+    // A parallel request with the old cookie still resolves, and doesn't mint another session.
+    const parallel = await resolveSession(db, s.token, new Date(later.getTime() + 1000));
+    expect(parallel?.user.id).toBe(user.id);
+    expect(parallel?.rotated).toBeUndefined();
+    expect(await resolveSession(db, s.token, new Date(later.getTime() + (SESSION_ROTATE_GRACE_SECONDS + 1) * 1000))).toBeNull();
     expect((await resolveSession(db, resolved!.rotated!.token, later))?.user.id).toBe(user.id);
+  });
+
+  it("doesn't rotate when asked not to (Server Components can't write the cookie)", async () => {
+    const user = await signInUser(db, { wallet: WALLET, walletKind: "external", attestation: yes });
+    const t0 = new Date("2026-11-04T09:00:00Z");
+    const s = await issueSession(db, user, 11142220, t0);
+    const later = new Date(t0.getTime() + (SESSION_ROTATE_AFTER_SECONDS + 60) * 1000);
+    const peek = await resolveSession(db, s.token, later, { rotate: false });
+    expect(peek?.dueForRotation).toBe(true);
+    expect(peek?.rotated).toBeUndefined();
+    const [row] = await db.select().from(sessions).where(eq(sessions.id, s.sessionId));
+    expect(row.revokedAt).toBeNull();
+    expect((await resolveSession(db, s.token, later, { rotate: false }))?.user.id).toBe(user.id);
+  });
+
+  it("sign-out right after a rotation still ends the old session at once", async () => {
+    const user = await signInUser(db, { wallet: WALLET, walletKind: "external", attestation: yes });
+    const t0 = new Date("2026-11-04T09:00:00Z");
+    const s = await issueSession(db, user, 11142220, t0);
+    const later = new Date(t0.getTime() + (SESSION_ROTATE_AFTER_SECONDS + 60) * 1000);
+    await resolveSession(db, s.token, later);
+    await revokeSession(db, s.token, later);
+    expect(await resolveSession(db, s.token, later)).toBeNull();
   });
 
   it("expires after 7 days", async () => {

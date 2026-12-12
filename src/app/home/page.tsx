@@ -6,6 +6,7 @@ import { Greeting, HomePrompt, HomePromptProvider, NewBuildButton } from "@/comp
 import { ProjectGrid, ProjectGridSkeleton, ProjectsEmpty, ProjectsError } from "@/components/home/projects";
 import { InviteFriendsCard } from "@/components/referral/invite-card";
 import { TodayBuildCard } from "@/components/daily/today-card";
+import { FreeCreditsCard } from "@/components/credits/free-credits-card";
 import { StartCredits } from "@/components/credits/start-credits";
 import { getCredits, needsStartCredits } from "@/server/credits";
 import { gameTemplateStarters } from "@/server/agent/game-templates";
@@ -23,6 +24,10 @@ export default function HomePage() {
         <Suspense fallback={<div className="skeleton mb-8 h-[176px] rounded-card motion-reduce:animate-none" />}>
           <StreakFirst />
         </Suspense>
+        {/* D231: "Get your free credits" for anyone who hasn't had the 40-credit welcome. Hidden once it's paid. */}
+        <div className="mb-8 empty:hidden">
+          <FreeCreditsCard welcomeOnly />
+        </div>
         <Greeting />
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">
           What are we
