@@ -685,6 +685,29 @@ export async function repayCapSkipped(db: Db, userId: string, deps: PayDeps): Pr
   return results;
 }
 
+/**
+ * Pay everyone's held days, oldest first, without waiting for each person to come back (D232). Run on a timer by the
+ * web server, the only process with the rewards key. Stops at the first payout that doesn't land on chain (the wallet
+ * is still short, or a transfer is slow), so a short wallet costs one balance read per run and never a stranded nonce.
+ */
+export async function repayAllHeld(db: Db, deps: PayDeps, opts: { limit?: number } = {}): Promise<{ paid: number; stopped: string | null }> {
+  if (!deps.signer) return { paid: 0, stopped: "no_rewards_key" };
+  const rows = await db
+    .select({ completionId: dailyRewards.completionId })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, HELD_REASONS)))
+    .orderBy(dailyRewards.createdAt)
+    .limit(opts.limit ?? 100);
+  let paid = 0;
+  for (const r of rows) {
+    if (!r.completionId) continue;
+    const result = await payDay(db, r.completionId, deps);
+    if (result.status !== "confirmed") return { paid, stopped: result.reason ?? result.status };
+    paid++;
+  }
+  return { paid, stopped: null };
+}
+
 /** Broadcast (or re-broadcast) a saved payout and record what the chain says. */
 export async function sendSigned(db: Db, rewardId: string, deps: Pick<PayDeps, "chain">): Promise<PayResult> {
   const [row] = await db.select().from(dailyRewards).where(eq(dailyRewards.id, rewardId)).limit(1);
