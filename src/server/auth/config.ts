@@ -11,6 +11,8 @@ export { NONCE_COOKIE, SESSION_COOKIE } from "@/lib/auth/cookie-names";
 export const SESSION_TTL_SECONDS = 7 * 24 * 60 * 60; // 7 days
 /** Re-issue the session cookie once it's older than this (rotating sessions). */
 export const SESSION_ROTATE_AFTER_SECONDS = 24 * 60 * 60;
+/** After a rotation the old cookie keeps working this long, for requests already in flight with it. */
+export const SESSION_ROTATE_GRACE_SECONDS = 2 * 60;
 export const NONCE_TTL_SECONDS = 5 * 60;
 /** Reject SIWE messages issued too long ago or too far in the future (clock skew). */
 export const MESSAGE_MAX_AGE_SECONDS = 10 * 60;

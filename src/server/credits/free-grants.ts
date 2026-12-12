@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import type { Address } from "viem";
 
 import { MICRO_PER_CREDIT } from "@/lib/credits-math";
@@ -176,7 +176,7 @@ export const gdDayKey = (now: Date) => dayKey(new Date(now.getTime() - GD_DAY_OF
 // ---------------------------------------------------------------- the monthly and weekly budgets
 
 /**
- * What is free since `from`: grants posted, free AI charged (never before the policy started), and a
+ * What is free since `from`: refills posted (welcomes are outside the budget, D231), free AI charged (never before the policy started), and a
  * reservation for each free plan turn queued or running (other than `startingJobId`). In micro-USD.
  */
 async function freeUsedSinceMicro(db: Db, from: Date, env: Env, startingJobId?: string): Promise<number> {
@@ -185,7 +185,7 @@ async function freeUsedSinceMicro(db: Db, from: Date, env: Env, startingJobId?: 
   const [grants] = await db
     .select({ total: sql<string>`coalesce(sum(${ledgerEntries.amountMicro}), 0)` })
     .from(ledgerEntries)
-    .where(and(eq(ledgerEntries.kind, "adjust"), inArray(ledgerEntries.refType, [WELCOME_REF, REFILL_REF]), gte(ledgerEntries.createdAt, from)));
+    .where(and(eq(ledgerEntries.kind, "adjust"), eq(ledgerEntries.refType, REFILL_REF), gte(ledgerEntries.createdAt, from)));
   const [ai] = await db
     .select({ total: sql<string>`coalesce(sum(${usageEvents.chargedMicro}), 0)` })
     .from(usageEvents)
@@ -282,16 +282,6 @@ async function recordRoot(tx: Db, userId: string, root: string) {
   await tx.update(users).set({ goodidRoot: root, verifiedAt: sql`coalesce(${users.verifiedAt}, now())` }).where(eq(users.id, userId));
 }
 
-/** Free AI this person had before the policy started: every account with this root, plus this one. */
-async function priorFreeMicro(tx: Db, userId: string, root: string, before: Date): Promise<number> {
-  const [row] = await tx
-    .select({ total: sql<string>`coalesce(sum(${usageEvents.chargedMicro}), 0)` })
-    .from(usageEvents)
-    .innerJoin(users, eq(usageEvents.userId, users.id))
-    .where(and(sql`(${users.goodidRoot} = ${root} or ${users.id} = ${userId})`, eq(usageEvents.funding, "free"), lt(usageEvents.createdAt, before)));
-  return Number(row?.total ?? 0);
-}
-
 async function welcomeFor(tx: Db, root: string) {
   const [row] = await tx.select({ id: ledgerEntries.id }).from(ledgerEntries).where(and(eq(ledgerEntries.refType, WELCOME_REF), eq(ledgerEntries.refId, root))).limit(1);
   return row;
@@ -299,12 +289,11 @@ async function welcomeFor(tx: Db, root: string) {
 
 /**
  * Give a verified person their welcome credits, once per root. Safe to call any number of times.
- * Free AI they had before D123 (D28, D30) comes off it, so nobody is paid twice; if that leaves
- * nothing, nothing is posted and the welcome counts as done.
+ * D231: always the full amount (free AI used before D123 is no longer taken off), and outside the
+ * free budget, so an announcement can't run it dry.
  */
 export async function claimWelcome(db: Db, user: { id: string; wallet: string }, deps: FreeDeps): Promise<WelcomeResult> {
   const env = deps.env ?? process.env;
-  const now = deps.now ?? new Date();
   if (freePolicy(env) === "legacy") throw new FreeGrantError("off", "Free credits work the old way right now.");
   // The chain decides, never a stored flag or GoodDollar's redirect. Read outside the transaction.
   const identity = await deps.readIdentity(user.wallet as Address);
@@ -324,10 +313,8 @@ export async function claimWelcome(db: Db, user: { id: string; wallet: string },
     await recordRoot(tx, user.id, root);
     if (await welcomeFor(tx, root)) return { grantedMicro: 0, done: true };
 
-    const amount = settings.welcomeMicro - (await priorFreeMicro(tx, user.id, root, settings.policyStart));
+    const amount = settings.welcomeMicro;
     if (amount <= 0) return { grantedMicro: 0, done: true };
-    const budget = await freeBudget(tx, now, env);
-    if (budget.leftMicro < amount) throw new FreeGrantError("budget_full", budgetFullMessage(budget.limit));
     await postLedgerEntry(tx, { userId: user.id, kind: "adjust", amountMicro: amount, idempotencyKey: `welcome:${root}`, refType: WELCOME_REF, refId: root });
     return { grantedMicro: amount, done: true };
   });
@@ -485,7 +472,7 @@ export async function freeStatus(db: Db, userId: string, now = new Date(), env: 
     policy: freePolicy(env),
     welcomeCredits: settings.welcomeMicro / MICRO_PER_CREDIT,
     refillCredits: settings.refillMicro / MICRO_PER_CREDIT,
-    budgetFull: (await freeBudgetLeftMicro(db, now, env)) < Math.min(settings.refillMicro || Infinity, settings.welcomeMicro || Infinity),
+    budgetFull: (await freeBudgetLeftMicro(db, now, env)) < (settings.refillMicro || Infinity),
     refillNeedsUbi: settings.requiresUbi,
     ubiClaimedToday: null as boolean | null,
     refillBlocked: null as "not_low" | "inactive" | null,
@@ -493,8 +480,7 @@ export async function freeStatus(db: Db, userId: string, now = new Date(), env: 
     welcomeNeedsVote: settings.welcomeNeedsVote,
   };
   if (!root) return { ...base, verified: false, welcomeDone: false, refill: null };
-  // Nothing is posted when earlier free AI used the whole welcome, so that counts as done too.
-  const welcomeDone = Boolean(await welcomeFor(db, root)) || (await priorFreeMicro(db, userId, root, settings.policyStart)) >= settings.welcomeMicro;
+  const welcomeDone = Boolean(await welcomeFor(db, root));
   const refill = refillStatusGd(await refillTimes(db, root, now), now, settings);
   const refillBlocked = refill.state === "available" ? await refillBlock(db, userId, root, now, settings) : null;
   let ubiClaimedToday: boolean | null = null;

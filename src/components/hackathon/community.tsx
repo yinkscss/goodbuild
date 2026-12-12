@@ -131,11 +131,12 @@ function Submission() {
       <div className={`${styles.card} hk-community-empty`}>
         <h2 className="text-2xl font-bold">First, connect your wallet.</h2>
         <p className="my-4">
-          Use your email to create one in a few clicks. Anyone signed in can
-          share an idea; verification unlocks credits and approvals.
+          Connect the wallet you already use, or use your email and we create
+          one in a few clicks. Anyone signed in can share an idea; verification
+          unlocks credits and approvals.
         </p>
         <button type="button" className={styles.btnV} onClick={openConnect}>
-          Connect with email
+          Sign in with email or wallet
         </button>
       </div>
     );
