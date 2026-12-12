@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   assertMagicLogin: vi.fn(),
+  syncGoodId: vi.fn(async () => true),
   getMetadataByToken: vi.fn(async () => ({ email: "ada@example.com" })),
   signInUser: vi.fn(async (_db: unknown, input: { wallet: string; walletKind: string }) => ({ id: "u1", wallet: input.wallet, walletKind: input.walletKind, email: null, verifiedAt: null, displayName: null, avatar: null })),
 }));
@@ -22,6 +23,7 @@ vi.mock("@/server/auth/service", async (orig) => ({
 }));
 vi.mock("@/server/db/client", () => ({ getDb: vi.fn(async () => ({})) }));
 vi.mock("@/server/credits/onchain", () => ({ creditPendingForWallet: vi.fn(async () => {}) }));
+vi.mock("@/server/goodid", () => ({ syncGoodId: mocks.syncGoodId }));
 
 import { POST } from "./route";
 
@@ -44,7 +46,16 @@ describe("POST /api/auth/verify", () => {
     expect(mocks.assertMagicLogin).not.toHaveBeenCalled();
     expect(mocks.getMetadataByToken).not.toHaveBeenCalled();
     expect(mocks.signInUser).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ walletKind: "gooddrops", email: undefined }));
-    expect((await res.json()).user).toMatchObject({ walletKind: "embedded", magicApp: "gooddrops" });
+    // Already face-verified on GoodDrops: shown as verified at once, with no Verify tap.
+    expect((await res.json()).user).toMatchObject({ walletKind: "embedded", magicApp: "gooddrops", verified: true });
+    expect(mocks.syncGoodId).toHaveBeenCalled();
+  });
+
+  it("never lets a failed chain read block a GoodDrops sign-in", async () => {
+    mocks.syncGoodId.mockRejectedValueOnce(new Error("rpc down"));
+    const res = await post({ walletKind: "embedded", magicApp: "gooddrops" });
+    expect(res.status).toBe(200);
+    expect((await res.json()).user).toMatchObject({ verified: false });
   });
 
   it("still requires the DID token for our own email wallets", async () => {

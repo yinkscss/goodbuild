@@ -9,6 +9,7 @@ import { verifySignIn } from "@/server/auth/siwe";
 import { readNonceToken } from "@/server/auth/tokens";
 import { getDb } from "@/server/db/client";
 import { creditPendingForWallet } from "@/server/credits/onchain";
+import { syncGoodId } from "@/server/goodid";
 
 /**
  * Verify a signed EIP-4361 message and start a session (AUTH.md Flow 4).
@@ -39,7 +40,13 @@ export async function POST(request: Request) {
       : undefined;
     const db = await getDb();
     const walletKind = body.walletKind === "embedded" && !own ? "gooddrops" : body.walletKind;
-    const user = await signInUser(db, { wallet: address, walletKind, email, attestation: body.attestation });
+    let user = await signInUser(db, { wallet: address, walletKind, email, attestation: body.attestation });
+    // A GoodDrops wallet is usually already face-verified with GoodDollar (D232): read that from Celo now, so the
+    // person shows as verified straight away instead of after pressing Verify. Never blocks sign-in.
+    if (walletKind === "gooddrops" && !user.verifiedAt) {
+      const verified = await Promise.race([syncGoodId(db, user), new Promise<false>((r) => setTimeout(() => r(false), 5000))]).catch(() => false);
+      if (verified) user = { ...user, verifiedAt: user.verifiedAt ?? new Date() };
+    }
     // Credits redeemed on-chain before this wallet had an account land now. Never blocks sign-in.
     await creditPendingForWallet(db, user.wallet).catch((e) => console.error("[credits] pending credit failed", e));
     await setSessionCookie(await issueSession(db, user, chainId));

@@ -26,7 +26,7 @@
   - The modal remembers that choice for the next visit.
 
 ## Limits
-- **The GoodCash top-up permit on Base (D122) may not work for GoodDrops wallets.** GoodDrops' Magic app is set up for Celo only. Everything on Celo works: deploys, the 28-day build and cash out.
+- **The GoodCash top-up permit on Base (D122) won't switch chains for GoodDrops wallets.** Their instance registers Celo and Celo Sepolia only. Testnet builds need GoodDrops' Magic dashboard to allow `https://forno.celo-sepolia.celo-testnet.org` (to confirm with them). Mainnet deploys, the 28-day build and cash out are untested until the smoke test below.
 - **Magic's dashboard won't count shared users on either side**, because a wallet is counted on the app that created it. Count shared users on-chain by GoodDollar identity root instead, as GoodDrops' guide suggests.
 
 ## Still to do
@@ -43,3 +43,11 @@
 2. The address shown is their GoodDrops wallet, and the app treats it as face-verified.
 3. Our own email sign-in still works.
 4. Our Magic user count does not go up.
+5. Do one 28-day build with that GoodDrops wallet: the deploy and the G$ reward. Check whether Magic shows a confirmation pop-up. No-prompt signing is a setting in each Magic app's dashboard, and this one is GoodDrops' app.
+6. Do one cash out.
+7. Testing before the merge needs GoodDrops to allow a `localhost` port or a preview host as well.
+
+## Blocks the launch, not this PR
+- **The 28-day streak vote (D208) moves all of a person's FlowState points to GoodBuildIt and GoodCash, setting GoodDrops to 0.** A GoodDrops player's first streak build would take their votes away from GoodDrops. That is the thing both sides agreed never to do.
+- Don't open the streak to GoodDrops players until the owner has picked an option in Q-GD1 and it is built.
+- `wallet_kind = "gooddrops"` comes from the browser, so any wallet can claim it. Never use it for campaign attribution or rewards. Count by GoodDollar identity root.

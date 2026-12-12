@@ -125,11 +125,15 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
   const getMagic = React.useCallback((app: MagicApp = "own"): Promise<MagicInstance> => {
     if (app === "gooddrops") {
       if (!goodDropsKey) return Promise.reject(new SignInError("partner_off", "Signing in with GoodDrops is switched off right now. Use your email or a wallet."));
-      // GoodDrops' Magic app: Celo mainnet only, as their guide sets it up. Its dashboard allows forno.celo.org,
-      // not Base, so the GoodCash top-up permit (D122) can't switch chains for these wallets.
+      // GoodDrops' Magic app: Celo mainnet (their guide's setup) plus Celo Sepolia, so a testnet build can switch.
+      // Sepolia works only if GoodDrops' Magic dashboard allows its RPC host. Base is left out, so the GoodCash
+      // top-up permit (D122) can't switch chains for these wallets.
       magicRef.current.gooddrops ??= (async () => {
         const [{ Magic }, { EVMExtension }] = await Promise.all([import("magic-sdk"), import("@magic-ext/evm")]);
-        const evm = new EVMExtension([{ rpcUrl: celo.rpcUrls.default.http[0], chainId: celo.id, default: true }]);
+        const evm = new EVMExtension([
+          { rpcUrl: celo.rpcUrls.default.http[0], chainId: celo.id, default: true },
+          { rpcUrl: celoSepolia.rpcUrls.default.http[0], chainId: celoSepolia.id },
+        ]);
         return new Magic(goodDropsKey, { extensions: [evm] }) as unknown as MagicInstance;
       })();
       return magicRef.current.gooddrops;
