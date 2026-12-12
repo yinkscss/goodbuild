@@ -162,6 +162,24 @@ describe("connect modal", () => {
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz");
   });
 
+  it("offers Continue with GoodDrops and sends the code through GoodDrops' Magic app (D232)", async () => {
+    localStorage.clear();
+    const auth = makeAuth({ goodDrops: true });
+    await openModal(auth);
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: /continue with goodDrops/i }));
+    await userEvent.type(screen.getByLabelText(/your gooddrops email/i), "ada@lagosbuilders.xyz");
+    await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz", "gooddrops");
+    await userEvent.click(screen.getByRole("button", { name: /^back$/i }));
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+  });
+
+  it("hides Continue with GoodDrops when it is switched off", async () => {
+    await openModal(makeAuth());
+    expect(screen.queryByRole("button", { name: /continue with gooddrops/i })).toBeNull();
+  });
+
   it("verifies a 6-digit code with the attestation", async () => {
     const auth = makeAuth({ phase: "awaiting-code" });
     await openModal(auth);

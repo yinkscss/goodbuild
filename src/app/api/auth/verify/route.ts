@@ -28,14 +28,18 @@ export async function POST(request: Request) {
       expectedDomain: await requestDomain(),
     });
 
-    // Email wallets (Magic, D22) must also present a DID token for this exact sign-in.
-    if (body.walletKind === "embedded") assertMagicLogin({ didToken: body.didToken, message: body.message, address });
+    // Email wallets from our Magic app (D22) must also present a DID token for this exact sign-in. A GoodDrops wallet
+    // (D232) was made by GoodDrops' Magic app, which our secret key can't look up, so like any external wallet it is
+    // proven by the SIWE signature alone. We get no email for it, and the kind only changes labels and fee handling.
+    const own = body.walletKind === "embedded" && body.magicApp !== "gooddrops";
+    if (own) assertMagicLogin({ didToken: body.didToken, message: body.message, address });
 
-    const email = body.walletKind === "embedded" && body.didToken
+    const email = own && body.didToken
       ? (await magicAdmin().users.getMetadataByToken(body.didToken)).email ?? undefined
       : undefined;
     const db = await getDb();
-    const user = await signInUser(db, { wallet: address, walletKind: body.walletKind, email, attestation: body.attestation });
+    const walletKind = body.walletKind === "embedded" && !own ? "gooddrops" : body.walletKind;
+    const user = await signInUser(db, { wallet: address, walletKind, email, attestation: body.attestation });
     // Credits redeemed on-chain before this wallet had an account land now. Never blocks sign-in.
     await creditPendingForWallet(db, user.wallet).catch((e) => console.error("[credits] pending credit failed", e));
     await setSessionCookie(await issueSession(db, user, chainId));

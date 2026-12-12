@@ -17,6 +17,8 @@ export interface Attestation {
 }
 
 export type WalletKind = "embedded" | "external";
+/** What `users.wallet_kind` holds: "gooddrops" is an email wallet from GoodDrops' Magic app (D232). */
+export type StoredWalletKind = WalletKind | "gooddrops";
 
 /**
  * Find or create the user for a verified wallet. A user who hasn't attested yet
@@ -24,7 +26,7 @@ export type WalletKind = "embedded" | "external";
  */
 export async function signInUser(
   db: Db,
-  input: { wallet: string; walletKind: WalletKind; email?: string; attestation?: Attestation },
+  input: { wallet: string; walletKind: StoredWalletKind; email?: string; attestation?: Attestation },
   now = new Date(),
 ): Promise<User> {
   const wallet = input.wallet.toLowerCase();
@@ -124,7 +126,9 @@ export function publicUser(user: User) {
     id: user.id,
     email: user.email,
     wallet: user.wallet,
-    walletKind: user.walletKind as WalletKind,
+    // The browser treats a GoodDrops wallet as an email wallet that lives in GoodDrops' Magic app (D232).
+    walletKind: (user.walletKind === "gooddrops" ? "embedded" : user.walletKind) as WalletKind,
+    ...(user.walletKind === "gooddrops" ? { magicApp: "gooddrops" as const } : {}),
     verified: Boolean(user.verifiedAt),
     displayName: user.displayName,
     avatar: user.avatar,

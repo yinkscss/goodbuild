@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { createTestDb, type Db } from "@/server/db/client";
 import { sessions } from "@/server/db/schema";
 import { SESSION_ROTATE_AFTER_SECONDS, SESSION_TTL_SECONDS } from "./config";
-import { issueSession, resolveSession, revokeSession, signInUser } from "./service";
+import { issueSession, publicUser, resolveSession, revokeSession, signInUser } from "./service";
 import { readNonceToken, signNonceToken } from "./tokens";
 
 const WALLET = "0xAbCdEf0000000000000000000000000000000001";
@@ -32,6 +32,15 @@ describe("signInUser", () => {
     expect(first.ageOk && first.countryOk).toBe(true);
     const again = await signInUser(db, { wallet: WALLET.toLowerCase(), walletKind: "embedded" });
     expect(again.id).toBe(first.id);
+  });
+
+  it("stores a GoodDrops wallet as its own kind and shows it to the browser as a GoodDrops email wallet (D232)", async () => {
+    const user = await signInUser(db, { wallet: WALLET, walletKind: "gooddrops", attestation: yes });
+    expect(user.walletKind).toBe("gooddrops");
+    expect(publicUser(user)).toMatchObject({ walletKind: "embedded", magicApp: "gooddrops" });
+    const own = await signInUser(db, { wallet: WALLET, walletKind: "embedded" });
+    expect(publicUser(own).walletKind).toBe("embedded");
+    expect(publicUser(own)).not.toHaveProperty("magicApp");
   });
 });
 

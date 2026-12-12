@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import { MagicAuthProvider } from "@/lib/auth/magic/magic-auth";
+import { goodDropsKey } from "@/lib/auth/partners";
 import { SessionOnlyAuthProvider } from "@/lib/auth/session-only";
 
 /**
@@ -13,5 +14,9 @@ import { SessionOnlyAuthProvider } from "@/lib/auth/session-only";
 export function Providers({ children }: { children: React.ReactNode }) {
   const key = process.env.NEXT_PUBLIC_MAGIC_PUBLISHABLE_KEY;
   if (!key) return <SessionOnlyAuthProvider>{children}</SessionOnlyAuthProvider>;
-  return <MagicAuthProvider publishableKey={key}>{children}</MagicAuthProvider>;
+  return (
+    <MagicAuthProvider publishableKey={key} goodDropsKey={goodDropsKey()}>
+      {children}
+    </MagicAuthProvider>
+  );
 }

@@ -69,6 +69,8 @@ export interface SignInArgs {
   attestation: Attestation;
   /** Signs a plain-text message with the wallet and returns the hex signature. */
   sign: (message: string) => Promise<`0x${string}`>;
+  /** For email wallets: which Magic app made it (D232). GoodDrops wallets send no DID token. */
+  magicApp?: "own" | "gooddrops";
   /** Magic only (D22): mints a DID token carrying `attachment`, so it can't be replayed for another sign-in. */
   didToken?: (attachment: string) => Promise<string>;
   /** Defaults to window.location. */
@@ -113,7 +115,7 @@ export async function signInWithEthereum(args: SignInArgs): Promise<SessionUser>
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, signature, walletKind: args.walletKind, attestation: args.attestation, didToken }),
+    body: JSON.stringify({ message, signature, walletKind: args.walletKind, magicApp: args.magicApp, attestation: args.attestation, didToken }),
   });
   if (!verifyRes.ok) throw new SignInError(await errorCode(verifyRes));
   const { user } = (await verifyRes.json()) as { user: SessionUser };
