@@ -1,41 +1,53 @@
-# GoodDrops: shared Magic sign-in (PROPOSAL)
+# GoodDrops: shared Magic sign-in
 
-**Proposal. Nothing here is built.** The repo only records the idea: `docs/DAILY_BUILD_PLAN.md` says "GoodDrops: a second Magic sign-in with their publishable key (their `PARTNER_SHARED_LOGIN.md`)". That file is GoodDrops' own and is not in this repo, so what it says is **to confirm**.
+**Status (12 Dec 2026):** GoodBuild's side is built (D232). It can't be tested live until GoodDrops adds our domains to its Magic allowlist. GoodDrops' guide is `PARTNER_SHARED_LOGIN.md` in their public repo `Oshioke-Salaki/gooddropss`.
 
-## The goal
-A person who already signed in to GoodDrops with their email should reach the same wallet in GoodBuild without a second account, and the other way round.
+## How it works
+- A Magic wallet belongs to the Magic app (publishable key) that created it. The same email gives two different wallets in two different apps. Linking accounts would give a GoodDrops player a second wallet that GoodDollar's face check can't verify, because the face is already used.
+- So "Continue with GoodDrops" runs a **second Magic instance with GoodDrops' publishable key**. The person types their GoodDrops email, enters the 6-digit code on goodbuildit.xyz, and gets their existing GoodDrops wallet. That wallet is already face-verified and has their G$.
+- GoodDrops' Moonshard and GoodCash sign-ins work the same way.
 
-## How GoodBuild signs people in today
-- Email sign-in uses a Magic embedded wallet (email one-time code, our own UI, `showUI: false`) on Celo (D22, `docs/AUTH.md`). Client: `src/lib/auth/magic/magic-auth.tsx`. Key: `NEXT_PUBLIC_MAGIC_PUBLISHABLE_KEY`.
-- Our server then asks for a SIWE signature and, for email users, a Magic DID token whose attachment is the hash of the SIWE message. It checks the token offline with our `MAGIC_SECRET_KEY` and requires the token's address to equal the SIWE address (`src/server/auth/magic.ts`).
-- External wallets (MetaMask, OKX, MiniPay, WalletConnect) sign in with SIWE alone.
+## Our side (built)
+- **Key:** `pk_live_3A8445F456BBC2A6`, from the GoodDrops founder on 12 Dec 2026. It is public by design, so it's set in `src/lib/auth/partners.ts`.
+  - `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` overrides it.
+  - `NEXT_PUBLIC_GOODDROPS_SIGNIN=0` hides the row.
+  - It is **never** put in `NEXT_PUBLIC_MAGIC_PUBLISHABLE_KEY`. Doing that would give every existing email user a new wallet.
+- **Client** (`src/lib/auth/magic/magic-auth.tsx`):
+  - The GoodDrops instance is created only on first use, so other visitors never load GoodDrops' Magic frame.
+  - It is set up for Celo mainnet only, as GoodDrops' guide does.
+  - Session restore, chain switching, signing and sign-out all use the instance that made the wallet.
+  - Key export is hidden for these wallets.
+- **Server** (`/api/auth/verify`):
+  - Our `MAGIC_SECRET_KEY` can't look up wallets from GoodDrops' Magic app. So a GoodDrops wallet signs in on its SIWE signature alone, the same as MetaMask or MiniPay.
+  - We don't receive the email.
+  - The user row is stored with `wallet_kind = "gooddrops"`. The browser sees `walletKind: "embedded"` and `magicApp: "gooddrops"`, so fee handling is the same as for our own email wallets.
+- **UI:** the sign-in modal has a "Continue with GoodDrops" row with their logo (`public/partners/gooddrops.svg`, from gooddrops.xyz/logo-mark.svg).
+  - It opens an email field labelled "Your GoodDrops email".
+  - The modal remembers that choice for the next visit.
 
-A Magic wallet is per Magic app (per publishable key). Two apps with different keys give the same email two different wallets, so a second sign-in "with their key" alone does not link the accounts. That is why we need one of the options below.
+## Limits
+- **The GoodCash top-up permit on Base (D122) won't switch chains for GoodDrops wallets.** Their instance registers Celo and Celo Sepolia only. Testnet builds need GoodDrops' Magic dashboard to allow `https://forno.celo-sepolia.celo-testnet.org` (to confirm with them). Mainnet deploys, the 28-day build and cash out are untested until the smoke test below.
+- **Magic's dashboard won't count shared users on either side**, because a wallet is counted on the app that created it. Count shared users on-chain by GoodDollar identity root instead, as GoodDrops' guide suggests.
 
-## What we would need from GoodDrops (pick one)
-**Option 1: share one Magic app.**
-- GoodDrops' Magic publishable key for GoodBuild to use for email sign-in, and a way for our server to validate DID tokens issued for it (their secret key, or a validation call to GoodDrops).
-- Both sites registered as allowed origins in that Magic app, plus the Celo RPC hosts in its content security policy (`https://forno.celo.org`, and the Celo Sepolia host for testnet).
-- Agreement on who owns the Magic dashboard, billing and the user-count limits.
-- Risk to weigh: a shared secret key means either side could validate the other's tokens; a leak affects both. **To confirm** whether GoodDrops accepts that.
+## Still to do
+**GoodDrops:**
+1. Add `https://goodbuildit.xyz` and `https://www.goodbuildit.xyz` to their Magic allowlist.
+2. For local testing, also add `http://localhost:3000`.
 
-**Option 2: GoodDrops issues a sign-in token (OIDC style).**
-- A discovery document and JWKS URL, an authorization and token endpoint, `client_id` and `client_secret` for GoodBuild, and the allowed redirect URI on our side (one per environment; exact URLs to be agreed).
-- Claims we need in the ID token: a stable `sub`, the user's wallet address, and whether the email is verified. We would not take their private keys.
-- A statement that the wallet address in the token is controlled by the user. We would still ask for a SIWE signature from that wallet so the proof is ours, not only theirs.
+**GoodBuild:**
+1. Send GoodDrops our publishable key (`NEXT_PUBLIC_MAGIC_PUBLISHABLE_KEY`, a `pk_live_…` key), our logo (`https://goodbuildit.xyz/brand/logo-512.png`) and the display name "GoodBuild".
+2. Add `https://gooddrops.xyz` and `https://www.gooddrops.xyz` to **our** Magic app's allowed origins, so they can build "Continue with GoodBuild" on their side.
 
-## What GoodBuild would build on our side
-A "Continue with GoodDrops" button, a callback route, a check that the returned address matches a fresh SIWE signature, and a link between the GoodDrops identity and our user row. **Not scoped or scheduled.**
+**Smoke test (both teams):**
+1. A GoodDrops tester signs in here with "Continue with GoodDrops".
+2. The address shown is their GoodDrops wallet, and the app treats it as face-verified.
+3. Our own email sign-in still works.
+4. Our Magic user count does not go up.
+5. Do one 28-day build with that GoodDrops wallet: the deploy and the G$ reward. Check whether Magic shows a confirmation pop-up. No-prompt signing is a setting in each Magic app's dashboard, and this one is GoodDrops' app.
+6. Do one cash out.
+7. Testing before the merge needs GoodDrops to allow a `localhost` port or a preview host as well.
 
-## Questions for GoodDrops
-1. Does GoodDrops use Magic for email wallets today, and which app and key?
-2. Option 1 or Option 2?
-3. Do they want any data back (for example, "signed in with GoodDrops" counts)? We would not share personal data beyond the wallet address.
-4. Who answers if a person is locked out?
-
-## Test steps (once something exists)
-Sign in to GoodDrops, open GoodBuild, choose the GoodDrops option, and check the same wallet address appears in both and that signing a message in GoodBuild verifies for that address.
-
-## Contacts
-- GoodDrops engineering: _(blank)_
-- GoodBuild engineering: _(blank)_
+## Blocks the launch, not this PR
+- **The 28-day streak vote (D208) moves all of a person's FlowState points to GoodBuildIt and GoodCash, setting GoodDrops to 0.** A GoodDrops player's first streak build would take their votes away from GoodDrops. That is the thing both sides agreed never to do.
+- Don't open the streak to GoodDrops players until the owner has picked an option in Q-GD1 and it is built.
+- `wallet_kind = "gooddrops"` comes from the browser, so any wallet can claim it. Never use it for campaign attribution or rewards. Count by GoodDollar identity root.

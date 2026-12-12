@@ -2744,3 +2744,28 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Problem:** a daily build showed "You need a little CELO on Celo for the network fee" even though the gas wallet had CELO. The top-up is skipped silently when a limit trips, and two of the limits were a 3 CELO per-deploy ceiling and a 20 CELO a day budget over everyone.
 - **Change:** both are removed for deploy, daily-vote and payment top-ups (`deploy-grant.ts`, `payment-grant.ts`, `daily-build/runtime.ts`). A top-up now fails only when the gas wallet is out of CELO (it alerts the owner then). Unchanged: the per-person daily count (3, or 10 for buyers), the per-action payment cap (`PAYMENT_MAX_FEE_WEI`), the vote's own limit, and the USDm limits for MiniPay.
 - **Risk:** a wrong fee estimate or a burst of requests can now drain the gas wallet. The low-balance alert is the only guard.
+
+### D232. "Continue with GoodDrops": shared Magic sign-in with GoodDrops' publishable key (12 Dec 2026; builds on D22, D196)
+- **Decided by:** the owner, with the GoodDrops founder, for the GoodDrops × GoodBuild streak campaign (counter-proposal round 3, 9 Dec, https://claude.ai/artifact/9gbmKPHzVfnG5diRdcwC2W). The founder sent their publishable key and setup guide on 12 Dec. Built by Claude.
+- **Why shared sign-in and not account linking:**
+  - A Magic wallet belongs to the Magic app that created it.
+  - Linking would give a GoodDrops player a second GoodBuild wallet. GoodDollar's face check can't verify that wallet, because the same face is already used.
+  - With shared sign-in, the person keeps one wallet on both apps, and that wallet's verification carries over.
+- **What:**
+  - A second Magic instance runs with GoodDrops' publishable key (`src/lib/auth/partners.ts`). It is created only when first used, and set up for Celo mainnet only.
+  - The sign-in modal gets a "Continue with GoodDrops" row with an email field labelled "Your GoodDrops email". It is remembered for the next visit.
+  - Every email-wallet path uses the instance that made the wallet: session restore, chain switching, signing and sign-out. Key export is hidden for these wallets.
+- **Server:**
+  - Our secret key can't look up GoodDrops' wallets, so `/api/auth/verify` accepts `magicApp: "gooddrops"` on the SIWE signature alone, the same as an external wallet. It sends no DID token and stores no email.
+  - The user row gets `wallet_kind = "gooddrops"`. `publicUser` shows it to the browser as `walletKind: "embedded"` with `magicApp: "gooddrops"`. No migration is needed.
+- **Switches:**
+  - `NEXT_PUBLIC_GOODDROPS_SIGNIN=0` hides the row.
+  - `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` replaces the key.
+  - Only `pk_` keys are accepted.
+- **Limits:**
+  - The GoodCash top-up permit on Base (D122) can't switch chains for these wallets.
+  - Magic's dashboard won't show shared users, so count them on-chain by identity root.
+- **Not verified:**
+  - A real sign-in. It needs GoodDrops to list goodbuildit.xyz and www.goodbuildit.xyz on their Magic allowlist, and a GoodDrops tester. Steps are in `docs/partners/gooddrops.md`.
+  - "Continue with GoodBuild" on gooddrops.xyz also needs our publishable key and logo sent to them, and their two domains added to our Magic allowlist.
+- **Open, for the owner:** the founder's vote terms (Q-GD1 in OPEN_QUESTIONS.md).

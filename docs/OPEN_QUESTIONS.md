@@ -225,3 +225,27 @@ Claude audited the build screen and found 14 places where developer words, raw e
 ## Q-D208. Disclosure and FlowState sign-off for the 28-day build vote
 - Ideas so far: the vote moves all of a person's FlowState points, including those given to other projects, with no on-screen notice (D208). Options: a one-line notice on Build today, a first-time consent tick, or leave it to /terms. FlowState's written confirmation of the agreement is also not on file. GoodCash must be set in FLOWSTATE_GOODCASH_RECIPIENT and be an active council recipient before any points go to it.
 - Claude's input: a one-line notice plus a "don't move my votes" opt-out would remove the main risk at little cost.
+
+## Q-GD1. GoodDrops campaign vote terms (12 Dec 2026)
+The GoodDrops founder asked for two things.
+
+**1. "Neither app ever moves votes a person already gave to another project."**
+- He believes GoodBuild already works this way. That is true of the hackathon one-tap vote (D222), which only adds free points.
+- It is **not** true of the 28-day streak vote (D208). Every build moves all of a person's FlowState points 50/50 to GoodBuildIt and GoodCash, and sets every other project to 0. `/terms` says so.
+- So a GoodDrops player who joins the streak would lose their votes for GoodDrops on their first build.
+- Options:
+  - (a) Change the streak vote to use free points only, like D222. This also settles Q-D208.
+  - (b) Turn the streak vote off for the campaign.
+  - (c) Keep it and tell him.
+
+**2. Switch off "vote for GoodBuild to get credits or win" from 14 Dec to 18 Jan.**
+These are the vote gates:
+- Welcome credits (D125). `WELCOME_REQUIRES_VOTE=off` already switches this one off.
+- Hackathon free credits: `flowstate_required` in `/api/hackathon`. No switch yet.
+- Voting before submitting a hackathon entry (D131).
+- Approvals needing a vote (`vote-list.tsx`).
+- The FAQ answer "Do I have to vote to get credits? Yes".
+
+**Also:**
+- He says FlowState's rules don't allow rewards for voting. This is not verified here, but D208 flagged the same risk.
+- He now asks for a "weekly list", while round 3 agreed a nightly list plus G$, with daily drops from 21 Dec. Confirm which one with him.

@@ -9,6 +9,7 @@ import { verifySignIn } from "@/server/auth/siwe";
 import { readNonceToken } from "@/server/auth/tokens";
 import { getDb } from "@/server/db/client";
 import { creditPendingForWallet } from "@/server/credits/onchain";
+import { syncGoodId } from "@/server/goodid";
 
 /**
  * Verify a signed EIP-4361 message and start a session (AUTH.md Flow 4).
@@ -28,14 +29,24 @@ export async function POST(request: Request) {
       expectedDomain: await requestDomain(),
     });
 
-    // Email wallets (Magic, D22) must also present a DID token for this exact sign-in.
-    if (body.walletKind === "embedded") assertMagicLogin({ didToken: body.didToken, message: body.message, address });
+    // Email wallets from our Magic app (D22) must also present a DID token for this exact sign-in. A GoodDrops wallet
+    // (D232) was made by GoodDrops' Magic app, which our secret key can't look up, so like any external wallet it is
+    // proven by the SIWE signature alone. We get no email for it, and the kind only changes labels and fee handling.
+    const own = body.walletKind === "embedded" && body.magicApp !== "gooddrops";
+    if (own) assertMagicLogin({ didToken: body.didToken, message: body.message, address });
 
-    const email = body.walletKind === "embedded" && body.didToken
+    const email = own && body.didToken
       ? (await magicAdmin().users.getMetadataByToken(body.didToken)).email ?? undefined
       : undefined;
     const db = await getDb();
-    const user = await signInUser(db, { wallet: address, walletKind: body.walletKind, email, attestation: body.attestation });
+    const walletKind = body.walletKind === "embedded" && !own ? "gooddrops" : body.walletKind;
+    let user = await signInUser(db, { wallet: address, walletKind, email, attestation: body.attestation });
+    // A GoodDrops wallet is usually already face-verified with GoodDollar (D232): read that from Celo now, so the
+    // person shows as verified straight away instead of after pressing Verify. Never blocks sign-in.
+    if (walletKind === "gooddrops" && !user.verifiedAt) {
+      const verified = await Promise.race([syncGoodId(db, user), new Promise<false>((r) => setTimeout(() => r(false), 5000))]).catch(() => false);
+      if (verified) user = { ...user, verifiedAt: user.verifiedAt ?? new Date() };
+    }
     // Credits redeemed on-chain before this wallet had an account land now. Never blocks sign-in.
     await creditPendingForWallet(db, user.wallet).catch((e) => console.error("[credits] pending credit failed", e));
     await setSessionCookie(await issueSession(db, user, chainId));

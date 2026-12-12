@@ -20,6 +20,8 @@ export interface SessionUser {
   id: string;
   wallet: string;
   walletKind: WalletKind;
+  /** For an email wallet: the Magic app that made it (D232). Absent means ours. */
+  magicApp?: "gooddrops";
   verified: boolean;
   /** What the person asked to be called (D204). Never the email or wallet. Null until they set it. */
   displayName?: string | null;
@@ -63,7 +65,10 @@ export interface AuthApi {
   /** Which external wallets appear to be installed (for the "Detected" chip). */
   detected: Partial<Record<ExternalWalletId, boolean>>;
 
-  sendEmailCode(email: string): Promise<void>;
+  /** Emails a one-time code. `via: "gooddrops"` signs in with the person's GoodDrops wallet instead (D232). */
+  sendEmailCode(email: string, via?: "gooddrops"): Promise<void>;
+  /** True when "Continue with GoodDrops" is offered on this deployment (D232). */
+  goodDrops?: boolean;
   /** Verifies the OTP; once the embedded wallet exists, signs in with SIWE. */
   verifyEmailCode(code: string, attestation: Attestation): Promise<void>;
   /** Connects an external wallet, then signs in with SIWE. */

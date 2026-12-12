@@ -284,7 +284,7 @@ export function ProfileSheet({ open, onOpenChange, balanceMicro, initial }: { op
   const chainId = wallet?.chainId ?? DEFAULT_EXPECTED_CHAIN_ID;
   const explorer = explorerAddressUrl(chainId, address);
   const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
-  const kind = auth.user.walletKind === "embedded" ? "Email wallet" : "Wallet";
+  const kind = auth.user.walletKind === "embedded" ? (auth.user.magicApp === "gooddrops" ? "GoodDrops wallet" : "Email wallet") : "Wallet";
   const title = auth.user.displayName ?? kind;
 
   return (

@@ -8,8 +8,10 @@ export const verifyBody = z.object({
   message: z.string().min(1).max(4000),
   signature: z.string().regex(/^0x[0-9a-fA-F]+$/),
   walletKind: z.enum(["embedded", "external"]),
-  /** Magic DID token (D22). Required for walletKind "embedded"; ignored for external wallets. */
+  /** Magic DID token (D22). Required for walletKind "embedded" from our own Magic app; ignored otherwise. */
   didToken: z.string().min(20).max(8000).optional(),
+  /** Which Magic app made an email wallet (D232): ours, or GoodDrops' (shared sign-in). Defaults to ours. */
+  magicApp: z.enum(["own", "gooddrops"]).optional(),
   attestation: z
     .object({
       ageOk: z.boolean(),

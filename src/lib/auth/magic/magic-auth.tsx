@@ -8,6 +8,7 @@ import { shortAddress } from "../../format";
 import { AuthContextProvider } from "../context";
 import { detectInstalled, missingWalletMessage, pickInjected as pickInjectedFrom, walletLabel, type Announced, type Injected, type WalletWindow } from "../injected";
 import { isCaip25ScopeError, requestMetaMaskAccount, walletConnectMetadata } from "../metamask";
+import { rememberMagicApp, type MagicApp } from "../partners";
 import { SignInError, endSession, fetchSession, parseChainId, signInWithEthereum } from "../session-client";
 import type { Attestation, AuthApi, AuthPhase, ExternalWalletId, SessionUser, WalletState } from "../types";
 import { switchWalletChain, switchWalletTo, walletClientFor } from "../wallet-client";
@@ -44,6 +45,8 @@ interface Connected {
   kind: "embedded" | "external";
   externalId?: ExternalWalletId;
   label: string;
+  /** For an email wallet: the Magic app (and so the Magic instance) it lives in (D232). */
+  magicApp?: MagicApp;
 }
 
 const LAST_WALLET_KEY = "gb:wallet";
@@ -85,7 +88,10 @@ async function readChainId(provider: EIP1193Provider): Promise<number | null> {
   }
 }
 
-function MagicBridge({ publishableKey, children }: { publishableKey: string; children: React.ReactNode }) {
+const emailLabel = (app: MagicApp | undefined) => (app === "gooddrops" ? "GoodDrops wallet" : "Email wallet");
+const appOf = (u: SessionUser | null | undefined): MagicApp => (u?.magicApp === "gooddrops" ? "gooddrops" : "own");
+
+function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKey: string; goodDropsKey: string | null; children: React.ReactNode }) {
   const [user, setUser] = React.useState<SessionUser | null>(null);
   const [sessionChecked, setSessionChecked] = React.useState(false);
   const [phase, setPhase] = React.useState<AuthPhase>("idle");
@@ -100,7 +106,10 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
     return () => void subscribers.delete(update);
   }, []);
 
-  const magicRef = React.useRef<Promise<MagicInstance> | null>(null);
+  /** One Magic instance per app, each made on first use, so normal visitors never load GoodDrops' frame (D232). */
+  const magicRef = React.useRef<Partial<Record<MagicApp, Promise<MagicInstance>>>>({});
+  /** The Magic app the current email attempt runs against. */
+  const otpAppRef = React.useRef<MagicApp>("own");
   const otpRef = React.useRef<Handle<string | null> | null>(null);
   /** Bumped by each email attempt and by reset, so events from an abandoned attempt are ignored. */
   const otpAttemptRef = React.useRef(0);
@@ -113,8 +122,23 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
     connRef.current = conn;
   }, [conn]);
 
-  const getMagic = React.useCallback((): Promise<MagicInstance> => {
-    magicRef.current ??= (async () => {
+  const getMagic = React.useCallback((app: MagicApp = "own"): Promise<MagicInstance> => {
+    if (app === "gooddrops") {
+      if (!goodDropsKey) return Promise.reject(new SignInError("partner_off", "Signing in with GoodDrops is switched off right now. Use your email or a wallet."));
+      // GoodDrops' Magic app: Celo mainnet (their guide's setup) plus Celo Sepolia, so a testnet build can switch.
+      // Sepolia works only if GoodDrops' Magic dashboard allows its RPC host. Base is left out, so the GoodCash
+      // top-up permit (D122) can't switch chains for these wallets.
+      magicRef.current.gooddrops ??= (async () => {
+        const [{ Magic }, { EVMExtension }] = await Promise.all([import("magic-sdk"), import("@magic-ext/evm")]);
+        const evm = new EVMExtension([
+          { rpcUrl: celo.rpcUrls.default.http[0], chainId: celo.id, default: true },
+          { rpcUrl: celoSepolia.rpcUrls.default.http[0], chainId: celoSepolia.id },
+        ]);
+        return new Magic(goodDropsKey, { extensions: [evm] }) as unknown as MagicInstance;
+      })();
+      return magicRef.current.gooddrops;
+    }
+    magicRef.current.own ??= (async () => {
       const [{ Magic }, { EVMExtension }] = await Promise.all([import("magic-sdk"), import("@magic-ext/evm")]);
       // Celo mainnet is the default network; Celo Sepolia is selectable for testing. Base is only ever used for one
       // signature, the GoodCash top-up permit (D122), and the wallet goes straight back to Celo. All three RPC hosts
@@ -126,8 +150,8 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
       ]);
       return new Magic(publishableKey, { extensions: [evm] }) as unknown as MagicInstance;
     })();
-    return magicRef.current;
-  }, [publishableKey]);
+    return magicRef.current.own;
+  }, [publishableKey, goodDropsKey]);
 
   const fail = React.useCallback((e: unknown) => {
     setPhase("error");
@@ -158,13 +182,20 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
     async (u: SessionUser, prompt: boolean): Promise<Connected | null> => {
       let found: Connected | null = null;
       if (u.walletKind === "embedded") {
-        const magic = await getMagic();
+        const app = appOf(u);
+        const magic = await getMagic(app);
         if (!(await magic.user.isLoggedIn())) {
-          if (prompt) throw new SignInError("email_wallet_expired", "Your email sign-in has timed out. Choose Disconnect in the top bar, then sign in with your email again. Your account and apps stay the same.");
+          if (prompt)
+            throw new SignInError(
+              "email_wallet_expired",
+              app === "gooddrops"
+                ? "Your GoodDrops sign-in has timed out. Choose Disconnect in the top bar, then choose Continue with GoodDrops again. Your account and apps stay the same."
+                : "Your email sign-in has timed out. Choose Disconnect in the top bar, then sign in with your email again. Your account and apps stay the same.",
+            );
           return null;
         }
         const address = await readAccount(magic.rpcProvider, "eth_accounts");
-        if (address) found = { provider: magic.rpcProvider, address, chainId: await readChainId(magic.rpcProvider), kind: "embedded", label: "Email wallet" };
+        if (address) found = { provider: magic.rpcProvider, address, chainId: await readChainId(magic.rpcProvider), kind: "embedded", label: emailLabel(app), magicApp: app };
       } else {
         const last = readLastWallet();
         if (last === "walletconnect") {
@@ -270,11 +301,14 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
     async (wallet: Connected, attestation: Attestation) => {
       setPhase("signing");
       const client = walletClientFor(wallet.provider, wallet.address, wallet.chainId);
-      const magic = wallet.kind === "embedded" ? await getMagic() : null;
+      // Only our own Magic app can mint a DID token our server checks; a GoodDrops wallet signs SIWE alone (D232).
+      const app = wallet.kind === "embedded" ? (wallet.magicApp ?? "own") : undefined;
+      const magic = app === "own" ? await getMagic() : null;
       const signed = await signInWithEthereum({
         address: wallet.address,
         walletChainId: wallet.chainId,
         walletKind: wallet.kind,
+        magicApp: app,
         attestation,
         sign: (message) => client.signMessage({ account: wallet.address, message }),
         didToken: magic ? (attachment) => magic.user.generateIdToken({ attachment, lifespan: 120 }) : undefined,
@@ -290,6 +324,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
     const walletState: WalletState | null = conn ? { address: conn.address, chainId: conn.chainId, kind: conn.kind, externalId: conn.externalId, label: conn.label } : null;
     return {
       configured: true,
+      goodDrops: Boolean(goodDropsKey),
       ready: sessionChecked,
       user,
       wallet: walletState,
@@ -297,10 +332,12 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
       error,
       detected,
 
-      async sendEmailCode(email: string) {
+      async sendEmailCode(email: string, via?: "gooddrops") {
         setError(null);
         setPhase("sending-code");
         const attempt = ++otpAttemptRef.current;
+        const app: MagicApp = via === "gooddrops" ? "gooddrops" : "own";
+        otpAppRef.current = app;
         const current = () => otpAttemptRef.current === attempt;
         // Magic answers with an event or not at all (its sign-in frame blocked or never loaded). So the button doesn't
         // spin forever, say so after a minute, but keep listening: a slow phone may still get there, and a late code
@@ -329,7 +366,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
           }, OTP_SEND_TIMEOUT_MS);
         };
         try {
-          const magic = await getMagic();
+          const magic = await getMagic(app);
           if (!current()) return;
           const handle = magic.auth.loginWithEmailOTP({ email, showUI: false });
           otpRef.current = handle;
@@ -373,9 +410,9 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
               if (!verifyRef.current) fail(new SignInError("otp_send_failed", "We couldn't send the code. Check the address and try again."));
             },
           );
-        } catch {
+        } catch (e) {
           heard();
-          if (current()) fail(new SignInError("otp_send_failed", "We couldn't send the code. Check the address and try again."));
+          if (current()) fail(e instanceof SignInError ? e : new SignInError("otp_send_failed", "We couldn't send the code. Check the address and try again."));
         }
       },
 
@@ -390,12 +427,14 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
             handle.emit("verify-email-otp", code);
           });
           verifyRef.current = null;
-          const magic = await getMagic();
+          const app = otpAppRef.current;
+          const magic = await getMagic(app);
           const address = await readAccount(magic.rpcProvider, "eth_accounts");
-          if (!address) throw new SignInError("connect_failed", "We couldn't open your email wallet. Try again.");
-          const wallet: Connected = { provider: magic.rpcProvider, address, chainId: await readChainId(magic.rpcProvider), kind: "embedded", label: "Email wallet" };
+          if (!address) throw new SignInError("connect_failed", app === "gooddrops" ? "We couldn't open your GoodDrops wallet. Try again." : "We couldn't open your email wallet. Try again.");
+          const wallet: Connected = { provider: magic.rpcProvider, address, chainId: await readChainId(magic.rpcProvider), kind: "embedded", label: emailLabel(app), magicApp: app };
           setConn(wallet);
           await signInWith(wallet, attestation);
+          rememberMagicApp(app);
         } catch (e) {
           verifyRef.current = null;
           // A wrong code can be retried in place; anything else restarts the form.
@@ -463,6 +502,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
 
       async signOut() {
         const embedded = connRef.current?.kind === "embedded" || userRef.current?.walletKind === "embedded";
+        const app: MagicApp = connRef.current?.magicApp ?? appOf(userRef.current);
         await endSession();
         setUser(null);
         userRef.current = null;
@@ -474,7 +514,10 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
           /* private mode */
         }
         // Logged out of Magic even when the page never got the email wallet back, so the next email starts clean.
-        if (embedded) await (await getMagic()).user.logout().catch(() => undefined);
+        if (embedded) await (await getMagic(app)).user.logout().catch(() => undefined);
+        // Either Magic frame this page opened is logged out too, so the next sign-in starts clean (D232).
+        for (const other of ["own", "gooddrops"] as const)
+          if (other !== app && magicRef.current[other]) await (await magicRef.current[other]).user.logout().catch(() => undefined);
         await wcRef.current?.disconnect().catch(() => undefined);
         wcRef.current = null;
         wcClientRef.current = null;
@@ -483,7 +526,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
 
       async switchChain(chainId: number) {
         const c = await ensureConnected();
-        if (c.kind === "embedded") await (await getMagic()).evm.switchChain(chainId);
+        if (c.kind === "embedded") await (await getMagic(c.magicApp)).evm.switchChain(chainId);
         else await switchWalletChain(walletClientFor(c.provider, c.address, c.chainId), chainId);
         if (connRef.current === c) connRef.current = { ...c, chainId };
         setConn((cur) => (cur && cur.provider === c.provider ? { ...cur, chainId } : cur));
@@ -504,7 +547,7 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
       async signTypedDataOn(chain, typedData) {
         // The session's own wallet, reconnected if the page lost it (D120); never a different account.
         const conn = await ensureConnected();
-        const magic = conn.kind === "embedded" ? await getMagic() : null;
+        const magic = conn.kind === "embedded" ? await getMagic(conn.magicApp) : null;
         const before = (await readChainId(conn.provider)) ?? conn.chainId;
         let moved = false;
         // Only switch when we know where to come back to.
@@ -538,9 +581,10 @@ function MagicBridge({ publishableKey, children }: { publishableKey: string; chi
         if (userRef.current) userRef.current = { ...userRef.current, ...patch };
       },
 
-      exportKey: conn?.kind === "embedded" ? async () => void (await (await getMagic()).user.revealEVMPrivateKey()) : undefined,
+      // Never for a GoodDrops wallet: it belongs to their Magic app, and their guide rules out key export (D232).
+      exportKey: conn?.kind === "embedded" && conn.magicApp !== "gooddrops" ? async () => void (await (await getMagic()).user.revealEVMPrivateKey()) : undefined,
     };
-  }, [conn, sessionChecked, user, phase, error, detected, getMagic, fail, signInWith, watch, ensureConnected]);
+  }, [conn, sessionChecked, user, phase, error, detected, getMagic, fail, signInWith, watch, ensureConnected, goodDropsKey]);
 
   return <AuthContextProvider value={api}>{children}</AuthContextProvider>;
 }
@@ -550,7 +594,7 @@ const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase(
 /** An email wallet has no accounts to switch between: another email is signed in to Magic in this browser. */
 const wrongWalletError = (u: SessionUser) =>
   u.walletKind === "embedded"
-    ? new SignInError("wrong_wallet", "This browser is signed in to a different email wallet. Choose Disconnect in the top bar, then sign in with your email again. Your account and apps stay the same.")
+    ? new SignInError("wrong_wallet", "This browser is signed in to a different " + (appOf(u) === "gooddrops" ? "GoodDrops" : "email") + " wallet. Choose Disconnect in the top bar, then sign in with your email again. Your account and apps stay the same.")
     : new SignInError("wrong_wallet", `Your wallet has a different account selected. Switch to ${shortAddress(u.wallet)}, the one you signed in with, then try again.`);
 
 function readLastWallet(): ExternalWalletId | null {
@@ -582,6 +626,10 @@ async function initWalletConnect(showQrModal: boolean) {
 }
 
 /** Magic + external wallets on Celo (default) and Celo Sepolia. */
-export function MagicAuthProvider({ publishableKey, children }: { publishableKey: string; children: React.ReactNode }) {
-  return <MagicBridge publishableKey={publishableKey}>{children}</MagicBridge>;
+export function MagicAuthProvider({ publishableKey, goodDropsKey = null, children }: { publishableKey: string; goodDropsKey?: string | null; children: React.ReactNode }) {
+  return (
+    <MagicBridge publishableKey={publishableKey} goodDropsKey={goodDropsKey}>
+      {children}
+    </MagicBridge>
+  );
 }
