@@ -2,12 +2,13 @@ import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/home/app-shell";
 import { AdminPayouts } from "@/components/referral/admin-payouts";
-import { requireSession } from "@/server/auth/http";
+import { currentSession } from "@/server/auth/http";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 export const metadata = { title: "Ambassador admin · GoodBuild" };
 async function Admin() {
-  const session = await requireSession();
-  if (!isAdminWallet(session.user.wallet)) notFound();
+  // A Server Component only reads the session (D231): requireSession refreshes it and writes a cookie, which can't happen here.
+  const session = await currentSession();
+  if (!session || !isAdminWallet(session.user.wallet)) notFound();
   return <AdminPayouts />;
 }
 export default function AdminPage() {

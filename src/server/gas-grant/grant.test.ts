@@ -348,3 +348,19 @@ it("a daily-build vote doesn't use up the person's deploy top-ups (D231)", async
   await expect(ensureGas(db, u, NEED, "deploy", deps(f.chain), rule("p3"))).rejects.toMatchObject({ code: "daily_limit" });
   expect(await ensureGas(db, u, NEED, "deploy", deps(f.chain), rule("daily-vote:c1"))).toMatchObject({ kind: "granted" });
 });
+
+it("stops re-sending after 3 tries, keeps grants paused and tells the owner once (D231)", async () => {
+  const u = await newUser();
+  const f = fakeChain({ mineOn: "never" });
+  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  const alert = vi.fn(async () => {});
+  for (let i = 1; i <= 6; i++) {
+    const at = () => new Date(Date.now() + i * 3 * 60_000);
+    await expect(ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { now: at, alert }))).rejects.toMatchObject({ code: "pending" });
+  }
+  const rows = await db.select().from(gasGrants);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].error).toMatch(/paused$/);
+  expect(rows[0].error!.match(/0x[0-9a-f]{64}/g)).toHaveLength(3);
+  expect(alert).toHaveBeenCalledOnce();
+});

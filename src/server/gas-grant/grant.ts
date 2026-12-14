@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
 import { encodeFunctionData, erc20Abi, formatEther, keccak256, parseTransaction, type Address, type Hex, type PublicClient } from "viem";
 
 import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
@@ -217,14 +217,21 @@ export async function ensureGas(
 }
 
 const RETRY_SUFFIX = "#2";
-/** A row whose plan may be topped up once more: confirmed (spent, still short) or dropped (nothing arrived). */
+/**
+ * A row whose plan may be topped up once more: confirmed (it arrived, was spent, and the wallet is still short). Not a
+ * dropped one: a lagging node can call a landed transfer dropped, and a retry would then pay twice; the owner looks.
+ */
 function retryable(row: GasGrant): boolean {
-  return row.status === "confirmed" || (row.status === "needs_review" && (row.error ?? "").startsWith(DROPPED));
+  return row.status === "confirmed";
 }
 const DROPPED = "dropped";
 
 /** Daily-build votes (D208) ride along with the day's deploy; they are counted apart so the two never share one limit (D231). */
-const DAILY_VOTE_PREFIX = "daily-vote:";
+const DAILY_VOTE_KEY = "daily-vote:"; // also inside MiniPay's `usdm:daily-vote:` keys
+/** At most this many re-sends of one stuck transfer; then grants pause and the owner is told (D231). */
+const MAX_REPLACEMENTS = 3;
+/** Before calling a transfer dropped, look again this much later: public nodes lag behind each other. */
+const DROP_RECHECK_MS = 4_000;
 
 /** Every hash this row's transfer was sent under: the current one and any it replaced at the same nonce (D231). */
 function hashesOf(row: GasGrant): Hex[] {
@@ -232,6 +239,7 @@ function hashesOf(row: GasGrant): Hex[] {
   return [row.txHash as Hex, ...(old as Hex[])].filter(Boolean);
 }
 const REPLACED = "replaced";
+const PAUSED = "paused";
 
 /** The first of the row's hashes that is mined, with how it ended; null while none is. */
 async function landed(chain: GrantChain, row: GasGrant): Promise<{ status: "success" | "reverted"; hash: Hex } | null> {
@@ -242,12 +250,27 @@ async function landed(chain: GrantChain, row: GasGrant): Promise<{ status: "succ
   return null;
 }
 
+/** A second look, a few seconds on, before a transfer is called dropped. A landed one is left for the next look to settle. */
+async function landedAfterAll(row: GasGrant, deps: GrantDeps): Promise<boolean> {
+  await (deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(DROP_RECHECK_MS);
+  return (await landed(deps.chain, row)) !== null;
+}
+
 /**
  * Re-sign a stuck transfer at the SAME nonce with higher fees (D231), so it can't block every later grant and can
  * never be paid twice: whichever of the two versions lands, the other one fails. Under the grants lock.
  */
 async function replaceStuck(tx: Pick<Db, "update">, row: GasGrant, deps: GrantDeps, now: Date): Promise<void> {
   if (!deps.signer || !row.rawTx || row.nonce === null) return;
+  if (hashesOf(row).length > MAX_REPLACEMENTS) {
+    // Re-sending isn't helping (likely a gap at a lower nonce, or the gas wallet can't pay): stop raising fees,
+    // keep grants paused behind it, and tell the owner once.
+    if (!(row.error ?? "").endsWith(PAUSED)) {
+      await tx.update(gasGrants).set({ error: `${row.error ?? ""} ${PAUSED}` }).where(eq(gasGrants.id, row.id));
+      await deps.alert(`GoodBuild gas grants are paused: transfer ${row.txHash} (nonce ${row.nonce}) to ${row.wallet} hasn't been mined after ${MAX_REPLACEMENTS} re-sends with higher fees. Check the gas wallet's pending transactions.`).catch(() => {});
+    }
+    return;
+  }
   const old = parseTransaction(row.rawTx as Hex);
   const fees = await deps.chain.fees();
   const bump = (v: bigint | undefined) => ((v ?? BigInt(0)) * BigInt(13)) / BigInt(10) + BigInt(1);
@@ -321,7 +344,7 @@ async function claimAndSign(
     const [{ everyone, own, spent }] = await tx
       .select({
         everyone: sql<number>`count(*)::int`,
-        own: sql<number>`(count(*) filter (where ${gasGrants.goodidRoot} = ${a.root} and (coalesce(${gasGrants.planKey}, '') like ${DAILY_VOTE_PREFIX + "%"}) = ${(a.rule.planKey ?? "").startsWith(DAILY_VOTE_PREFIX)}))::int`,
+        own: sql<number>`(count(*) filter (where ${gasGrants.goodidRoot} = ${a.root} and (coalesce(${gasGrants.planKey}, '') like ${"%" + DAILY_VOTE_KEY + "%"}) = ${(a.rule.planKey ?? "").includes(DAILY_VOTE_KEY)}))::int`,
         spent: sql<string>`coalesce(sum(${gasGrants.amountWei}::numeric), 0)::text`,
       })
       .from(gasGrants)
@@ -336,7 +359,7 @@ async function claimAndSign(
     // never reached the chain (a restart between saving and broadcasting) would otherwise block every
     // later nonce. If one stays unmined for 2 minutes, stop new grants rather than pile nonces on a gap.
     let top: number | null = null;
-    for (const prev of await tx.select().from(gasGrants).where(eq(gasGrants.status, "signed"))) {
+    for (const prev of await tx.select().from(gasGrants).where(eq(gasGrants.status, "signed")).orderBy(asc(gasGrants.nonce))) {
       if (prev.id === mine?.id || !prev.txHash || !prev.rawTx) continue;
       let got = await landed(chain, prev);
       if (!got) {
@@ -355,7 +378,7 @@ async function claimAndSign(
       const stalled = Boolean(prev.sentAt && now.getTime() - prev.sentAt.getTime() > STALL_AFTER_MS);
       // D231: its nonce is already used on-chain by another transaction, so it can never land. Before this, one such
       // row paused every grant for everyone, for good. Set aside for the owner, and the person may be topped up again.
-      if (stalled && minedNonce !== null && prev.nonce !== null && prev.nonce < minedNonce) {
+      if (stalled && minedNonce !== null && prev.nonce !== null && prev.nonce < minedNonce && !(await landedAfterAll(prev, deps))) {
         await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${prev.nonce} used by another transaction` }).where(eq(gasGrants.id, prev.id));
         await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} was dropped: nonce ${prev.nonce} was used by another transaction (tx ${prev.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
         continue;
@@ -454,7 +477,7 @@ async function healOne(db: Db, id: string, deps: GrantDeps, now: Date): Promise<
       return;
     }
     if (got) return; // reverted: the next look reports it
-    if (minedNonce !== null && row.nonce !== null && row.nonce < minedNonce) {
+    if (minedNonce !== null && row.nonce !== null && row.nonce < minedNonce && !(await landedAfterAll(row, deps))) {
       await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${row.nonce} used by another transaction` }).where(eq(gasGrants.id, id));
       await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} was dropped: nonce ${row.nonce} was used by another transaction (tx ${row.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
       return;
