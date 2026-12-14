@@ -65,10 +65,15 @@ describe("planReallocation", () => {
 });
 
 describe("goodcashRecipient", () => {
-  it("defaults to the built-in address and is null for an invalid override", () => {
-    expect(goodcashRecipient({})).toBe(GOODCASH_RECIPIENT);
-    expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: "not an address" })).toBeNull();
-    expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH })).toBe(GOODCASH);
+  it("is off by default (D233): the streak vote goes 100% to GoodBuildIt, even with a recipient address set", () => {
+    expect(goodcashRecipient({})).toBeNull();
+    expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH })).toBeNull();
+  });
+  it("with the split on, uses the built-in address and is null for an invalid override", () => {
+    const on = { DAILY_VOTE_SPLIT_GOODCASH: "on" };
+    expect(goodcashRecipient(on)).toBe(GOODCASH_RECIPIENT);
+    expect(goodcashRecipient({ ...on, FLOWSTATE_GOODCASH_RECIPIENT: "not an address" })).toBeNull();
+    expect(goodcashRecipient({ ...on, FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH })).toBe(GOODCASH);
   });
 });
 
@@ -101,7 +106,7 @@ function client(opts: { power: number; votes: Array<[Address, number]>; goodcash
 describe("planDailyVote", () => {
   it("reads the wallet's state and plans 50/50 including points on other projects", async () => {
     const c = client({ power: 10, votes: [[gbi, 2], [OTHER, 6]], goodcashActive: true });
-    const plan = await planDailyVote(c, wallet, { FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
+    const plan = await planDailyVote(c, wallet, { DAILY_VOTE_SPLIT_GOODCASH: "on", FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
     expect(plan.status).toBe("ready");
     if (plan.status !== "ready") return;
     expect(plan.votes.map((v) => [v.recipient.toLowerCase(), v.amount])).toEqual([[OTHER.toLowerCase(), n(0)], [gbi, n(5)], [GOODCASH, n(5)]]);
@@ -118,14 +123,22 @@ describe("planDailyVote", () => {
 
   it("with a GoodCash address the council doesn't list as active it plans 100% GoodBuildIt", async () => {
     const c = client({ power: 10, votes: [], goodcashActive: false });
-    const plan = await planDailyVote(c, wallet, { FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
+    const plan = await planDailyVote(c, wallet, { DAILY_VOTE_SPLIT_GOODCASH: "on", FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
     if (plan.status !== "ready") throw new Error(plan.status);
     expect(plan.goodcash).toBeNull();
     expect(plan.votes).toEqual([{ recipient: gbi, amount: n(10) }]);
   });
 
+  it("by default (D233) moves every point to GoodBuildIt, other projects and GoodCash to zero", async () => {
+    const plan = await planDailyVote(client({ power: 10, votes: [[GOODCASH, 5], [gbi, 2]], goodcashActive: true }), wallet, { FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
+    expect(plan.status).toBe("ready");
+    if (plan.status !== "ready") return;
+    expect(plan.goodcash).toBeNull();
+    expect(plan.target.map((t) => [t.recipient.toLowerCase(), t.amount])).toEqual([[gbi.toLowerCase(), BigInt(10)], [GOODCASH.toLowerCase(), BigInt(0)]]);
+  });
+
   it("does nothing when the ballot already matches, or the person has no voting rights", async () => {
-    const same = await planDailyVote(client({ power: 10, votes: [[gbi, 5], [GOODCASH, 5]], goodcashActive: true }), wallet, { FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
+    const same = await planDailyVote(client({ power: 10, votes: [[gbi, 5], [GOODCASH, 5]], goodcashActive: true }), wallet, { DAILY_VOTE_SPLIT_GOODCASH: "on", FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
     expect(same.status).toBe("noop");
     const none = await planDailyVote(client({ power: 0, votes: [], goodcashActive: true }), wallet, {});
     expect(none).toMatchObject({ status: "skipped", reason: "not_registered" });

@@ -2769,3 +2769,15 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
   - A real sign-in. It needs GoodDrops to list goodbuildit.xyz and www.goodbuildit.xyz on their Magic allowlist, and a GoodDrops tester. Steps are in `docs/partners/gooddrops.md`.
   - "Continue with GoodBuild" on gooddrops.xyz also needs our publishable key and logo sent to them, and their two domains added to our Magic allowlist.
 - **Open, for the owner:** the founder's vote terms (Q-GD1 in OPEN_QUESTIONS.md).
+
+### D233. The 28-day streak vote goes 100% to GoodBuildIt; vote gates stay on during the GoodDrops campaign (14 Dec 2026; amends D208, D222's split for the streak path; answers Q-GD1)
+- **Decided by:** the owner (14 Dec 2026): "Same vote system as the streak. The votes should go to GoodBuild." When asked, they chose "100% to GoodBuildIt" and "keep the gates on".
+- **What:** each streak build still reallocates **all** of a verified person's FlowState points (D208), and every other project is still set to 0. That now includes GoodCash and GoodDrops.
+  - All points go to GoodBuildIt. GoodCash no longer gets half.
+  - `goodcashRecipient()` returns null unless `DAILY_VOTE_SPLIT_GOODCASH=on`. So a leftover `FLOWSTATE_GOODCASH_RECIPIENT` in production can't bring the split back by itself.
+  - The hackathon one-tap vote (D222) is unchanged: it adds free points only, split 50/50 with GoodCash.
+- **GoodDrops sign-ins:** they get the same streak vote as everyone else.
+- **Vote gates stay on** from 14 Dec to 18 Jan: welcome credits (D125), hackathon free credits, and voting before entries and approvals (D131).
+- `/terms` now says the streak's points go to GoodBuildIt.
+- **Flagged for the owner:** this is the opposite of what the GoodDrops and GoodCash founder asked for. He asked that neither app move votes already given to another project, and that the gates be off for the campaign. A GoodDrops player's first streak build will set their GoodDrops votes to 0. He should be told before launch.
+  - D208's open points still apply: no on-screen notice, no written FlowState sign-off, and his claim that FlowState's rules forbid rewards for voting.

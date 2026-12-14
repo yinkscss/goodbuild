@@ -47,7 +47,8 @@
 6. Do one cash out.
 7. Testing before the merge needs GoodDrops to allow a `localhost` port or a preview host as well.
 
-## Blocks the launch, not this PR
-- **The 28-day streak vote (D208) moves all of a person's FlowState points to GoodBuildIt and GoodCash, setting GoodDrops to 0.** A GoodDrops player's first streak build would take their votes away from GoodDrops. That is the thing both sides agreed never to do.
-- Don't open the streak to GoodDrops players until the owner has picked an option in Q-GD1 and it is built.
+## Votes (D233, owner's decision 14 Dec)
+- GoodDrops players get the same streak vote as everyone else: every build puts all their FlowState points on GoodBuildIt and sets every other project to 0, GoodDrops included.
+- The vote gates for credits and hackathon entries stay on during the campaign.
+- **This is not what the GoodDrops founder asked for.** Tell him before players join.
 - `wallet_kind = "gooddrops"` comes from the browser, so any wallet can claim it. Never use it for campaign attribution or rewards. Count by GoodDollar identity root.
