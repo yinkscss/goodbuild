@@ -364,3 +364,23 @@ it("stops re-sending after 3 tries, keeps grants paused and tells the owner once
   expect(rows[0].error!.match(/0x[0-9a-f]{64}/g)).toHaveLength(3);
   expect(alert).toHaveBeenCalledOnce();
 });
+
+it("never signs below the mined nonce, even when the pending read is behind (D236)", async () => {
+  const f = fakeChain();
+  f.useNonce(); // nonce 0 was used by another transaction
+  f.chain.pendingNonce = vi.fn(async () => 0); // a lagging node
+  expect(await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain))).toMatchObject({ kind: "granted" });
+  expect((await db.select().from(gasGrants))[0].nonce).toBe(1);
+});
+
+it("doesn't call a transfer dropped when a fresh read no longer shows its nonce used (D236)", async () => {
+  const a = await newUser();
+  const f = fakeChain({ mineOn: "never" });
+  await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  let reads = 0;
+  f.chain.latestNonce = vi.fn(async () => (reads++ === 0 ? 1 : 0)); // one node said used, the next look says not
+  const later = () => new Date(Date.now() + 3 * 60_000);
+  await expect(ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "pending" });
+  const row = (await db.select().from(gasGrants)).find((r) => r.wallet === a.wallet.toLowerCase());
+  expect(row?.status).toBe("signed"); // re-sent, not set aside
+});

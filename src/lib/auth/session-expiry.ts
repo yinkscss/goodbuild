@@ -66,9 +66,22 @@ export function watchedFetch(base: Fetch, watch: SessionWatch, origin: string): 
     if (!(await isSessionExpired(path, res))) return res;
     // A Request object carries its own body, already read: only plain (url, init) calls are retried.
     const canRetry = !(typeof Request !== "undefined" && input instanceof Request) && replayable(init);
-    const back = await recover();
-    return back && canRetry ? base(input, init) : res;
+    // A caller that gives up (its own deadline) stops waiting; the shared recovery carries on for everyone else.
+    const signal = init?.signal ?? (typeof Request !== "undefined" && input instanceof Request ? input.signal : undefined);
+    const back = await untilAborted(recover(), signal);
+    return back && canRetry && !signal?.aborted ? base(input, init) : res;
   };
+}
+
+/** Resolves with `p`, or false as soon as `signal` aborts. */
+function untilAborted(p: Promise<boolean>, signal: AbortSignal | null | undefined): Promise<boolean> {
+  if (!signal) return p;
+  if (signal.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const stop = () => resolve(false);
+    signal.addEventListener("abort", stop, { once: true });
+    p.then(resolve, () => resolve(false)).finally(() => signal.removeEventListener("abort", stop));
+  });
 }
 
 /** Installs the watch on `window.fetch` for this page. Returns a function that removes it. */

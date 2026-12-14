@@ -250,10 +250,16 @@ async function landed(chain: GrantChain, row: GasGrant): Promise<{ status: "succ
   return null;
 }
 
-/** A second look, a few seconds on, before a transfer is called dropped. A landed one is left for the next look to settle. */
-async function landedAfterAll(row: GasGrant, deps: GrantDeps): Promise<boolean> {
+/**
+ * A second look, a few seconds on, before a transfer is called dropped: it still isn't mined, AND a fresh read still
+ * shows its nonce used. Both observations must agree, since public nodes lag behind each other.
+ */
+async function stillDropped(row: GasGrant, deps: GrantDeps): Promise<boolean> {
   await (deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(DROP_RECHECK_MS);
-  return (await landed(deps.chain, row)) !== null;
+  if ((await landed(deps.chain, row)) !== null) return false;
+  if (!deps.signer || !deps.chain.latestNonce || row.nonce === null) return false;
+  const again = await deps.chain.latestNonce(deps.signer.address).catch(() => null);
+  return again !== null && row.nonce < again;
 }
 
 /**
@@ -378,7 +384,7 @@ async function claimAndSign(
       const stalled = Boolean(prev.sentAt && now.getTime() - prev.sentAt.getTime() > STALL_AFTER_MS);
       // D236: its nonce is already used on-chain by another transaction, so it can never land. Before this, one such
       // row paused every grant for everyone, for good. Set aside for the owner, and the person may be topped up again.
-      if (stalled && minedNonce !== null && prev.nonce !== null && prev.nonce < minedNonce && !(await landedAfterAll(prev, deps))) {
+      if (stalled && minedNonce !== null && prev.nonce !== null && prev.nonce < minedNonce && (await stillDropped(prev, deps))) {
         await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${prev.nonce} used by another transaction` }).where(eq(gasGrants.id, prev.id));
         await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} was dropped: nonce ${prev.nonce} was used by another transaction (tx ${prev.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
         continue;
@@ -393,7 +399,8 @@ async function claimAndSign(
     // Confirmed transfers used their nonce for sure, even if the chain read above came before they landed.
     const [{ used }] = await tx.select({ used: sql<number | null>`max(${gasGrants.nonce})` }).from(gasGrants).where(eq(gasGrants.status, "confirmed"));
     if (used !== null) top = Math.max(top ?? -1, Number(used));
-    const nonce = Math.max(chainNonce, top === null ? 0 : top + 1);
+    // Never below what the chain has mined: the pending read can come from a node that is behind the latest one.
+    const nonce = Math.max(chainNonce, minedNonce ?? 0, top === null ? 0 : top + 1);
     const raw = await signer.signTransaction({
       ...(token
         ? { to: token, value: BigInt(0), data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [a.wallet, amount] }) }
@@ -477,7 +484,7 @@ async function healOne(db: Db, id: string, deps: GrantDeps, now: Date): Promise<
       return;
     }
     if (got) return; // reverted: the next look reports it
-    if (minedNonce !== null && row.nonce !== null && row.nonce < minedNonce && !(await landedAfterAll(row, deps))) {
+    if (minedNonce !== null && row.nonce !== null && row.nonce < minedNonce && (await stillDropped(row, deps))) {
       await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${row.nonce} used by another transaction` }).where(eq(gasGrants.id, id));
       await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} was dropped: nonce ${row.nonce} was used by another transaction (tx ${row.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
       return;

@@ -297,7 +297,8 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
       .catch((e: unknown) => {
         // D236: the email wallet's own sign-in ran out. Ask for the email code again, over the page, instead of
         // sending the person to Disconnect. Their account, apps and credits are untouched.
-        if (e instanceof SignInError && e.code === "email_wallet_expired") endForSignIn(u);
+        // Only while the session is still this wallet's: a newer sign-in must not be ended by an old attempt.
+        if (e instanceof SignInError && e.code === "email_wallet_expired" && userRef.current && sameAddress(userRef.current.wallet, u.wallet)) endForSignIn(u);
         throw e;
       })
       .then((found) => {
@@ -365,7 +366,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
               sign: (message) => client.signMessage({ account: address, message }),
               didToken: app === "own" ? (attachment) => magic.user.generateIdToken({ attachment, lifespan: 120 }) : undefined,
             });
-            if (userRef.current && sameAddress(signed.wallet, u.wallet)) {
+            if (userRef.current && sameAddress(userRef.current.wallet, u.wallet) && sameAddress(signed.wallet, u.wallet)) {
               userRef.current = { ...userRef.current, ...signed };
               setUser((cur) => (cur ? { ...cur, ...signed } : signed));
               return true;
@@ -382,7 +383,16 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
 
   // D236: one watch for the whole page. A call that finds the session gone gets it back quietly and is retried, or
   // the sign-in sheet opens. A tab left open for days also checks when the person comes back to it.
-  React.useEffect(() => installSessionWatch({ onExpired: resumeSession }), [resumeSession]);
+  // One recovery at a time for the whole page: the API watch and the tab check share it, so two sign-in nonces never
+  // race and a failed duplicate can't undo a successful one.
+  const recoveringRef = React.useRef<Promise<boolean> | null>(null);
+  const recoverOnce = React.useCallback((): Promise<boolean> => {
+    recoveringRef.current ??= resumeSession().finally(() => {
+      recoveringRef.current = null;
+    });
+    return recoveringRef.current;
+  }, [resumeSession]);
+  React.useEffect(() => installSessionWatch({ onExpired: recoverOnce }), [recoverOnce]);
   React.useEffect(() => {
     let last = Date.now();
     const onVisible = () => {
@@ -390,12 +400,12 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
       last = Date.now();
       // Only a clear "signed out" counts; a network blip or a server error is not the end of a session.
       fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin" })
-        .then((res) => (res.status === 401 ? resumeSession() : undefined))
+        .then((res) => (res.status === 401 ? recoverOnce() : undefined))
         .catch(() => undefined);
     };
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, [resumeSession]);
+  }, [recoverOnce]);
 
   const api: AuthApi = React.useMemo(() => {
     const walletState: WalletState | null = conn ? { address: conn.address, chainId: conn.chainId, kind: conn.kind, externalId: conn.externalId, label: conn.label } : null;

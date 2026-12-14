@@ -101,6 +101,9 @@ export async function checkDailyCall(client: { call(args: { account: Address; to
   }
 }
 
+/** The most the day's exact gas estimate may take before the size guess is used instead (D236). */
+const ESTIMATE_BUDGET_MS = 4_000;
+
 export interface DailyTxOptions {
   /** The wallet the person signs with. MiniPay pays network fees only in dollar coins (D214). */
   wallet?: "minipay";
@@ -122,9 +125,13 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
     }
   } else {
     // D236: size the top-up from the day's real transaction; the bytecode-size guess ran short and left people stuck.
-    const exactGas = await dailyReadClient()
-      .estimateGas({ account: getAddress(user.wallet), to: tx.to, data })
-      .catch(() => undefined);
+    // A short, single-try budget: a slow node must not hold up the day; the size guess covers it then.
+    const exactGas = await Promise.race([
+      createPublicClient({ chain: celo, transport: http(process.env.CELO_RPC_URL || undefined, { retryCount: 0, timeout: ESTIMATE_BUDGET_MS }) })
+        .estimateGas({ account: getAddress(user.wallet), to: tx.to, data })
+        .catch(() => undefined),
+      new Promise<undefined>((r) => setTimeout(() => r(undefined), ESTIMATE_BUDGET_MS)),
+    ]);
     await sponsorDeployFee(db, user, plan, gasGrantDeps(), new Date(), exactGas);
   }
   return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted, feeCurrency };

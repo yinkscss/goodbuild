@@ -70,3 +70,17 @@ describe("watchedFetch", () => {
     expect(onExpired).not.toHaveBeenCalled();
   });
 });
+
+describe("watchedFetch and a caller's deadline", () => {
+  it("stops waiting when the caller aborts, while the recovery carries on", async () => {
+    let finish: (v: boolean) => void = () => {};
+    const onExpired = vi.fn(() => new Promise<boolean>((r) => (finish = r)));
+    const f = watchedFetch((async () => signedOut()) as unknown as typeof fetch, { onExpired }, ORIGIN);
+    const ctrl = new AbortController();
+    const call = f("/api/credits", { signal: ctrl.signal });
+    await new Promise((r) => setTimeout(r, 0));
+    ctrl.abort();
+    expect((await call).status).toBe(401);
+    finish(true);
+  });
+});
