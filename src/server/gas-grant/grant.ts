@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { and, asc, eq, gte, or, sql } from "drizzle-orm";
 import { encodeFunctionData, erc20Abi, formatEther, keccak256, parseTransaction, type Address, type Hex, type PublicClient } from "viem";
 
 import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
@@ -239,6 +239,8 @@ function hashesOf(row: GasGrant): Hex[] {
   return [row.txHash as Hex, ...(old as Hex[])].filter(Boolean);
 }
 const REPLACED = "replaced";
+/** A transfer that was mined but failed. Its nonce is used all the same. */
+const REVERTED = "reverted on-chain";
 const PAUSED = "paused";
 
 /** The first of the row's hashes that is mined, with how it ended; null while none is. */
@@ -377,7 +379,7 @@ async function claimAndSign(
         continue;
       }
       if (got?.status === "reverted") {
-        await tx.update(gasGrants).set({ status: "needs_review", error: "reverted on-chain" }).where(eq(gasGrants.id, prev.id));
+        await tx.update(gasGrants).set({ status: "needs_review", error: REVERTED }).where(eq(gasGrants.id, prev.id));
         await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} reverted on-chain (tx ${got.hash}). Not retried.`).catch(() => {});
         continue;
       }
@@ -396,8 +398,13 @@ async function claimAndSign(
         return null;
       }
     }
-    // Confirmed transfers used their nonce for sure, even if the chain read above came before they landed.
-    const [{ used }] = await tx.select({ used: sql<number | null>`max(${gasGrants.nonce})` }).from(gasGrants).where(eq(gasGrants.status, "confirmed"));
+    // Mined transfers used their nonce for sure, even if the chain read above came before they landed or came from a
+    // node that is behind. That includes ones that reverted: a failed transaction still uses its nonce. Counting only
+    // confirmed ones let a reverted nonce be signed again (14 Dec 2026, nonce 264: grants paused for six hours).
+    const [{ used }] = await tx
+      .select({ used: sql<number | null>`max(${gasGrants.nonce})` })
+      .from(gasGrants)
+      .where(or(eq(gasGrants.status, "confirmed"), and(eq(gasGrants.status, "needs_review"), eq(gasGrants.error, REVERTED))));
     if (used !== null) top = Math.max(top ?? -1, Number(used));
     // Never below what the chain has mined: the pending read can come from a node that is behind the latest one.
     const nonce = Math.max(chainNonce, minedNonce ?? 0, top === null ? 0 : top + 1);
@@ -460,7 +467,7 @@ async function finishExisting(db: Db, row: GasGrant, deps: GrantDeps): Promise<G
     return { kind: "granted", amountWei: BigInt(row.amountWei ?? "0"), txHash: got.hash };
   }
   if (got?.status === "reverted") {
-    await db.update(gasGrants).set({ status: "needs_review", error: "reverted on-chain" }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
+    await db.update(gasGrants).set({ status: "needs_review", error: REVERTED }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
     await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} needs review: reverted on-chain. Tx ${got.hash}, nonce ${row.nonce}. It will not be retried automatically.`).catch(() => {});
     throw new GasGrantError("Your network-fee top-up is being checked by our team. Message us on Telegram if it takes long.", "review");
   }
