@@ -618,7 +618,7 @@ export type PayResult = { status: "confirmed" | "signed" | "skipped" | "needs_re
  * Pay one counted day. Idempotent: one row per root per GoodDollar day (`daily-reward:<root>:<day>`). The transfer is
  * signed and saved before it is broadcast, so a retry resends the same transaction and can never pay twice.
  */
-export async function payDay(db: Db, completionId: string, deps: PayDeps): Promise<PayResult> {
+export async function payDay(db: Db, completionId: string, deps: PayDeps, opts: { retryReasons?: readonly string[] } = {}): Promise<PayResult> {
   const env = deps.env ?? process.env;
   const s = dailySettings(env);
   const [c] = await db.select().from(dailyCompletions).where(eq(dailyCompletions.id, completionId)).limit(1);
@@ -632,7 +632,19 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
     // A day the old day limit skipped (D220) is paid now, in place; any other row stands.
-    const retry = existing?.status === "skipped" && HELD_REASONS.includes(existing.error ?? "") ? existing : null;
+    // `opts.retryReasons` (the repay script, D232) widens that to other skips, and to `needs_review` rows whose
+    // transaction is confirmed not to have landed.
+    let retry = existing?.status === "skipped" && (HELD_REASONS.includes(existing.error ?? "") || opts.retryReasons?.includes(existing.error ?? "")) ? existing : null;
+    if (existing?.status === "needs_review" && opts.retryReasons?.includes(existing.error ?? "")) {
+      const hash = (existing.txHash as Hex | null) ?? (existing.rawTx ? keccak256(existing.rawTx as Hex) : null);
+      const onChain = hash ? await deps.chain.status(hash) : null;
+      if (onChain === "success") {
+        // It did land: record that and never pay again.
+        const [done] = await t.update(dailyRewards).set({ status: "confirmed", confirmedAt: new Date(), error: null, txHash: hash }).where(eq(dailyRewards.id, existing.id)).returning();
+        return { row: done, fresh: false };
+      }
+      retry = existing;
+    }
     if (existing && !retry) return { row: existing, fresh: false };
     const skip = async (reason: string, ngn = "0") => {
       // A retry that still can't pay leaves the row as it was, so the next try finds it again.

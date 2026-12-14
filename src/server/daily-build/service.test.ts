@@ -252,6 +252,34 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(paid.status).toBe("confirmed");
     });
 
+    it("repays reverted and no_price rows in place, records a payout that did land, and never pays twice (D232)", async () => {
+      const mk = async (status: string, error: string) => {
+        const c = await counted();
+        const raw = hash();
+        await db.insert(dailyRewards).values({ idempotencyKey: `daily-reward:${c.root}:${c.gdDay}`, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: 250, amountWei: "1", ngnPerGd: "0.153", status, error, nonce: 3, rawTx: raw, txHash: keccak256(raw) });
+        return Object.assign(c, { oldHash: keccak256(raw) });
+      };
+      const d = (ch: RewardChain) => ({ signer: rewardSigner, chain: ch, price: async () => 0.153, env: ENV });
+      const opts = { retryReasons: ["no_price", "reverted", "nonce_used"] };
+      // Without the option, these rows stand.
+      const stuck = await mk("needs_review", "reverted");
+      expect((await payDay(db, stuck.id, d(chain()))).status).toBe("needs_review");
+      // Reverted on chain: paid again in place, one row, and a second run sends nothing more.
+      const ch1 = { ...chain(), status: async (h: Hex) => (h === stuck.oldHash ? ("reverted" as const) : ("success" as const)) };
+      expect((await payDay(db, stuck.id, d(ch1), opts)).status).toBe("confirmed");
+      expect((await payDay(db, stuck.id, d(ch1), opts)).status).toBe("confirmed");
+      expect(ch1.sent).toHaveLength(1);
+      expect(await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, stuck.id))).toHaveLength(1);
+      // nonce_used but the transaction did land: recorded, nothing sent.
+      const landed = await mk("needs_review", "nonce_used");
+      const ch2 = { ...chain(), status: async () => "success" as const };
+      expect((await payDay(db, landed.id, d(ch2), opts)).status).toBe("confirmed");
+      expect(ch2.sent).toHaveLength(0);
+      // A skipped no_price row is paid once there is a price.
+      const noPrice = await mk("skipped", "no_price");
+      expect((await payDay(db, noPrice.id, d(chain()), opts)).status).toBe("confirmed");
+    });
+
     it("pays a day the old day limit skipped, once", async () => {
       const c = await counted();
       const key = `daily-reward:${c.root}:${c.gdDay}`;
