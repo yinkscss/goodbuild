@@ -2763,3 +2763,40 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Why:** on 12 Dec the rewards wallet held 0.13 CELO, under the 0.1455 CELO a payout must hold for its network fee (D225), so 64 days for 55 people (₦26,350) were held as `wallet_low`. A held day was only paid when that person next opened their 28-day build page (D220), so anyone who didn't come back stayed unpaid after a top-up.
 - **What:** `repayAllHeld` pays every `day` row skipped as `wallet_low` or `day_cap`, oldest first, through `payDay` (same lock, nonce, price and idempotency). It stops at the first payout that isn't confirmed, so a still-short wallet costs one balance read per run and never strands a nonce. `startHeldPayoutSweep` (`src/server/daily-build/held-sweep.ts`) runs it every 5 minutes, 30 seconds after start. It is started from `instrumentation.ts` and runs only in a process with the rewards key (the web container), never in the worker.
 - **Not covered:** bonuses (vote, X follow, hackathon post) that hit an empty wallet are not saved, so they still pay only when the person repeats the action. `needs_review` rows are not retried.
+
+### D234. "Continue with GoodDrops": shared Magic sign-in with GoodDrops' publishable key (12 Dec 2026; builds on D22, D196)
+- **Decided by:** the owner, with the GoodDrops founder, for the GoodDrops × GoodBuild streak campaign (counter-proposal round 3, 9 Dec, https://claude.ai/artifact/9gbmKPHzVfnG5diRdcwC2W). The founder sent their publishable key and setup guide on 12 Dec. Built by Claude.
+- **Why shared sign-in and not account linking:**
+  - A Magic wallet belongs to the Magic app that created it.
+  - Linking would give a GoodDrops player a second GoodBuild wallet. GoodDollar's face check can't verify that wallet, because the same face is already used.
+  - With shared sign-in, the person keeps one wallet on both apps, and that wallet's verification carries over.
+- **What:**
+  - A second Magic instance runs with GoodDrops' publishable key (`src/lib/auth/partners.ts`). It is created only when first used, and set up for Celo mainnet only.
+  - The sign-in modal gets a "Continue with GoodDrops" row with an email field labelled "Your GoodDrops email". It is remembered for the next visit.
+  - Every email-wallet path uses the instance that made the wallet: session restore, chain switching, signing and sign-out. Key export is hidden for these wallets.
+- **Server:**
+  - Our secret key can't look up GoodDrops' wallets, so `/api/auth/verify` accepts `magicApp: "gooddrops"` on the SIWE signature alone, the same as an external wallet. It sends no DID token and stores no email.
+  - The user row gets `wallet_kind = "gooddrops"`. `publicUser` shows it to the browser as `walletKind: "embedded"` with `magicApp: "gooddrops"`. No migration is needed.
+- **Switches:**
+  - `NEXT_PUBLIC_GOODDROPS_SIGNIN=0` hides the row.
+  - `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` replaces the key.
+  - Only `pk_` keys are accepted.
+- **Limits:**
+  - The GoodCash top-up permit on Base (D122) can't switch chains for these wallets.
+  - Magic's dashboard won't show shared users, so count them on-chain by identity root.
+- **Not verified:**
+  - A real sign-in. It needs GoodDrops to list goodbuildit.xyz and www.goodbuildit.xyz on their Magic allowlist, and a GoodDrops tester. Steps are in `docs/partners/gooddrops.md`.
+  - "Continue with GoodBuild" on gooddrops.xyz also needs our publishable key and logo sent to them, and their two domains added to our Magic allowlist.
+- **Open, for the owner:** the founder's vote terms (Q-GD1 in OPEN_QUESTIONS.md).
+
+### D235. The 28-day streak vote goes 100% to GoodBuildIt; vote gates stay on during the GoodDrops campaign (14 Dec 2026; amends D208, D222's split for the streak path; answers Q-GD1)
+- **Decided by:** the owner (14 Dec 2026): "Same vote system as the streak. The votes should go to GoodBuild." When asked, they chose "100% to GoodBuildIt" and "keep the gates on".
+- **What:** each streak build still reallocates **all** of a verified person's FlowState points (D208), and every other project is still set to 0. That now includes GoodCash and GoodDrops.
+  - All points go to GoodBuildIt. GoodCash no longer gets half.
+  - `goodcashRecipient()` returns null unless `DAILY_VOTE_SPLIT_GOODCASH=on`. So a leftover `FLOWSTATE_GOODCASH_RECIPIENT` in production can't bring the split back by itself.
+  - The hackathon one-tap vote (D222) is unchanged: it adds free points only, split 50/50 with GoodCash.
+- **GoodDrops sign-ins:** they get the same streak vote as everyone else.
+- **Vote gates stay on** from 14 Dec to 18 Jan: welcome credits (D125), hackathon free credits, and voting before entries and approvals (D131).
+- `/terms` now says the streak's points go to GoodBuildIt.
+- **Flagged for the owner:** this is the opposite of what the GoodDrops and GoodCash founder asked for. He asked that neither app move votes already given to another project, and that the gates be off for the campaign. A GoodDrops player's first streak build will set their GoodDrops votes to 0. He should be told before launch.
+  - D208's open points still apply: no on-screen notice, no written FlowState sign-off, and his claim that FlowState's rules forbid rewards for voting.

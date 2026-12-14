@@ -123,7 +123,7 @@ function AccountMenu({
     address: auth.user.wallet as `0x${string}`,
     chainId: null,
     kind: auth.user.walletKind,
-    label: auth.user.walletKind === "embedded" ? "Email wallet" : "Wallet",
+    label: auth.user.walletKind === "embedded" ? (auth.user.magicApp === "gooddrops" ? "GoodDrops wallet" : "Email wallet") : "Wallet",
   };
 
   const explorer = explorerAddressUrl(wallet.chainId ?? expectedChainId, wallet.address);
@@ -159,7 +159,7 @@ function AccountMenu({
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuLabel className="truncate">{auth.user.displayName ?? (wallet.kind === "embedded" ? "Email wallet" : wallet.label)}</DropdownMenuLabel>
+        <DropdownMenuLabel className="truncate">{auth.user.displayName ?? wallet.label}</DropdownMenuLabel>
         <DropdownMenuItem onSelect={() => setEditProfile(true)}>
           <Pencil className="mt-0.5 size-4 text-grey-600" />
           Edit profile
