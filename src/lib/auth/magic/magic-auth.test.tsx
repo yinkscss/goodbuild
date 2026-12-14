@@ -283,9 +283,9 @@ describe("email wallets when the page lost them (D120)", () => {
     });
     expect((error as Error).message).toMatch(/email sign-in has timed out\. Sign in with your email again/);
     expect((error as Error).message).not.toMatch(/Disconnect/);
-    // D231: the page asks for the email code again over the page, with the email filled in.
+    // D236: the page asks for the email code again over the page, with the email filled in.
     expect(auth.user).toBeNull();
-    expect(auth.sessionEnded).toEqual({ email: emailUser.email ?? null });
+    expect(auth.sessionEnded).toEqual({ email: null });
   });
 
   it("never tells an email user to switch accounts: another email is signed in to Magic here", async () => {
@@ -527,7 +527,7 @@ describe("email code: the button never spins forever", () => {
   });
 });
 
-describe("a session that ends while the page is open (D231)", () => {
+describe("a session that ends while the page is open (D236)", () => {
   const emailUser = { ...user, walletKind: "embedded" as const, email: "builder@example.com" };
   const realFetch = window.fetch;
   let signedIn = false;

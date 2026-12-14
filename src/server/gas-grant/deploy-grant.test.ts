@@ -115,7 +115,7 @@ it("the global gas switch also stops deploy top-ups", async () => {
   expect(await sponsorDeployFee(db, await newUser(), plan(), deps(fakeChain().chain))).toBe("skipped");
 });
 
-it("preparing the same plan again the same day tops up once more at most (D231)", async () => {
+it("preparing the same plan again the same day tops up once more at most (D236)", async () => {
   const f = fakeChain();
   const u = await newUser();
   const p = plan();
@@ -206,7 +206,7 @@ it("two deploy requests at once for the same plan send one transfer", async () =
   expect(f.balances.get(u.wallet.toLowerCase())).toBe(estimateDeployFeeWei(p, FEE));
 });
 
-it("covers an exact gas estimate with an email wallet's margin when it is above the size guess (D231)", async () => {
+it("covers an exact gas estimate with an email wallet's margin when it is above the size guess (D236)", async () => {
   const f = fakeChain();
   const u = await newUser();
   const p = plan();

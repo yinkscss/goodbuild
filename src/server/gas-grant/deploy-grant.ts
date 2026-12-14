@@ -108,7 +108,7 @@ export async function sponsorDeployFee(
   plan: DeployFeePlan,
   deps: GrantDeps,
   now = new Date(),
-  /** D231: the gas of the exact transaction, when the caller could estimate it. Covers it with an email wallet's 30% margin. */
+  /** D236: the gas of the exact transaction, when the caller could estimate it. Covers it with an email wallet's 30% margin. */
   exactGas?: bigint,
 ): Promise<SponsorResult> {
   try {

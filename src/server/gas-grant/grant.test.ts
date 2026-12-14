@@ -216,7 +216,7 @@ it("resends the same signed transaction after a slow network, never a new paymen
   expect(new Set(f.sent.map((raw) => keccak256(raw)))).toEqual(new Set([first.txHash]));
 });
 
-it("re-sends a transfer stuck for over 2 minutes at the same nonce with higher fees, and it lands once (D231)", async () => {
+it("re-sends a transfer stuck for over 2 minutes at the same nonce with higher fees, and it lands once (D236)", async () => {
   const u = await newUser();
   const f = fakeChain({ mineOn: "never" });
   await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
@@ -303,7 +303,7 @@ it("resends someone else's lost transfer before signing the next one", async () 
   expect(f.balances.get(a.wallet.toLowerCase())).toBe(GRANT_TARGET_WEI);
 });
 
-it("a stuck transfer no longer blocks everyone: it is re-sent, and then the next person is topped up (D231)", async () => {
+it("a stuck transfer no longer blocks everyone: it is re-sent, and then the next person is topped up (D236)", async () => {
   const a = await newUser();
   const f = fakeChain({ mineOn: "never" });
   await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
@@ -320,7 +320,7 @@ it("a stuck transfer no longer blocks everyone: it is re-sent, and then the next
   expect(rows.map((r) => r.nonce).sort()).toEqual([0, 1]);
 });
 
-it("a transfer whose nonce was used by another transaction is set aside, once, and grants carry on (D231)", async () => {
+it("a transfer whose nonce was used by another transaction is set aside, once, and grants carry on (D236)", async () => {
   const a = await newUser();
   const f = fakeChain({ mineOn: "never" });
   await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
@@ -336,7 +336,7 @@ it("a transfer whose nonce was used by another transaction is set aside, once, a
   await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "review" });
 });
 
-it("a daily-build vote doesn't use up the person's deploy top-ups (D231)", async () => {
+it("a daily-build vote doesn't use up the person's deploy top-ups (D236)", async () => {
   const u = await newUser();
   const f = fakeChain();
   const rule = (planKey: string) => ({ reason: "deploy" as const, targetWei: NEED, planKey, dayLimit: 3, scope: "person" as const });
@@ -349,7 +349,7 @@ it("a daily-build vote doesn't use up the person's deploy top-ups (D231)", async
   expect(await ensureGas(db, u, NEED, "deploy", deps(f.chain), rule("daily-vote:c1"))).toMatchObject({ kind: "granted" });
 });
 
-it("stops re-sending after 3 tries, keeps grants paused and tells the owner once (D231)", async () => {
+it("stops re-sending after 3 tries, keeps grants paused and tells the owner once (D236)", async () => {
   const u = await newUser();
   const f = fakeChain({ mineOn: "never" });
   await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });

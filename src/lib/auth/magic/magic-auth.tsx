@@ -98,7 +98,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
   const [phase, setPhase] = React.useState<AuthPhase>("idle");
   const [error, setError] = React.useState<string | null>(null);
   const [conn, setConn] = React.useState<Connected | null>(null);
-  /** D231: the server session ended while the page was open. Opens the sign-in sheet, with the email filled in. */
+  /** D236: the server session ended while the page was open. Opens the sign-in sheet, with the email filled in. */
   const [sessionEnded, setSessionEnded] = React.useState<{ email: string | null } | null>(null);
   const [detected, setDetected] = React.useState<AuthApi["detected"]>(() => detectWallets());
   React.useEffect(() => {
@@ -295,7 +295,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
     }
     restoringRef.current ??= findSessionWallet(u, true)
       .catch((e: unknown) => {
-        // D231: the email wallet's own sign-in ran out. Ask for the email code again, over the page, instead of
+        // D236: the email wallet's own sign-in ran out. Ask for the email code again, over the page, instead of
         // sending the person to Disconnect. Their account, apps and credits are untouched.
         if (e instanceof SignInError && e.code === "email_wallet_expired") endForSignIn(u);
         throw e;
@@ -339,7 +339,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
   );
 
   /**
-   * D231: get a session back without asking, when that is possible: an email wallet whose Magic sign-in is still live
+   * D236: get a session back without asking, when that is possible: an email wallet whose Magic sign-in is still live
    * signs a new sign-in message by itself (the attestation is remembered on the server). Browser wallets would pop up
    * a signature, so they get the sign-in sheet instead. Resolves true when the person is signed in again.
    */
@@ -380,7 +380,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
     return false;
   }, [getMagic, endForSignIn]);
 
-  // D231: one watch for the whole page. A call that finds the session gone gets it back quietly and is retried, or
+  // D236: one watch for the whole page. A call that finds the session gone gets it back quietly and is retried, or
   // the sign-in sheet opens. A tab left open for days also checks when the person comes back to it.
   React.useEffect(() => installSessionWatch({ onExpired: resumeSession }), [resumeSession]);
   React.useEffect(() => {

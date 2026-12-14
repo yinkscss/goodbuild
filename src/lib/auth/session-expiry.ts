@@ -1,5 +1,5 @@
 /**
- * Notices when the server session has ended while the page still shows someone signed in (D231), in one place
+ * Notices when the server session has ended while the page still shows someone signed in (D236), in one place
  * instead of each screen guessing. Every same-origin `/api/` call that answers 401 `unauthenticated` asks
  * `onExpired` to get a session back once (all calls waiting together share that one attempt). When it does, the
  * call is sent again, so the person never sees the failure; when it can't, the original 401 is returned and the

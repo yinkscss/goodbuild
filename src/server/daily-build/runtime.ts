@@ -121,7 +121,7 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
       if (r !== "skipped") feeCurrency = usdm.feeCurrency;
     }
   } else {
-    // D231: size the top-up from the day's real transaction; the bytecode-size guess ran short and left people stuck.
+    // D236: size the top-up from the day's real transaction; the bytecode-size guess ran short and left people stuck.
     const exactGas = await dailyReadClient()
       .estimateGas({ account: getAddress(user.wallet), to: tx.to, data })
       .catch(() => undefined);

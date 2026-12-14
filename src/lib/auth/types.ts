@@ -65,7 +65,7 @@ export interface AuthApi {
   /** Which external wallets appear to be installed (for the "Detected" chip). */
   detected: Partial<Record<ExternalWalletId, boolean>>;
   /**
-   * D231: set when the server session ended while the page was open and couldn't be renewed quietly. The sign-in
+   * D236: set when the server session ended while the page was open and couldn't be renewed quietly. The sign-in
    * sheet opens by itself, with this email filled in. Cleared on sign-in and sign-out.
    */
   sessionEnded?: { email: string | null } | null;
