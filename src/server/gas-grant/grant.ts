@@ -1,7 +1,7 @@
 import "server-only";
 
-import { and, eq, gte, sql } from "drizzle-orm";
-import { encodeFunctionData, erc20Abi, formatEther, keccak256, type Address, type Hex, type PublicClient } from "viem";
+import { and, asc, eq, gte, sql } from "drizzle-orm";
+import { encodeFunctionData, erc20Abi, formatEther, keccak256, parseTransaction, type Address, type Hex, type PublicClient } from "viem";
 
 import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
 import type { Db } from "@/server/db/client";
@@ -30,9 +30,7 @@ import { readGoodIdRoot } from "@/server/goodid";
 export const GRANT_TARGET_WEI = BigInt("300000000000000000"); // 0.3 CELO
 export const GRANTS_PER_DAY = 50;
 export const GAS_GRANTS_KEY = "gas_grants";
-/** Unmined this long after signing: stop and ask the owner instead of guessing. */
-const STUCK_AFTER_MS = 10 * 60_000;
-/** Someone else's transfer unmined this long: pause new grants until it lands. */
+/** A transfer unmined this long is settled: dropped if its nonce was used elsewhere, else re-sent at the same nonce with higher fees (D236). */
 const STALL_AFTER_MS = 2 * 60_000;
 const TRANSFER_GAS = BigInt(21_000);
 /** A dollar-coin transfer from the gas wallet (USDm is a proxy token, so more than a plain transfer). */
@@ -103,6 +101,8 @@ export interface GrantChain {
   /** The gas price in a fee currency's own units (Celo's eth_gasPrice takes the fee currency). Dollar-coin grants only. */
   gasPriceIn?(feeCurrency: Address): Promise<bigint>;
   pendingNonce(address: Address): Promise<number>;
+  /** How many of this address's transactions are mined. A signed grant whose nonce is below it can never land (D236). */
+  latestNonce?(address: Address): Promise<number>;
   fees(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
   /** Broadcast. Must not throw for "already known" or "nonce too low": the transaction may already be in. */
   sendRaw(raw: Hex): Promise<void>;
@@ -136,6 +136,7 @@ export function viemGrantChain(client: PublicClient): GrantChain {
     tokenBalance: (token, address) => client.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [address] }),
     gasPriceIn: async (feeCurrency) => BigInt(await client.request({ method: "eth_gasPrice", params: [feeCurrency] } as never) as string),
     pendingNonce: (address) => client.getTransactionCount({ address, blockTag: "pending" }),
+    latestNonce: (address) => client.getTransactionCount({ address, blockTag: "latest" }),
     fees: () => celoFees(client),
     async sendRaw(raw) {
       try {
@@ -196,8 +197,14 @@ export async function ensureGas(
   const root = (await chain.readRoot(wallet))?.toLowerCase();
   if (!root) throw new GasGrantError("Verify with GoodDollar first, then we can cover your network fee.", "not_verified", false);
 
-  const [existing] = await findGrant(db, root, rule);
-  if (existing && existing.status !== "claimed") return finishExisting(db, existing, deps, rule);
+  let [existing] = await findGrant(db, root, rule);
+  // D236: a plan's top-up that arrived but still left the wallet short (the fee came out higher than estimated), or
+  // one that never landed, gets one more try under the same per-person daily limit. Votes stay one per person.
+  if (existing && rule.planKey !== null && rule.scope === "person" && retryable(existing)) {
+    rule = { ...rule, planKey: `${rule.planKey}${RETRY_SUFFIX}` };
+    [existing] = await findGrant(db, root, rule);
+  }
+  if (existing && existing.status !== "claimed") return finishExisting(db, existing, deps);
 
   if (needWei > rule.targetWei)
     throw new GasGrantError("Network fees are unusually high right now. Please try again later.", "too_expensive");
@@ -206,7 +213,91 @@ export async function ensureGas(
 
   const signed = await claimAndSign(db, { userId: user.id, wallet, root, needWei, reason, rule }, deps);
   if (signed.kind === "enough") return signed;
-  return finishExisting(db, signed.row, deps, rule);
+  return finishExisting(db, signed.row, deps);
+}
+
+const RETRY_SUFFIX = "#2";
+/**
+ * A row whose plan may be topped up once more: confirmed (it arrived, was spent, and the wallet is still short). Not a
+ * dropped one: a lagging node can call a landed transfer dropped, and a retry would then pay twice; the owner looks.
+ */
+function retryable(row: GasGrant): boolean {
+  return row.status === "confirmed";
+}
+const DROPPED = "dropped";
+
+/** Daily-build votes (D208) ride along with the day's deploy; they are counted apart so the two never share one limit (D236). */
+const DAILY_VOTE_KEY = "daily-vote:"; // also inside MiniPay's `usdm:daily-vote:` keys
+/** At most this many re-sends of one stuck transfer; then grants pause and the owner is told (D236). */
+const MAX_REPLACEMENTS = 3;
+/** Before calling a transfer dropped, look again this much later: public nodes lag behind each other. */
+const DROP_RECHECK_MS = 4_000;
+
+/** Every hash this row's transfer was sent under: the current one and any it replaced at the same nonce (D236). */
+function hashesOf(row: GasGrant): Hex[] {
+  const old = (row.error ?? "").startsWith(REPLACED) ? ((row.error ?? "").match(/0x[0-9a-f]{64}/gi) ?? []) : [];
+  return [row.txHash as Hex, ...(old as Hex[])].filter(Boolean);
+}
+const REPLACED = "replaced";
+const PAUSED = "paused";
+
+/** The first of the row's hashes that is mined, with how it ended; null while none is. */
+async function landed(chain: GrantChain, row: GasGrant): Promise<{ status: "success" | "reverted"; hash: Hex } | null> {
+  for (const hash of hashesOf(row)) {
+    const status = await chain.receipt(hash);
+    if (status) return { status, hash };
+  }
+  return null;
+}
+
+/**
+ * A second look, a few seconds on, before a transfer is called dropped: it still isn't mined, AND a fresh read still
+ * shows its nonce used. Both observations must agree, since public nodes lag behind each other.
+ */
+async function stillDropped(row: GasGrant, deps: GrantDeps): Promise<boolean> {
+  await (deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(DROP_RECHECK_MS);
+  if ((await landed(deps.chain, row)) !== null) return false;
+  if (!deps.signer || !deps.chain.latestNonce || row.nonce === null) return false;
+  const again = await deps.chain.latestNonce(deps.signer.address).catch(() => null);
+  return again !== null && row.nonce < again;
+}
+
+/**
+ * Re-sign a stuck transfer at the SAME nonce with higher fees (D236), so it can't block every later grant and can
+ * never be paid twice: whichever of the two versions lands, the other one fails. Under the grants lock.
+ */
+async function replaceStuck(tx: Pick<Db, "update">, row: GasGrant, deps: GrantDeps, now: Date): Promise<void> {
+  if (!deps.signer || !row.rawTx || row.nonce === null) return;
+  if (hashesOf(row).length > MAX_REPLACEMENTS) {
+    // Re-sending isn't helping (likely a gap at a lower nonce, or the gas wallet can't pay): stop raising fees,
+    // keep grants paused behind it, and tell the owner once.
+    if (!(row.error ?? "").endsWith(PAUSED)) {
+      await tx.update(gasGrants).set({ error: `${row.error ?? ""} ${PAUSED}` }).where(eq(gasGrants.id, row.id));
+      await deps.alert(`GoodBuild gas grants are paused: transfer ${row.txHash} (nonce ${row.nonce}) to ${row.wallet} hasn't been mined after ${MAX_REPLACEMENTS} re-sends with higher fees. Check the gas wallet's pending transactions.`).catch(() => {});
+    }
+    return;
+  }
+  const old = parseTransaction(row.rawTx as Hex);
+  const fees = await deps.chain.fees();
+  const bump = (v: bigint | undefined) => ((v ?? BigInt(0)) * BigInt(13)) / BigInt(10) + BigInt(1);
+  const maxFeePerGas = fees.maxFeePerGas > bump(old.maxFeePerGas) ? fees.maxFeePerGas : bump(old.maxFeePerGas);
+  const tip = fees.maxPriorityFeePerGas > bump(old.maxPriorityFeePerGas) ? fees.maxPriorityFeePerGas : bump(old.maxPriorityFeePerGas);
+  const raw = await deps.signer.signTransaction({
+    to: old.to as Address,
+    value: old.value ?? BigInt(0),
+    ...(old.data && old.data !== "0x" ? { data: old.data } : {}),
+    nonce: row.nonce,
+    gas: old.gas ?? TRANSFER_GAS,
+    maxFeePerGas,
+    maxPriorityFeePerGas: tip < maxFeePerGas ? tip : maxFeePerGas,
+    chainId: CELO_CHAIN_ID,
+    type: "eip1559",
+  });
+  const hash = keccak256(raw);
+  const previous = hashesOf(row).join(" ");
+  await tx.update(gasGrants).set({ rawTx: raw, txHash: hash, sentAt: now, error: `${REPLACED} ${previous}` }).where(eq(gasGrants.id, row.id));
+  await deps.chain.sendRaw(raw).catch((e) => console.error("[gas-grant] replacement broadcast failed", (e as Error).name));
+  console.warn(`[gas-grant] replaced stuck transfer ${row.txHash} (nonce ${row.nonce}) with ${hash}`);
 }
 
 /** The person's existing grant row for this rule: their one vote grant, or the one for this plan. */
@@ -230,9 +321,10 @@ async function claimAndSign(
 
   // Chain reads first, outside the transaction, so the lock is held only briefly.
   const token = a.rule.token;
-  const [fees, chainNonce, gasBalance, balance, rootAgain, fundCoins] = await Promise.all([
+  const [fees, chainNonce, minedNonce, gasBalance, balance, rootAgain, fundCoins] = await Promise.all([
     chain.fees(),
     chain.pendingNonce(signer.address),
+    chain.latestNonce ? chain.latestNonce(signer.address) : Promise.resolve(null),
     chain.getBalance(signer.address),
     balanceFor(chain, a.rule, a.wallet),
     chain.readRoot(a.wallet),
@@ -258,7 +350,7 @@ async function claimAndSign(
     const [{ everyone, own, spent }] = await tx
       .select({
         everyone: sql<number>`count(*)::int`,
-        own: sql<number>`(count(*) filter (where ${gasGrants.goodidRoot} = ${a.root}))::int`,
+        own: sql<number>`(count(*) filter (where ${gasGrants.goodidRoot} = ${a.root} and (coalesce(${gasGrants.planKey}, '') like ${"%" + DAILY_VOTE_KEY + "%"}) = ${(a.rule.planKey ?? "").includes(DAILY_VOTE_KEY)}))::int`,
         spent: sql<string>`coalesce(sum(${gasGrants.amountWei}::numeric), 0)::text`,
       })
       .from(gasGrants)
@@ -273,36 +365,42 @@ async function claimAndSign(
     // never reached the chain (a restart between saving and broadcasting) would otherwise block every
     // later nonce. If one stays unmined for 2 minutes, stop new grants rather than pile nonces on a gap.
     let top: number | null = null;
-    for (const prev of await tx.select().from(gasGrants).where(eq(gasGrants.status, "signed"))) {
+    for (const prev of await tx.select().from(gasGrants).where(eq(gasGrants.status, "signed")).orderBy(asc(gasGrants.nonce))) {
       if (prev.id === mine?.id || !prev.txHash || !prev.rawTx) continue;
-      const got = await chain.receipt(prev.txHash as Hex);
-      if (got === "success") {
-        await tx.update(gasGrants).set({ status: "confirmed", confirmedAt: now }).where(eq(gasGrants.id, prev.id));
+      let got = await landed(chain, prev);
+      if (!got) {
+        await chain.sendRaw(prev.rawTx as Hex).catch((e) => console.error("[gas-grant] rebroadcast failed", (e as Error).name));
+        got = await landed(chain, prev);
+      }
+      if (got?.status === "success") {
+        await tx.update(gasGrants).set({ status: "confirmed", confirmedAt: now, txHash: got.hash }).where(eq(gasGrants.id, prev.id));
         continue;
       }
-      if (got === "reverted") {
+      if (got?.status === "reverted") {
         await tx.update(gasGrants).set({ status: "needs_review", error: "reverted on-chain" }).where(eq(gasGrants.id, prev.id));
-        await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} reverted on-chain (tx ${prev.txHash}). Not retried.`).catch(() => {});
+        await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} reverted on-chain (tx ${got.hash}). Not retried.`).catch(() => {});
         continue;
       }
-      await chain.sendRaw(prev.rawTx as Hex).catch((e) => console.error("[gas-grant] rebroadcast failed", (e as Error).name));
-      if ((await chain.receipt(prev.txHash as Hex)) === "success") {
-        await tx.update(gasGrants).set({ status: "confirmed", confirmedAt: now }).where(eq(gasGrants.id, prev.id));
+      const stalled = Boolean(prev.sentAt && now.getTime() - prev.sentAt.getTime() > STALL_AFTER_MS);
+      // D236: its nonce is already used on-chain by another transaction, so it can never land. Before this, one such
+      // row paused every grant for everyone, for good. Set aside for the owner, and the person may be topped up again.
+      if (stalled && minedNonce !== null && prev.nonce !== null && prev.nonce < minedNonce && (await stillDropped(prev, deps))) {
+        await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${prev.nonce} used by another transaction` }).where(eq(gasGrants.id, prev.id));
+        await deps.alert(`GoodBuild gas grant ${prev.id} to ${prev.wallet} was dropped: nonce ${prev.nonce} was used by another transaction (tx ${prev.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
         continue;
       }
       top = Math.max(top ?? -1, prev.nonce ?? -1);
-      if (prev.sentAt && now.getTime() - prev.sentAt.getTime() > STALL_AFTER_MS) {
-        if (!prev.error) {
-          await tx.update(gasGrants).set({ error: "stalled" }).where(eq(gasGrants.id, prev.id));
-          await deps.alert(`GoodBuild gas grants are paused: transfer ${prev.txHash} (nonce ${prev.nonce}) to ${prev.wallet} hasn't been mined for over 2 minutes. New grants wait until it lands.`).catch(() => {});
-        }
-        return null; // commit what was settled above, then tell the person to try again
+      if (stalled) {
+        // Unmined for over 2 minutes: send it again at the same nonce with higher fees, and let the person try again.
+        await replaceStuck(tx, prev, deps, now);
+        return null;
       }
     }
     // Confirmed transfers used their nonce for sure, even if the chain read above came before they landed.
     const [{ used }] = await tx.select({ used: sql<number | null>`max(${gasGrants.nonce})` }).from(gasGrants).where(eq(gasGrants.status, "confirmed"));
     if (used !== null) top = Math.max(top ?? -1, Number(used));
-    const nonce = Math.max(chainNonce, top === null ? 0 : top + 1);
+    // Never below what the chain has mined: the pending read can come from a node that is behind the latest one.
+    const nonce = Math.max(chainNonce, minedNonce ?? 0, top === null ? 0 : top + 1);
     const raw = await signer.signTransaction({
       ...(token
         ? { to: token, value: BigInt(0), data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [a.wallet, amount] }) }
@@ -339,37 +437,60 @@ async function claimAndSign(
 }
 
 /** Broadcast (again, if needed) the saved transaction and wait for it. Never signs anything new. */
-async function finishExisting(db: Db, row: GasGrant, deps: GrantDeps, rule: GrantRule = VOTE_RULE): Promise<GrantOutcome> {
+async function finishExisting(db: Db, row: GasGrant, deps: GrantDeps): Promise<GrantOutcome> {
   if (row.status === "confirmed")
     throw new GasGrantError("You’ve already received your free network fee. Add a little CELO to this wallet, or message us on Telegram.", "used");
   if (row.status === "needs_review") throw new GasGrantError("Your network-fee top-up is being checked by our team. Message us on Telegram if it takes long.", "review");
   if (row.status !== "signed" || !row.rawTx || !row.txHash) throw new GasGrantError(SLOW, "pending", false);
 
-  const hash = row.txHash as Hex;
   const { chain } = deps;
   const sleep = deps.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const now = () => deps.now?.() ?? new Date();
-  let status = await chain.receipt(hash);
-  if (!status) {
+  let got = await landed(chain, row);
+  if (!got) {
     await chain.sendRaw(row.rawTx as Hex).catch((e) => console.error("[gas-grant] broadcast failed", (e as Error).name));
     const deadline = Date.now() + (deps.waitMs ?? 25_000);
-    while (!status && Date.now() < deadline) {
+    while (!got && Date.now() < deadline) {
       await sleep(1_500);
-      status = await chain.receipt(hash);
+      got = await landed(chain, row);
     }
   }
-  if (status === "success") {
-    await db.update(gasGrants).set({ status: "confirmed", confirmedAt: now() }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
-    return { kind: "granted", amountWei: BigInt(row.amountWei ?? "0"), txHash: hash };
+  if (got?.status === "success") {
+    await db.update(gasGrants).set({ status: "confirmed", confirmedAt: now(), txHash: got.hash }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
+    return { kind: "granted", amountWei: BigInt(row.amountWei ?? "0"), txHash: got.hash };
   }
-  const stuck = row.sentAt && now().getTime() - row.sentAt.getTime() > STUCK_AFTER_MS;
-  if (status === "reverted" || stuck) {
-    const why = status === "reverted" ? "reverted on-chain" : "not mined after 10 minutes";
-    await db.update(gasGrants).set({ status: "needs_review", error: why }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
-    await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} needs review: ${why}. Tx ${hash}, nonce ${row.nonce}. It will not be retried automatically.`).catch(() => {});
+  if (got?.status === "reverted") {
+    await db.update(gasGrants).set({ status: "needs_review", error: "reverted on-chain" }).where(and(eq(gasGrants.id, row.id), eq(gasGrants.status, "signed")));
+    await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} needs review: reverted on-chain. Tx ${got.hash}, nonce ${row.nonce}. It will not be retried automatically.`).catch(() => {});
     throw new GasGrantError("Your network-fee top-up is being checked by our team. Message us on Telegram if it takes long.", "review");
   }
+  // Still not mined: past 2 minutes, settle it under the lock (dropped, or re-sent at the same nonce with higher fees, D236).
+  // It is never set aside as "stuck" while it might still land, and the nonce never stays blocked.
+  if (row.sentAt && now().getTime() - row.sentAt.getTime() > STALL_AFTER_MS) await healOne(db, row.id, deps, now());
   throw new GasGrantError(SLOW, "pending", false);
+}
+
+/** One signed row, under the grants lock: mined after all, dropped (its nonce used elsewhere), or replaced. */
+async function healOne(db: Db, id: string, deps: GrantDeps, now: Date): Promise<void> {
+  const { chain } = deps;
+  const minedNonce = deps.signer && chain.latestNonce ? await chain.latestNonce(deps.signer.address).catch(() => null) : null;
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${LOCK_GRANTS})`);
+    const [row] = await tx.select().from(gasGrants).where(and(eq(gasGrants.id, id), eq(gasGrants.status, "signed")));
+    if (!row || !row.sentAt || now.getTime() - row.sentAt.getTime() <= STALL_AFTER_MS) return; // settled or just replaced by someone else
+    const got = await landed(chain, row);
+    if (got?.status === "success") {
+      await tx.update(gasGrants).set({ status: "confirmed", confirmedAt: now, txHash: got.hash }).where(eq(gasGrants.id, id));
+      return;
+    }
+    if (got) return; // reverted: the next look reports it
+    if (minedNonce !== null && row.nonce !== null && row.nonce < minedNonce && (await stillDropped(row, deps))) {
+      await tx.update(gasGrants).set({ status: "needs_review", error: `${DROPPED}: nonce ${row.nonce} used by another transaction` }).where(eq(gasGrants.id, id));
+      await deps.alert(`GoodBuild gas grant ${row.id} to ${row.wallet} was dropped: nonce ${row.nonce} was used by another transaction (tx ${row.txHash}). Nothing was sent; grants carry on.`).catch(() => {});
+      return;
+    }
+    await replaceStuck(tx, row, deps, now);
+  }).catch((e) => console.error("[gas-grant] could not settle a stuck transfer", (e as Error).message));
 }
 
 /** For the admin page: how many grants went out, and how many are left in the wallet. */

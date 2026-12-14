@@ -281,7 +281,11 @@ describe("email wallets when the page lost them (D120)", () => {
     await act(async () => {
       await auth.getWalletClient().catch((e: unknown) => (error = e));
     });
-    expect((error as Error).message).toMatch(/email sign-in has timed out\. Choose Disconnect.*sign in with your email again/);
+    expect((error as Error).message).toMatch(/email sign-in has timed out\. Sign in with your email again/);
+    expect((error as Error).message).not.toMatch(/Disconnect/);
+    // D236: the page asks for the email code again over the page, with the email filled in.
+    expect(auth.user).toBeNull();
+    expect(auth.sessionEnded).toEqual({ email: null });
   });
 
   it("never tells an email user to switch accounts: another email is signed in to Magic here", async () => {
@@ -520,5 +524,52 @@ describe("email code: the button never spins forever", () => {
     act(() => auth.reset());
     act(() => otp.fire("email-otp-sent"));
     expect(auth.phase).toBe("idle");
+  });
+});
+
+describe("a session that ends while the page is open (D236)", () => {
+  const emailUser = { ...user, walletKind: "embedded" as const, email: "builder@example.com" };
+  const realFetch = window.fetch;
+  let signedIn = false;
+  beforeEach(() => {
+    signedIn = false;
+    window.fetch = vi.fn(async () =>
+      signedIn ? new Response("{}", { status: 200 }) : new Response(JSON.stringify({ error: "unauthenticated" }), { status: 401 }),
+    ) as unknown as typeof fetch;
+  });
+  afterEach(() => {
+    window.fetch = realFetch;
+    magicState.account = null;
+  });
+
+  it("signs an email user back in quietly and retries the call", async () => {
+    magicState.account = ACCOUNT;
+    vi.mocked(sessionClient.fetchSession).mockResolvedValue(emailUser);
+    vi.mocked(sessionClient.signInWithEthereum).mockImplementation(async () => {
+      signedIn = true;
+      return emailUser;
+    });
+    await mount();
+    let status = 0;
+    await act(async () => {
+      status = (await window.fetch("/api/credits")).status;
+    });
+    expect(status).toBe(200);
+    expect(sessionClient.signInWithEthereum).toHaveBeenCalledWith(expect.objectContaining({ walletKind: "embedded", address: ACCOUNT }));
+    expect(auth.user?.wallet).toBe(ACCOUNT);
+    expect(auth.sessionEnded).toBeFalsy();
+  });
+
+  it("asks a browser-wallet user to sign in again instead of popping up a signature", async () => {
+    vi.mocked(sessionClient.fetchSession).mockResolvedValue(user);
+    await mount();
+    let status = 0;
+    await act(async () => {
+      status = (await window.fetch("/api/credits")).status;
+    });
+    expect(status).toBe(401);
+    expect(sessionClient.signInWithEthereum).not.toHaveBeenCalled();
+    expect(auth.user).toBeNull();
+    expect(auth.sessionEnded).toEqual({ email: null });
   });
 });

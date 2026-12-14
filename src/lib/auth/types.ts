@@ -64,6 +64,11 @@ export interface AuthApi {
   error: string | null;
   /** Which external wallets appear to be installed (for the "Detected" chip). */
   detected: Partial<Record<ExternalWalletId, boolean>>;
+  /**
+   * D236: set when the server session ended while the page was open and couldn't be renewed quietly. The sign-in
+   * sheet opens by itself, with this email filled in. Cleared on sign-in and sign-out.
+   */
+  sessionEnded?: { email: string | null } | null;
 
   /** Emails a one-time code. `via: "gooddrops"` signs in with the person's GoodDrops wallet instead (D234). */
   sendEmailCode(email: string, via?: "gooddrops"): Promise<void>;

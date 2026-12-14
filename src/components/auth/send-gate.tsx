@@ -102,6 +102,18 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
     return () => clearTimeout(timer);
   }, [auth.ready, auth.user, deliver]);
 
+  // D236: the session ended while the page was open: ask to sign in again, over the page, so nothing is lost.
+  // Shown once per ended session; closing it leaves the usual Sign in button.
+  const [dismissedEnd, setDismissedEnd] = React.useState<object | null>(null);
+  const askAgain = Boolean(auth.sessionEnded && !auth.user && dismissedEnd !== auth.sessionEnded);
+  const onModalChange = React.useCallback(
+    (next: boolean) => {
+      setOpen(next);
+      if (!next && auth.sessionEnded) setDismissedEnd(auth.sessionEnded);
+    },
+    [auth.sessionEnded],
+  );
+
   const value = React.useMemo<SendGate>(
     () => ({ send, openConnect: () => setOpen(true), sendError }),
     [send, sendError],
@@ -111,7 +123,7 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
     <GateContext.Provider value={value}>
       {children}
       {(posting || navigating) && sentPrompt && <WorkspaceSkeleton prompt={sentPrompt} className="fixed inset-0 z-50 bg-canvas" />}
-      <ConnectModal open={open} onOpenChange={setOpen} hasPendingPrompt={hasPending} />
+      <ConnectModal open={open || askAgain} onOpenChange={onModalChange} hasPendingPrompt={hasPending} />
     </GateContext.Provider>
   );
 }
