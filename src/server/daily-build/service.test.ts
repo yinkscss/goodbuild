@@ -270,6 +270,11 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect((await payDay(db, stuck.id, d(ch1), opts)).status).toBe("confirmed");
       expect(ch1.sent).toHaveLength(1);
       expect(await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, stuck.id))).toHaveLength(1);
+      // A re-signed payout whose broadcast throws ("already known") is judged by the NEW hash, not the old reverted one.
+      const again = await mk("needs_review", "reverted");
+      const ch3: RewardChain & { sent: Hex[] } = { ...chain(), broadcast: async () => { throw new Error("already known"); }, status: async (h: Hex) => (h === again.oldHash ? "reverted" : "success") };
+      expect((await payDay(db, again.id, d(ch3), opts)).status).toBe("confirmed");
+      expect((await payDay(db, again.id, d(ch3), opts)).status).toBe("confirmed");
       // nonce_used but the transaction did land: recorded, nothing sent.
       const landed = await mk("needs_review", "nonce_used");
       const ch2 = { ...chain(), status: async () => "success" as const };

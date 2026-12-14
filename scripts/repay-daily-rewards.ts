@@ -22,7 +22,7 @@
  *
  * Run on the server with the production env: DATABASE_URL, REWARDS_WALLET_KEY_FILE (for --send), the daily settings.
  */
-import { asc, eq } from "drizzle-orm";
+import { and, asc, count, eq, inArray, ne } from "drizzle-orm";
 import { getAddress } from "viem";
 
 import { getDb } from "../src/server/db/client";
@@ -31,7 +31,7 @@ import { loadRewardSigner, rewardFeeWei, viemRewardChain } from "../src/server/d
 import { ngnPerGd } from "../src/server/daily-build/price";
 import { dailySettings, nairaFor, topUpGd } from "../src/server/daily-build/rules";
 import { resendStuckPayouts } from "../src/server/daily-build/resend";
-import { payDay } from "../src/server/daily-build/service";
+import { payDay, REWARDS_SWITCH, settingOn } from "../src/server/daily-build/service";
 import { sendTelegram } from "../src/server/support/ticket";
 
 type Bucket = "no_row" | "held" | "no_price_or_key" | "reverted" | "nonce_used" | "rewards_off";
@@ -106,18 +106,28 @@ async function main() {
   if (info.signed) console.log(`\n  ${info.signed} payout(s) still signed and waiting: the worker re-sends those (not touched here).`);
   if (info.otherReview) console.log(`  ${info.otherReview} other payout(s) under review: left alone.`);
 
+  const [{ n: otherStuck }] = await db.select({ n: count() }).from(dailyRewards).where(and(ne(dailyRewards.kind, "day"), inArray(dailyRewards.status, ["needs_review", "signed"])));
+  if (otherStuck) console.log(`\n  ${otherStuck} bonus / referral payout(s) are signed or under review. NOT repaid by this script.`);
+  const switchOn = await settingOn(db, REWARDS_SWITCH);
+  console.log(`\nRewards switch (daily_rewards): ${switchOn ? "on" : "OFF"}.`);
+
   const needGd = included.reduce((n, o) => n + o.gd, 0);
   const fees = await chain.fees();
   const needCelo = rewardFeeWei(fees) * BigInt(included.length);
   console.log(`\nTo pay now: ${included.length} people, ${needGd.toLocaleString()} G$, and up to ${(Number(needCelo) / 1e18).toFixed(2)} CELO in network fees (worst case; unused gas is refunded).`);
   const holder = signer?.address ?? (env.REWARDS_WALLET_ADDRESS ? getAddress(env.REWARDS_WALLET_ADDRESS) : null);
+  let covered = false;
   if (holder && chain.balances) {
     const b = await chain.balances(holder);
     const haveGd = Number(b.gdWei / BigInt(10) ** BigInt(18));
     console.log(`Rewards wallet ${holder}: ${haveGd.toLocaleString()} G$, ${(Number(b.celoWei) / 1e18).toFixed(2)} CELO.`);
-    const shortGd = Math.max(0, needGd - haveGd);
-    const shortCelo = b.celoWei < needCelo ? Number(needCelo - b.celoWei) / 1e18 : 0;
-    console.log(shortGd || shortCelo ? `Top up: ${shortGd.toLocaleString()} G$ and ${shortCelo.toFixed(2)} CELO.` : "The wallet covers everything.");
+    // 10% margin on both: the price and the fees move while this runs.
+    const wantGd = Math.ceil(needGd * 1.1);
+    const wantCelo = (needCelo * BigInt(11)) / BigInt(10);
+    const shortGd = Math.max(0, wantGd - haveGd);
+    const shortCelo = b.celoWei < wantCelo ? Number(wantCelo - b.celoWei) / 1e18 : 0;
+    covered = !shortGd && !shortCelo;
+    console.log(covered ? "The wallet covers everything (with a 10% margin)." : `Top up: ${shortGd.toLocaleString()} G$ and ${shortCelo.toFixed(2)} CELO (includes a 10% margin).`);
   } else {
     console.log("Wallet balance not checked (set REWARDS_WALLET_KEY_FILE or REWARDS_WALLET_ADDRESS).");
   }
@@ -127,21 +137,32 @@ async function main() {
     return;
   }
 
+  if (!switchOn) throw new Error("Refusing to send: the daily_rewards switch is off, so every payout would be recorded as skipped. Turn it on first.");
+  if (!covered) throw new Error("Refusing to send: the wallet doesn't cover the whole batch. Top it up (see above) and run again.");
+
   const deps = { signer, chain, price: async () => price, env, alert: (text: string) => sendTelegram(text, env, fetch) };
+  // Anything signed but not landed holds up every later nonce (D225). Clear it first, and stop if it won't clear.
+  const before = await resendStuckPayouts(db, chain);
+  const [{ n: stillSigned }] = await db.select({ n: count() }).from(dailyRewards).where(eq(dailyRewards.status, "signed"));
+  if (before.failed.length || stillSigned) {
+    throw new Error(`Refusing to send: ${stillSigned} payout(s) are still signed and not landed (${before.failed.length} refused by the chain). New payouts would queue behind them. Wait for the worker, or look at them first.`);
+  }
   const retryReasons = ["no_price", "no_rewards_key", "reverted", "nonce_used", ...(includeOff ? ["rewards_off"] : [])];
   const tally: Record<string, number> = {};
   let sentGd = 0;
   for (const o of included) {
     const r = await payDay(db, o.id, deps, { retryReasons });
-    tally[r.status === "skipped" ? `skipped:${r.reason}` : r.status] = (tally[r.status === "skipped" ? `skipped:${r.reason}` : r.status] ?? 0) + 1;
-    if (r.status === "confirmed" || r.status === "signed") sentGd += r.amountGd;
-    if (r.status === "skipped" && r.reason === "wallet_low") {
-      console.log("\nThe rewards wallet ran out. Stopping; top it up and run again, it picks up where it left off.");
-      break;
+    const k = r.status === "skipped" ? `skipped:${r.reason}` : r.status;
+    tally[k] = (tally[k] ?? 0) + 1;
+    if (r.status === "confirmed") {
+      sentGd += r.amountGd;
+      continue;
     }
+    // Anything but confirmed: stop, or the next payout queues behind this nonce.
+    console.log(`\nStopped at ${o.id}: ${k}. Later payouts would wait behind it.`);
+    break;
   }
-  const resent = await resendStuckPayouts(db, chain);
-  console.log(`\nSent ${sentGd.toLocaleString()} G$.`, tally, `Waiting payouts: ${resent.checked} checked, ${resent.settled} landed, ${resent.resent} re-sent, ${resent.failed.length} refused.`);
+  console.log(`\nSent ${sentGd.toLocaleString()} G$ to ${tally.confirmed ?? 0} people.`, tally);
 }
 
 main().then(

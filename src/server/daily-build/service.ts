@@ -666,7 +666,8 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps, opts: 
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
-    const values = { naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null };
+    // A retry starts clean: an old hash would be polled instead of the new transaction (D232).
+    const values = { naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null, txHash: null, confirmedAt: null };
     const [row] = retry
       ? await t.update(dailyRewards).set(values).where(eq(dailyRewards.id, retry.id)).returning()
       : await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, ...values }).returning();
