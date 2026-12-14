@@ -115,14 +115,17 @@ it("the global gas switch also stops deploy top-ups", async () => {
   expect(await sponsorDeployFee(db, await newUser(), plan(), deps(fakeChain().chain))).toBe("skipped");
 });
 
-it("preparing the same plan again the same day does not pay twice", async () => {
+it("preparing the same plan again the same day tops up once more at most (D231)", async () => {
   const f = fakeChain();
   const u = await newUser();
   const p = plan();
   expect(await sponsorDeployFee(db, u, p, deps(f.chain))).toBe("granted");
-  f.balances.set(u.wallet.toLowerCase(), BigInt(0)); // spent, say, on a failed attempt
+  expect(await sponsorDeployFee(db, u, p, deps(f.chain))).toBe("enough"); // still funded: nothing sent
+  f.balances.set(u.wallet.toLowerCase(), BigInt(0)); // spent, say, on an attempt whose fee came out higher
+  expect(await sponsorDeployFee(db, u, p, deps(f.chain))).toBe("granted");
+  f.balances.set(u.wallet.toLowerCase(), BigInt(0));
   expect(await sponsorDeployFee(db, u, p, deps(f.chain))).toBe("skipped");
-  expect(await db.select().from(gasGrants)).toHaveLength(1);
+  expect(await db.select().from(gasGrants)).toHaveLength(2);
 });
 
 it("covers 3 deploys a day for most people, then resets at midnight UTC without accumulating", async () => {
@@ -201,4 +204,14 @@ it("two deploy requests at once for the same plan send one transfer", async () =
   await Promise.all([sponsorDeployFee(db, u, p, deps(f.chain)), sponsorDeployFee(db, u, p, deps(f.chain))]);
   expect(await db.select().from(gasGrants)).toHaveLength(1);
   expect(f.balances.get(u.wallet.toLowerCase())).toBe(estimateDeployFeeWei(p, FEE));
+});
+
+it("covers an exact gas estimate with an email wallet's margin when it is above the size guess (D231)", async () => {
+  const f = fakeChain();
+  const u = await newUser();
+  const p = plan();
+  const { maxFeePerGas } = await f.chain.fees();
+  const exactGas = BigInt(3_000_000);
+  expect(await sponsorDeployFee(db, u, p, deps(f.chain), new Date(), exactGas)).toBe("granted");
+  expect(f.balances.get(u.wallet.toLowerCase())).toBe((exactGas * BigInt(15) * maxFeePerGas) / BigInt(10));
 });

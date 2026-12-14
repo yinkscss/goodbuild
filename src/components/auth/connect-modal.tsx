@@ -59,7 +59,8 @@ export function ConnectModal({
 
 function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolean; busy: boolean }) {
   const auth = useAuth();
-  const [email, setEmail] = React.useState("");
+  const ended = auth.sessionEnded ?? null;
+  const [email, setEmail] = React.useState(ended?.email ?? "");
   const [code, setCode] = React.useState("");
   const [attested, setAttested] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
@@ -109,12 +110,14 @@ function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolea
 
   return (
     <>
-        <p className="eyebrow pr-10">{hasPendingPrompt ? "One step before we build" : "Welcome to GoodBuild"}</p>
-        <DialogTitle className="display mt-2 pr-10 text-[28px] font-extrabold">Sign in to send</DialogTitle>
+        <p className="eyebrow pr-10">{ended ? "Welcome back" : hasPendingPrompt ? "One step before we build" : "Welcome to GoodBuild"}</p>
+        <DialogTitle className="display mt-2 pr-10 text-[28px] font-extrabold">{ended ? "Sign in again" : "Sign in to send"}</DialogTitle>
         <DialogDescription className="mt-2 text-sm text-grey-600">
-          {hasPendingPrompt
-            ? "Your prompt is saved. We'll send it as soon as you're in."
-            : "Use your email or a wallet. Signing in is free and gasless."}
+          {ended
+            ? "You were signed out after a while away. Sign in again to carry on. Your apps and credits are safe."
+            : hasPendingPrompt
+              ? "Your prompt is saved. We'll send it as soon as you're in."
+              : "Use your email or a wallet. Signing in is free and gasless."}
         </DialogDescription>
 
         {!auth.configured ? (

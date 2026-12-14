@@ -9,6 +9,7 @@ import { AuthContextProvider } from "../context";
 import { detectInstalled, missingWalletMessage, pickInjected as pickInjectedFrom, walletLabel, type Announced, type Injected, type WalletWindow } from "../injected";
 import { isCaip25ScopeError, requestMetaMaskAccount, walletConnectMetadata } from "../metamask";
 import { rememberMagicApp, type MagicApp } from "../partners";
+import { installSessionWatch } from "../session-expiry";
 import { SignInError, endSession, fetchSession, parseChainId, signInWithEthereum } from "../session-client";
 import type { Attestation, AuthApi, AuthPhase, ExternalWalletId, SessionUser, WalletState } from "../types";
 import { switchWalletChain, switchWalletTo, walletClientFor } from "../wallet-client";
@@ -97,6 +98,8 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
   const [phase, setPhase] = React.useState<AuthPhase>("idle");
   const [error, setError] = React.useState<string | null>(null);
   const [conn, setConn] = React.useState<Connected | null>(null);
+  /** D231: the server session ended while the page was open. Opens the sign-in sheet, with the email filled in. */
+  const [sessionEnded, setSessionEnded] = React.useState<{ email: string | null } | null>(null);
   const [detected, setDetected] = React.useState<AuthApi["detected"]>(() => detectWallets());
   React.useEffect(() => {
     const update = () => setDetected(detectWallets());
@@ -173,6 +176,14 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
     userRef.current = user;
   }, [user]);
 
+  /** The page forgets the ended session and asks to sign in again. The wallet stays connected, so "Continue as" works. */
+  const endForSignIn = React.useCallback((u: SessionUser) => {
+    userRef.current = null;
+    setUser(null);
+    setSessionEnded({ email: u.email ?? null });
+  }, []);
+
+
   /**
    * Find the wallet that signed session `u`. Without `prompt` nothing is shown and a miss returns null (page load).
    * With `prompt` the wallet may open, and a miss throws a plain message (someone pressed Pay or Deploy).
@@ -189,8 +200,8 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
             throw new SignInError(
               "email_wallet_expired",
               app === "gooddrops"
-                ? "Your GoodDrops sign-in has timed out. Choose Disconnect in the top bar, then choose Continue with GoodDrops again. Your account and apps stay the same."
-                : "Your email sign-in has timed out. Choose Disconnect in the top bar, then sign in with your email again. Your account and apps stay the same.",
+                ? "Your GoodDrops sign-in has timed out. Choose Continue with GoodDrops again to carry on. Your account and apps stay the same."
+                : EMAIL_AGAIN,
             );
           return null;
         }
@@ -283,6 +294,12 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
       throw wrongWalletError(u);
     }
     restoringRef.current ??= findSessionWallet(u, true)
+      .catch((e: unknown) => {
+        // D231: the email wallet's own sign-in ran out. Ask for the email code again, over the page, instead of
+        // sending the person to Disconnect. Their account, apps and credits are untouched.
+        if (e instanceof SignInError && e.code === "email_wallet_expired") endForSignIn(u);
+        throw e;
+      })
       .then((found) => {
         const wallet = found as Connected; // with prompt, a miss throws
         watch(wallet.provider);
@@ -294,7 +311,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
         restoringRef.current = null;
       });
     return restoringRef.current;
-  }, [findSessionWallet, watch]);
+  }, [findSessionWallet, watch, endForSignIn]);
 
   /** SIWE round trip with whatever wallet is connected. */
   const signInWith = React.useCallback(
@@ -314,11 +331,71 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
         didToken: magic ? (attachment) => magic.user.generateIdToken({ attachment, lifespan: 120 }) : undefined,
       });
       setUser(signed);
+      setSessionEnded(null);
       setPhase("idle");
       setError(null);
     },
     [getMagic],
   );
+
+  /**
+   * D231: get a session back without asking, when that is possible: an email wallet whose Magic sign-in is still live
+   * signs a new sign-in message by itself (the attestation is remembered on the server). Browser wallets would pop up
+   * a signature, so they get the sign-in sheet instead. Resolves true when the person is signed in again.
+   */
+  const resumeSession = React.useCallback(async (): Promise<boolean> => {
+    const u = userRef.current;
+    if (!u) return false;
+    try {
+      if (u.walletKind === "embedded") {
+        // The Magic app the session's wallet came from: ours (with a DID token) or GoodDrops' (SIWE alone, D234).
+        const app = appOf(u);
+        const magic = await getMagic(app);
+        if (await magic.user.isLoggedIn()) {
+          const address = await readAccount(magic.rpcProvider, "eth_accounts");
+          if (address && sameAddress(address, u.wallet)) {
+            const chainId = await readChainId(magic.rpcProvider);
+            const client = walletClientFor(magic.rpcProvider, address, chainId);
+            const signed = await signInWithEthereum({
+              address,
+              walletChainId: chainId,
+              walletKind: "embedded",
+              magicApp: app,
+              attestation: { ageOk: false, notUsPerson: false },
+              sign: (message) => client.signMessage({ account: address, message }),
+              didToken: app === "own" ? (attachment) => magic.user.generateIdToken({ attachment, lifespan: 120 }) : undefined,
+            });
+            if (userRef.current && sameAddress(signed.wallet, u.wallet)) {
+              userRef.current = { ...userRef.current, ...signed };
+              setUser((cur) => (cur ? { ...cur, ...signed } : signed));
+              return true;
+            }
+          }
+        }
+      }
+    } catch (error) {
+      console.warn("[auth] quiet sign-in didn't work:", (error as Error)?.message);
+    }
+    if (userRef.current && sameAddress(userRef.current.wallet, u.wallet)) endForSignIn(u);
+    return false;
+  }, [getMagic, endForSignIn]);
+
+  // D231: one watch for the whole page. A call that finds the session gone gets it back quietly and is retried, or
+  // the sign-in sheet opens. A tab left open for days also checks when the person comes back to it.
+  React.useEffect(() => installSessionWatch({ onExpired: resumeSession }), [resumeSession]);
+  React.useEffect(() => {
+    let last = Date.now();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible" || !userRef.current || Date.now() - last < 60_000) return;
+      last = Date.now();
+      // Only a clear "signed out" counts; a network blip or a server error is not the end of a session.
+      fetch("/api/auth/session", { cache: "no-store", credentials: "same-origin" })
+        .then((res) => (res.status === 401 ? resumeSession() : undefined))
+        .catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [resumeSession]);
 
   const api: AuthApi = React.useMemo(() => {
     const walletState: WalletState | null = conn ? { address: conn.address, chainId: conn.chainId, kind: conn.kind, externalId: conn.externalId, label: conn.label } : null;
@@ -331,6 +408,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
       phase,
       error,
       detected,
+      sessionEnded,
 
       async sendEmailCode(email: string, via?: "gooddrops") {
         setError(null);
@@ -504,6 +582,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
         const embedded = connRef.current?.kind === "embedded" || userRef.current?.walletKind === "embedded";
         const app: MagicApp = connRef.current?.magicApp ?? appOf(userRef.current);
         await endSession();
+        setSessionEnded(null);
         setUser(null);
         userRef.current = null;
         connRef.current = null;
@@ -584,12 +663,14 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
       // Never for a GoodDrops wallet: it belongs to their Magic app, and their guide rules out key export (D234).
       exportKey: conn?.kind === "embedded" && conn.magicApp !== "gooddrops" ? async () => void (await (await getMagic()).user.revealEVMPrivateKey()) : undefined,
     };
-  }, [conn, sessionChecked, user, phase, error, detected, getMagic, fail, signInWith, watch, ensureConnected, goodDropsKey]);
+  }, [conn, sessionChecked, user, phase, error, detected, sessionEnded, getMagic, fail, signInWith, watch, ensureConnected, goodDropsKey]);
 
   return <AuthContextProvider value={api}>{children}</AuthContextProvider>;
 }
 
 const sameAddress = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+const EMAIL_AGAIN = "Your email sign-in has timed out. Sign in with your email again to carry on. Your account and apps stay the same.";
 
 /** An email wallet has no accounts to switch between: another email is signed in to Magic in this browser. */
 const wrongWalletError = (u: SessionUser) =>

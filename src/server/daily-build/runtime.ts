@@ -121,7 +121,11 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
       if (r !== "skipped") feeCurrency = usdm.feeCurrency;
     }
   } else {
-    await sponsorDeployFee(db, user, plan, gasGrantDeps());
+    // D231: size the top-up from the day's real transaction; the bytecode-size guess ran short and left people stuck.
+    const exactGas = await dailyReadClient()
+      .estimateGas({ account: getAddress(user.wallet), to: tx.to, data })
+      .catch(() => undefined);
+    await sponsorDeployFee(db, user, plan, gasGrantDeps(), new Date(), exactGas);
   }
   return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted, feeCurrency };
 }

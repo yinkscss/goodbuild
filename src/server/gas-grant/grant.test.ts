@@ -11,7 +11,7 @@ import { createTestDb, type Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { gasGrants } from "@/server/db/gas-grant-schema";
 import { appSettings } from "@/server/db/settings-schema";
-import { ensureGas, GasGrantError, GRANT_TARGET_WEI, GRANTS_PER_DAY, type GrantChain, type GrantDeps } from "./grant";
+import { ensureGas, GRANT_TARGET_WEI, GRANTS_PER_DAY, type GrantChain, type GrantDeps } from "./grant";
 import { sponsorPaymentFee } from "./payment-grant";
 
 // A throwaway key that only ever signs in this test. It never touches a network.
@@ -31,21 +31,24 @@ async function newUser(wallet = addr()) {
 }
 
 /** A tiny fake chain: balances, verified roots, a mempool and blocks that mine on demand. */
-function fakeChain(opts: { roots?: Map<string, string | null>; mineOn?: "send" | "never"; gasBalance?: bigint } = {}) {
+function fakeChain(opts: { roots?: Map<string, string | null>; mineOn?: "send" | "never"; gasBalance?: bigint; blocked?: Set<string> } = {}) {
   const balances = new Map<string, bigint>();
   balances.set(gasAccount.address.toLowerCase(), opts.gasBalance ?? BigInt("20000000000000000000"));
   const mined = new Map<string, "success" | "reverted">();
   const sent: Hex[] = [];
   let nonce = 0;
+  /** Another transaction from the gas wallet used the next nonce (the owner sending by hand, say). */
+  const useNonce = () => void nonce++;
   const chain: GrantChain = {
     readRoot: vi.fn(async (w: Address) => (opts.roots ? (opts.roots.get(w.toLowerCase()) ?? null) : w)) as GrantChain["readRoot"],
     getBalance: vi.fn(async (a: Address) => balances.get(a.toLowerCase()) ?? BigInt(0)),
     pendingNonce: vi.fn(async () => nonce),
+    latestNonce: vi.fn(async () => nonce),
     fees: vi.fn(async () => ({ maxFeePerGas: BigInt(400_000_000_000), maxPriorityFeePerGas: BigInt(2_500_000_000) })),
     sendRaw: vi.fn(async (raw: Hex) => {
       sent.push(raw);
       const hash = keccak256(raw);
-      if (opts.mineOn === "never" || mined.has(hash)) return;
+      if (opts.mineOn === "never" || mined.has(hash) || opts.blocked?.has(hash)) return;
       const tx = parseTransaction(raw);
       if ((tx.nonce ?? 0) !== nonce) return; // like Celo: a used nonce is dropped, a future one waits (never mined here)
       mined.set(hash, "success");
@@ -55,7 +58,7 @@ function fakeChain(opts: { roots?: Map<string, string | null>; mineOn?: "send" |
     }),
     receipt: vi.fn(async (hash: Hex) => mined.get(hash) ?? null),
   };
-  return { chain, balances, sent, mined };
+  return { chain, balances, sent, mined, useNonce, opts };
 }
 
 function deps(chain: GrantChain, extra: Partial<GrantDeps> = {}): GrantDeps {
@@ -213,15 +216,37 @@ it("resends the same signed transaction after a slow network, never a new paymen
   expect(new Set(f.sent.map((raw) => keccak256(raw)))).toEqual(new Set([first.txHash]));
 });
 
-it("hands a transfer stuck for 10 minutes to the owner and stops", async () => {
+it("re-sends a transfer stuck for over 2 minutes at the same nonce with higher fees, and it lands once (D231)", async () => {
   const u = await newUser();
   const f = fakeChain({ mineOn: "never" });
-  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toBeInstanceOf(GasGrantError);
-  const alert = vi.fn(async () => {});
-  const later = () => new Date(Date.now() + 11 * 60_000);
-  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain, { now: later, alert }))).rejects.toMatchObject({ code: "review" });
-  expect(alert).toHaveBeenCalledOnce();
-  expect((await db.select().from(gasGrants))[0].status).toBe("needs_review");
+  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  const [first] = await db.select().from(gasGrants);
+  // The original never gets in (fee too low, say); the network is otherwise fine again.
+  f.opts.mineOn = undefined;
+  f.opts.blocked = new Set([first.txHash!]);
+  const later = () => new Date(Date.now() + 3 * 60_000);
+  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "pending" });
+  const [replaced] = await db.select().from(gasGrants);
+  expect(replaced.txHash).not.toBe(first.txHash);
+  expect(replaced.nonce).toBe(first.nonce);
+  expect(replaced.error).toContain(first.txHash!);
+  expect(parseTransaction(replaced.rawTx as Hex).maxFeePerGas! > parseTransaction(first.rawTx as Hex).maxFeePerGas!).toBe(true);
+  // The replacement landed: the wallet holds the top-up, sent once.
+  expect(f.mined.get(replaced.txHash as Hex)).toBe("success");
+  expect(f.mined.has(first.txHash as Hex)).toBe(false);
+  expect(await ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain, { now: later }))).toEqual({ kind: "enough" });
+  expect(f.balances.get(u.wallet.toLowerCase())).toBe(GRANT_TARGET_WEI);
+});
+
+it("counts the original when it lands after being replaced", async () => {
+  const u = await newUser();
+  const f = fakeChain({ mineOn: "never" });
+  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  const [first] = await db.select().from(gasGrants);
+  const later = () => new Date(Date.now() + 3 * 60_000);
+  await expect(ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "pending" });
+  f.mined.set(first.txHash as Hex, "success"); // the first version got in after all
+  expect(await ensureGas(db, u, NEED, "hackathon_vote", deps(f.chain, { now: later }))).toMatchObject({ kind: "granted", txHash: first.txHash });
 });
 
 it("the kill switch stops new grants but still finishes a signed one", async () => {
@@ -278,14 +303,48 @@ it("resends someone else's lost transfer before signing the next one", async () 
   expect(f.balances.get(a.wallet.toLowerCase())).toBe(GRANT_TARGET_WEI);
 });
 
-it("pauses new grants while an earlier transfer stays unmined, and alerts once", async () => {
+it("a stuck transfer no longer blocks everyone: it is re-sent, and then the next person is topped up (D231)", async () => {
   const a = await newUser();
   const f = fakeChain({ mineOn: "never" });
   await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  f.opts.mineOn = undefined;
+  f.opts.blocked = new Set([(await db.select().from(gasGrants))[0].txHash!]); // the original never gets in
+  const later = () => new Date(Date.now() + 3 * 60_000);
+  // The next person's request re-sends the stuck one and asks them to try again in a moment...
+  const b = await newUser();
+  await expect(ensureGas(db, b, NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "pending" });
+  // ...and then it goes through, on the next nonce.
+  expect(await ensureGas(db, b, NEED, "hackathon_vote", deps(f.chain, { now: later }))).toMatchObject({ kind: "granted" });
+  const rows = await db.select().from(gasGrants);
+  expect(rows.map((r) => r.status).sort()).toEqual(["confirmed", "confirmed"]);
+  expect(rows.map((r) => r.nonce).sort()).toEqual([0, 1]);
+});
+
+it("a transfer whose nonce was used by another transaction is set aside, once, and grants carry on (D231)", async () => {
+  const a = await newUser();
+  const f = fakeChain({ mineOn: "never" });
+  await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  f.opts.mineOn = undefined;
+  f.useNonce(); // nonce 0 went to something else
   const alert = vi.fn(async () => {});
   const later = () => new Date(Date.now() + 3 * 60_000);
-  for (let i = 0; i < 2; i++)
-    await expect(ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { now: later, alert }))).rejects.toMatchObject({ code: "pending" });
+  expect(await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { now: later, alert }))).toMatchObject({ kind: "granted" });
+  expect(await ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { now: later, alert }))).toMatchObject({ kind: "granted" });
   expect(alert).toHaveBeenCalledOnce();
-  expect(await db.select().from(gasGrants)).toHaveLength(1);
+  const rows = await db.select().from(gasGrants);
+  expect(rows.find((r) => r.wallet === a.wallet.toLowerCase())).toMatchObject({ status: "needs_review", error: expect.stringMatching(/^dropped/) });
+  await expect(ensureGas(db, a, NEED, "hackathon_vote", deps(f.chain, { now: later }))).rejects.toMatchObject({ code: "review" });
+});
+
+it("a daily-build vote doesn't use up the person's deploy top-ups (D231)", async () => {
+  const u = await newUser();
+  const f = fakeChain();
+  const rule = (planKey: string) => ({ reason: "deploy" as const, targetWei: NEED, planKey, dayLimit: 3, scope: "person" as const });
+  for (let i = 0; i < 3; i++) {
+    f.balances.set(u.wallet.toLowerCase(), BigInt(0));
+    expect(await ensureGas(db, u, NEED, "deploy", deps(f.chain), rule(`p${i}`))).toMatchObject({ kind: "granted" });
+  }
+  f.balances.set(u.wallet.toLowerCase(), BigInt(0));
+  await expect(ensureGas(db, u, NEED, "deploy", deps(f.chain), rule("p3"))).rejects.toMatchObject({ code: "daily_limit" });
+  expect(await ensureGas(db, u, NEED, "deploy", deps(f.chain), rule("daily-vote:c1"))).toMatchObject({ kind: "granted" });
 });

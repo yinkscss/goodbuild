@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Ended sessions handled in one place; gas top-ups heal themselves (14 Dec 2026, D236, branch `claude/login-wallet-credits`)
+- Ended sessions: `src/lib/auth/session-expiry.ts` (fetch watch) + `resumeSession` in `magic-auth.tsx`; the sign-in sheet opens with "Sign in again" (`AuthApi.sessionEnded`, optional). No migration.
+- Gas: `grant.ts` re-signs stuck transfers at the same nonce (max 3), sets aside dropped ones, one retry per plan (`#2`), daily votes counted apart; `sponsorDeployFee(..., exactGas)` used by the daily build.
+- Tests: `grant.test.ts`, `deploy-grant.test.ts`, `session-expiry.test.ts`, `magic-auth.test.tsx`. **Not verified:** on Celo, on a real phone, against production rows (queries in D236).
+
 ## Login fix, wallets on the approval step, "Get your free credits" (12 Dec 2026, D231, branch `claude/login-wallet-and-credits`)
 - Sessions: a day-old session rotated in a Server Component signed people out. Now only rotated where the cookie can be written, with a 2-minute grace for the old cookie (`src/server/auth/service.ts`, `http.ts`).
 - Approval step 1 offers "Continue with email" and "Connect a wallet" (`vote-list.tsx`).

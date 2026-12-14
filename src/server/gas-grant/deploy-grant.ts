@@ -33,6 +33,9 @@ const GAS_PER_BYTE = 230;
 /** Headroom on the whole estimate. Email wallets add 30% to the gas they send (use-deploy.ts). */
 const MARGIN_NUM = BigInt(12);
 const MARGIN_DEN = BigInt(10);
+/** On an exact estimate: email wallets send 1.3 times it, plus a little room. */
+const EXACT_MARGIN_NUM = BigInt(15);
+const EXACT_MARGIN_DEN = BigInt(10);
 
 export interface DeployFeePlan {
   projectId: string;
@@ -105,13 +108,17 @@ export async function sponsorDeployFee(
   plan: DeployFeePlan,
   deps: GrantDeps,
   now = new Date(),
+  /** D231: the gas of the exact transaction, when the caller could estimate it. Covers it with an email wallet's 30% margin. */
+  exactGas?: bigint,
 ): Promise<SponsorResult> {
   try {
     if (plan.chainId !== 42220) return "skipped"; // mainnet only; Celo Sepolia has its faucet
     if (plan.steps.every((s) => plan.alreadyDeployed[s.name])) return "skipped"; // nothing left to send
     if (!deps.signer || !(await deployGrantsEnabled(db))) return "skipped";
     const { maxFeePerGas } = await deps.chain.fees();
-    const need = estimateDeployFeeWei(plan, maxFeePerGas);
+    const guess = estimateDeployFeeWei(plan, maxFeePerGas);
+    const exact = exactGas ? (exactGas * EXACT_MARGIN_NUM * maxFeePerGas) / EXACT_MARGIN_DEN : BigInt(0);
+    const need = exact > guess ? exact : guess;
     const rule = deployRule(plan, need, await hasBoughtCredits(db, user.id), now);
     const outcome = await ensureGas(db, { id: user.id, wallet: user.wallet as Address }, need, "deploy", { ...deps, now: () => now, waitMs: deps.waitMs ?? 20_000 }, rule);
     return outcome.kind === "enough" ? "enough" : "granted";
