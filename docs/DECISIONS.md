@@ -2755,3 +2755,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **The free-credits vote goes to GoodBuildIt only** (`goodBuildOnly` on `FlowstateVote`, the `prepare` request and `planFlowstateSupport`). The hackathon, invite and project-approval votes still split 50/50 with GoodCash (D222).
 - **Risk:** welcomes have no spending cap now. Each needs a GoodDollar-verified identity and an on-chain vote, and is paid once per identity. `WELCOME_CREDITS=0` or `FREE_POLICY=legacy` switches them off.
 - **Not verified:** a real sign-in that crosses the 24-hour rotation in production, a live FlowState vote with `goodBuildOnly`, and why the welcome stopped paying in production (the server wasn't reachable from this session, so the budget was the likely cause, not a confirmed one).
+
+### D232. Held 28-day build rewards are paid on a timer after a top-up (13 Dec 2026; amends D220, D225)
+
+**Decided by:** the owner ("add the job that pays everyone ... once topped").
+
+- **Why:** on 12 Dec the rewards wallet held 0.13 CELO, under the 0.1455 CELO a payout must hold for its network fee (D225), so 64 days for 55 people (₦26,350) were held as `wallet_low`. A held day was only paid when that person next opened their 28-day build page (D220), so anyone who didn't come back stayed unpaid after a top-up.
+- **What:** `repayAllHeld` pays every `day` row skipped as `wallet_low` or `day_cap`, oldest first, through `payDay` (same lock, nonce, price and idempotency). It stops at the first payout that isn't confirmed, so a still-short wallet costs one balance read per run and never strands a nonce. `startHeldPayoutSweep` (`src/server/daily-build/held-sweep.ts`) runs it every 5 minutes, 30 seconds after start. It is started from `instrumentation.ts` and runs only in a process with the rewards key (the web container), never in the worker.
+- **Not covered:** bonuses (vote, X follow, hackathon post) that hit an empty wallet are not saved, so they still pay only when the person repeats the action. `needs_review` rows are not retried.
