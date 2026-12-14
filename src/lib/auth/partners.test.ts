@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { goodDropsKey } from "./partners";
 
-describe("goodDropsKey (D232)", () => {
+describe("goodDropsKey (D234)", () => {
   it("uses GoodDrops' publishable key by default", () => {
     expect(goodDropsKey({})).toBe("pk_live_3A8445F456BBC2A6");
   });

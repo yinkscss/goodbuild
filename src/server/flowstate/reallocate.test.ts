@@ -65,7 +65,7 @@ describe("planReallocation", () => {
 });
 
 describe("goodcashRecipient", () => {
-  it("is off by default (D233): the streak vote goes 100% to GoodBuildIt, even with a recipient address set", () => {
+  it("is off by default (D235): the streak vote goes 100% to GoodBuildIt, even with a recipient address set", () => {
     expect(goodcashRecipient({})).toBeNull();
     expect(goodcashRecipient({ FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH })).toBeNull();
   });
@@ -129,7 +129,7 @@ describe("planDailyVote", () => {
     expect(plan.votes).toEqual([{ recipient: gbi, amount: n(10) }]);
   });
 
-  it("by default (D233) moves every point to GoodBuildIt, other projects and GoodCash to zero", async () => {
+  it("by default (D235) moves every point to GoodBuildIt, other projects and GoodCash to zero", async () => {
     const plan = await planDailyVote(client({ power: 10, votes: [[GOODCASH, 5], [gbi, 2]], goodcashActive: true }), wallet, { FLOWSTATE_GOODCASH_RECIPIENT: GOODCASH });
     expect(plan.status).toBe("ready");
     if (plan.status !== "ready") return;

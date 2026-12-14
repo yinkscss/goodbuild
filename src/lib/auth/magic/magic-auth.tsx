@@ -45,7 +45,7 @@ interface Connected {
   kind: "embedded" | "external";
   externalId?: ExternalWalletId;
   label: string;
-  /** For an email wallet: the Magic app (and so the Magic instance) it lives in (D232). */
+  /** For an email wallet: the Magic app (and so the Magic instance) it lives in (D234). */
   magicApp?: MagicApp;
 }
 
@@ -106,7 +106,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
     return () => void subscribers.delete(update);
   }, []);
 
-  /** One Magic instance per app, each made on first use, so normal visitors never load GoodDrops' frame (D232). */
+  /** One Magic instance per app, each made on first use, so normal visitors never load GoodDrops' frame (D234). */
   const magicRef = React.useRef<Partial<Record<MagicApp, Promise<MagicInstance>>>>({});
   /** The Magic app the current email attempt runs against. */
   const otpAppRef = React.useRef<MagicApp>("own");
@@ -301,7 +301,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
     async (wallet: Connected, attestation: Attestation) => {
       setPhase("signing");
       const client = walletClientFor(wallet.provider, wallet.address, wallet.chainId);
-      // Only our own Magic app can mint a DID token our server checks; a GoodDrops wallet signs SIWE alone (D232).
+      // Only our own Magic app can mint a DID token our server checks; a GoodDrops wallet signs SIWE alone (D234).
       const app = wallet.kind === "embedded" ? (wallet.magicApp ?? "own") : undefined;
       const magic = app === "own" ? await getMagic() : null;
       const signed = await signInWithEthereum({
@@ -515,7 +515,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
         }
         // Logged out of Magic even when the page never got the email wallet back, so the next email starts clean.
         if (embedded) await (await getMagic(app)).user.logout().catch(() => undefined);
-        // Either Magic frame this page opened is logged out too, so the next sign-in starts clean (D232).
+        // Either Magic frame this page opened is logged out too, so the next sign-in starts clean (D234).
         for (const other of ["own", "gooddrops"] as const)
           if (other !== app && magicRef.current[other]) await (await magicRef.current[other]).user.logout().catch(() => undefined);
         await wcRef.current?.disconnect().catch(() => undefined);
@@ -581,7 +581,7 @@ function MagicBridge({ publishableKey, goodDropsKey, children }: { publishableKe
         if (userRef.current) userRef.current = { ...userRef.current, ...patch };
       },
 
-      // Never for a GoodDrops wallet: it belongs to their Magic app, and their guide rules out key export (D232).
+      // Never for a GoodDrops wallet: it belongs to their Magic app, and their guide rules out key export (D234).
       exportKey: conn?.kind === "embedded" && conn.magicApp !== "gooddrops" ? async () => void (await (await getMagic()).user.revealEVMPrivateKey()) : undefined,
     };
   }, [conn, sessionChecked, user, phase, error, detected, getMagic, fail, signInWith, watch, ensureConnected, goodDropsKey]);

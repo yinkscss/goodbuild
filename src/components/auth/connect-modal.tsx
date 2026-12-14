@@ -63,7 +63,7 @@ function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolea
   const [code, setCode] = React.useState("");
   const [attested, setAttested] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
-  // "Continue with GoodDrops" (D232): the email form signs in with the person's GoodDrops wallet. Someone who came in
+  // "Continue with GoodDrops" (D234): the email form signs in with the person's GoodDrops wallet. Someone who came in
   // that way last time lands on it again.
   const [viaGoodDrops, setViaGoodDrops] = React.useState(() => Boolean(auth.goodDrops) && lastMagicApp() === "gooddrops");
   const attestRef = React.useRef<HTMLInputElement>(null);

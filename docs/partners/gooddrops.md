@@ -1,6 +1,6 @@
 # GoodDrops: shared Magic sign-in
 
-**Status (12 Dec 2026):** GoodBuild's side is built (D232). It can't be tested live until GoodDrops adds our domains to its Magic allowlist. GoodDrops' guide is `PARTNER_SHARED_LOGIN.md` in their public repo `Oshioke-Salaki/gooddropss`.
+**Status (12 Dec 2026):** GoodBuild's side is built (D234). It can't be tested live until GoodDrops adds our domains to its Magic allowlist. GoodDrops' guide is `PARTNER_SHARED_LOGIN.md` in their public repo `Oshioke-Salaki/gooddropss`.
 
 ## How it works
 - A Magic wallet belongs to the Magic app (publishable key) that created it. The same email gives two different wallets in two different apps. Linking accounts would give a GoodDrops player a second wallet that GoodDollar's face check can't verify, because the face is already used.
@@ -47,7 +47,7 @@
 6. Do one cash out.
 7. Testing before the merge needs GoodDrops to allow a `localhost` port or a preview host as well.
 
-## Votes (D233, owner's decision 14 Dec)
+## Votes (D235, owner's decision 14 Dec)
 - GoodDrops players get the same streak vote as everyone else: every build puts all their FlowState points on GoodBuildIt and sets every other project to 0, GoodDrops included.
 - The vote gates for credits and hackathon entries stay on during the campaign.
 - **This is not what the GoodDrops founder asked for.** Tell him before players join.

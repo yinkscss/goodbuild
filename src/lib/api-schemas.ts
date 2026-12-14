@@ -10,7 +10,7 @@ export const verifyBody = z.object({
   walletKind: z.enum(["embedded", "external"]),
   /** Magic DID token (D22). Required for walletKind "embedded" from our own Magic app; ignored otherwise. */
   didToken: z.string().min(20).max(8000).optional(),
-  /** Which Magic app made an email wallet (D232): ours, or GoodDrops' (shared sign-in). Defaults to ours. */
+  /** Which Magic app made an email wallet (D234): ours, or GoodDrops' (shared sign-in). Defaults to ours. */
   magicApp: z.enum(["own", "gooddrops"]).optional(),
   attestation: z
     .object({

@@ -2745,7 +2745,26 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Change:** both are removed for deploy, daily-vote and payment top-ups (`deploy-grant.ts`, `payment-grant.ts`, `daily-build/runtime.ts`). A top-up now fails only when the gas wallet is out of CELO (it alerts the owner then). Unchanged: the per-person daily count (3, or 10 for buyers), the per-action payment cap (`PAYMENT_MAX_FEE_WEI`), the vote's own limit, and the USDm limits for MiniPay.
 - **Risk:** a wrong fee estimate or a burst of requests can now drain the gas wallet. The low-balance alert is the only guard.
 
-### D232. "Continue with GoodDrops": shared Magic sign-in with GoodDrops' publishable key (12 Dec 2026; builds on D22, D196)
+### D231. Sessions survive rotation, wallets on the approval step, and "Get your free credits" (12 Dec 2026; amends D123, D125, D222)
+**Decided by:** owner ("people are having login issues", "allow them to connect with their wallets too", "40 credits if they are verified… this particular vote goes to only GoodBuild"), and chose in this session: welcomes outside the free budget, and everyone gets the full 40. Built by Claude.
+- **Login bug:** a session is rotated once it's a day old. Rotation revoked the old row at once, even where the new cookie couldn't be written. `/home`, `/p/[id]` and `/p/[id]/preview` render on the server (`currentSession()` in a Server Component), where setting a cookie throws and was swallowed. So anyone who came back after 24 hours (but within the 7-day session) was signed out on their first page load. Parallel API calls with the same day-old cookie had the same race: the first rotated, the rest got 401.
+- **Fix (`src/server/auth/service.ts`, `http.ts`):** `currentSession()` rotates only where the cookie can be written (route handlers, server actions); Server Components leave it for the next API call. A rotation now sets the old row's `revoked_at` to 2 minutes ahead (`SESSION_ROTATE_GRACE_SECONDS`) instead of now, so requests already in flight with the old cookie still work, and a row already rotated is never rotated again. Sign-out still sets `revoked_at` to now. No migration.
+- **Approval step 1** (`vote-list.tsx`) said "Connect your email" with one "Connect with email" button, though the sign-in pop-up already lists MetaMask, OKX, MiniPay/Valora and WalletConnect. It is now "Sign in" with "Continue with email" and "Connect a wallet". The same fix is applied to the hackathon community card and the vote dialog's error. External wallets can finish verify and the vote: the auth provider reconnects them (D120).
+- **Welcome credits:** 40 credits once per GoodDollar identity, as before (D123, D125), with two changes: the welcome no longer counts against the free budget (`FREE_BUDGET_CREDITS_PER_WEEK/MONTH` now cover refills and free planning only), and free AI used before 18 Nov is no longer taken off it. People whose earlier free AI used up the whole welcome (so no `welcome` ledger row was written) can now claim the full 40. People who got a partial welcome (a row exists) are not topped up.
+- **"Get your free credits" on Home** (`FreeCreditsCard welcomeOnly`): shown to anyone signed in who hasn't had the welcome. Not verified: the button runs GoodDollar's face check. Verified: the button opens the FlowState vote; a confirmed vote (or one already on-chain) posts the 40. It disappears once paid.
+- **The free-credits vote goes to GoodBuildIt only** (`goodBuildOnly` on `FlowstateVote`, the `prepare` request and `planFlowstateSupport`). The hackathon, invite and project-approval votes still split 50/50 with GoodCash (D222).
+- **Risk:** welcomes have no spending cap now. Each needs a GoodDollar-verified identity and an on-chain vote, and is paid once per identity. `WELCOME_CREDITS=0` or `FREE_POLICY=legacy` switches them off.
+- **Not verified:** a real sign-in that crosses the 24-hour rotation in production, a live FlowState vote with `goodBuildOnly`, and why the welcome stopped paying in production (the server wasn't reachable from this session, so the budget was the likely cause, not a confirmed one).
+
+### D232. Held 28-day build rewards are paid on a timer after a top-up (13 Dec 2026; amends D220, D225)
+
+**Decided by:** the owner ("add the job that pays everyone ... once topped").
+
+- **Why:** on 12 Dec the rewards wallet held 0.13 CELO, under the 0.1455 CELO a payout must hold for its network fee (D225), so 64 days for 55 people (₦26,350) were held as `wallet_low`. A held day was only paid when that person next opened their 28-day build page (D220), so anyone who didn't come back stayed unpaid after a top-up.
+- **What:** `repayAllHeld` pays every `day` row skipped as `wallet_low` or `day_cap`, oldest first, through `payDay` (same lock, nonce, price and idempotency). It stops at the first payout that isn't confirmed, so a still-short wallet costs one balance read per run and never strands a nonce. `startHeldPayoutSweep` (`src/server/daily-build/held-sweep.ts`) runs it every 5 minutes, 30 seconds after start. It is started from `instrumentation.ts` and runs only in a process with the rewards key (the web container), never in the worker.
+- **Not covered:** bonuses (vote, X follow, hackathon post) that hit an empty wallet are not saved, so they still pay only when the person repeats the action. `needs_review` rows are not retried.
+
+### D234. "Continue with GoodDrops": shared Magic sign-in with GoodDrops' publishable key (12 Dec 2026; builds on D22, D196)
 - **Decided by:** the owner, with the GoodDrops founder, for the GoodDrops × GoodBuild streak campaign (counter-proposal round 3, 9 Dec, https://claude.ai/artifact/9gbmKPHzVfnG5diRdcwC2W). The founder sent their publishable key and setup guide on 12 Dec. Built by Claude.
 - **Why shared sign-in and not account linking:**
   - A Magic wallet belongs to the Magic app that created it.
@@ -2770,7 +2789,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
   - "Continue with GoodBuild" on gooddrops.xyz also needs our publishable key and logo sent to them, and their two domains added to our Magic allowlist.
 - **Open, for the owner:** the founder's vote terms (Q-GD1 in OPEN_QUESTIONS.md).
 
-### D233. The 28-day streak vote goes 100% to GoodBuildIt; vote gates stay on during the GoodDrops campaign (14 Dec 2026; amends D208, D222's split for the streak path; answers Q-GD1)
+### D235. The 28-day streak vote goes 100% to GoodBuildIt; vote gates stay on during the GoodDrops campaign (14 Dec 2026; amends D208, D222's split for the streak path; answers Q-GD1)
 - **Decided by:** the owner (14 Dec 2026): "Same vote system as the streak. The votes should go to GoodBuild." When asked, they chose "100% to GoodBuildIt" and "keep the gates on".
 - **What:** each streak build still reallocates **all** of a verified person's FlowState points (D208), and every other project is still set to 0. That now includes GoodCash and GoodDrops.
   - All points go to GoodBuildIt. GoodCash no longer gets half.

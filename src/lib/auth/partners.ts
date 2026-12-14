@@ -1,5 +1,5 @@
 /**
- * Shared sign-in with partner apps that also use Magic (D232). A Magic wallet belongs to the Magic app (publishable
+ * Shared sign-in with partner apps that also use Magic (D234). A Magic wallet belongs to the Magic app (publishable
  * key) that created it, so a GoodDrops player who signed up there has no wallet in our Magic app. Instead of linking
  * accounts, "Continue with GoodDrops" runs a second Magic instance with GoodDrops' own publishable key: same email,
  * same wallet, and the GoodDollar face check that wallet already has. GoodDrops must list our domains on its Magic

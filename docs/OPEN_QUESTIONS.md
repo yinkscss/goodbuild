@@ -227,7 +227,7 @@ Claude audited the build screen and found 14 places where developer words, raw e
 - Claude's input: a one-line notice plus a "don't move my votes" opt-out would remove the main risk at little cost.
 
 ## Q-GD1. GoodDrops campaign vote terms (12 Dec 2026)
-**Answered 14 Dec 2026 (D233):** the streak vote stays as it is (all points, other projects set to 0) and now goes 100% to GoodBuildIt. The vote gates stay on. The GoodDrops founder still has to be told.
+**Answered 14 Dec 2026 (D235):** the streak vote stays as it is (all points, other projects set to 0) and now goes 100% to GoodBuildIt. The vote gates stay on. The GoodDrops founder still has to be told.
 The GoodDrops founder asked for two things.
 
 **1. "Neither app ever moves votes a person already gave to another project."**

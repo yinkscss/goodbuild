@@ -162,7 +162,7 @@ describe("connect modal", () => {
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz");
   });
 
-  it("offers Continue with GoodDrops and sends the code through GoodDrops' Magic app (D232)", async () => {
+  it("offers Continue with GoodDrops and sends the code through GoodDrops' Magic app (D234)", async () => {
     localStorage.clear();
     const auth = makeAuth({ goodDrops: true });
     await openModal(auth);

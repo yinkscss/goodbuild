@@ -28,7 +28,7 @@ export const GOODCASH_RECIPIENT = GOODCASH_PARTNER as Address;
  * address gives null, and the plan is 100% GoodBuildIt.
  */
 export function goodcashRecipient(env: Record<string, string | undefined> = process.env): Address | null {
-  // D233: the streak vote goes 100% to GoodBuildIt. The 50/50 split with GoodCash comes back only with
+  // D235: the streak vote goes 100% to GoodBuildIt. The 50/50 split with GoodCash comes back only with
   // DAILY_VOTE_SPLIT_GOODCASH=on, so a leftover FLOWSTATE_GOODCASH_RECIPIENT can't turn it on by itself.
   if (env.DAILY_VOTE_SPLIT_GOODCASH !== "on") return null;
   const v = env.FLOWSTATE_GOODCASH_RECIPIENT?.trim();
@@ -55,7 +55,7 @@ export interface Reallocation {
   unchanged: boolean;
 }
 
-/** All points to GoodBuildIt (D233), or half each with GoodCash when the split is on, and every other allocation to zero. */
+/** All points to GoodBuildIt (D235), or half each with GoodCash when the split is on, and every other allocation to zero. */
 export function planReallocation(input: ReallocationInput): Reallocation {
   const { power, goodcash } = input;
   const gbi = lc(GOODBUILDIT_RECIPIENT);

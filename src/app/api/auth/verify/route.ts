@@ -30,7 +30,7 @@ export async function POST(request: Request) {
     });
 
     // Email wallets from our Magic app (D22) must also present a DID token for this exact sign-in. A GoodDrops wallet
-    // (D232) was made by GoodDrops' Magic app, which our secret key can't look up, so like any external wallet it is
+    // (D234) was made by GoodDrops' Magic app, which our secret key can't look up, so like any external wallet it is
     // proven by the SIWE signature alone. We get no email for it, and the kind only changes labels and fee handling.
     const own = body.walletKind === "embedded" && body.magicApp !== "gooddrops";
     if (own) assertMagicLogin({ didToken: body.didToken, message: body.message, address });
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     const db = await getDb();
     const walletKind = body.walletKind === "embedded" && !own ? "gooddrops" : body.walletKind;
     let user = await signInUser(db, { wallet: address, walletKind, email, attestation: body.attestation });
-    // A GoodDrops wallet is usually already face-verified with GoodDollar (D232): read that from Celo now, so the
+    // A GoodDrops wallet is usually already face-verified with GoodDollar (D234): read that from Celo now, so the
     // person shows as verified straight away instead of after pressing Verify. Never blocks sign-in.
     if (walletKind === "gooddrops" && !user.verifiedAt) {
       const verified = await Promise.race([syncGoodId(db, user), new Promise<false>((r) => setTimeout(() => r(false), 5000))]).catch(() => false);

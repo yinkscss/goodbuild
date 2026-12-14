@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { getAddress, keccak256, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
@@ -18,7 +18,7 @@ import type { Completion } from "./contract";
 import { personalise } from "./rename";
 import { dailyCatalogFor } from "./catalog";
 import { dailyModuleFiles } from "./contract-modules";
-import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayCapSkipped, startDay, type DailyTx } from "./service";
+import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayAllHeld, repayCapSkipped, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
@@ -250,6 +250,23 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       const topped = { ...chain(), fees, balances: async () => ({ celoWei: BigInt(15e18), gdWei: BigInt(10) ** BigInt(24) }) };
       const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: topped, price: async () => 0.153, env: ENV });
       expect(paid.status).toBe("confirmed");
+    });
+
+    it("pays everyone's held days after a top-up, without them coming back, and stops while the wallet is short (D232)", async () => {
+      const a = await counted();
+      const b = await counted();
+      const short = { ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(0) }) };
+      for (const c of [a, b]) expect((await payDay(db, c.id, { signer: rewardSigner, chain: short, price: async () => 0.153, env: ENV })).reason).toBe("wallet_low");
+      const stillShort = await repayAllHeld(db, { signer: rewardSigner, chain: short, price: async () => 0.153, env: ENV });
+      expect(stillShort).toMatchObject({ paid: 0, stopped: "wallet_low" });
+      expect(short.sent).toHaveLength(0);
+      const topped = { ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(10) ** BigInt(24) }) };
+      const r = await repayAllHeld(db, { signer: rewardSigner, chain: topped, price: async () => 0.153, env: ENV });
+      expect(r.stopped).toBeNull();
+      expect(r.paid).toBeGreaterThanOrEqual(2);
+      const rows = await db.select().from(dailyRewards).where(inArray(dailyRewards.completionId, [a.id, b.id]));
+      expect(rows.map((x) => x.status)).toEqual(["confirmed", "confirmed"]);
+      expect((await repayAllHeld(db, { signer: rewardSigner, chain: topped, price: async () => 0.153, env: ENV })).paid).toBe(0);
     });
 
     it("pays a day the old day limit skipped, once", async () => {

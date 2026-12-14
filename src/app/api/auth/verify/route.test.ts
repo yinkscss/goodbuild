@@ -40,7 +40,7 @@ describe("POST /api/auth/verify", () => {
     expect(mocks.signInUser).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ walletKind: "embedded", email: "ada@example.com" }));
   });
 
-  it("signs a GoodDrops wallet in on its SIWE signature alone, stored as a GoodDrops wallet (D232)", async () => {
+  it("signs a GoodDrops wallet in on its SIWE signature alone, stored as a GoodDrops wallet (D234)", async () => {
     const res = await post({ walletKind: "embedded", magicApp: "gooddrops" });
     expect(res.status).toBe(200);
     expect(mocks.assertMagicLogin).not.toHaveBeenCalled();
