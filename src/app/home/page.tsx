@@ -6,6 +6,7 @@ import { Greeting, HomePrompt, HomePromptProvider, NewBuildButton } from "@/comp
 import { ProjectGrid, ProjectGridSkeleton, ProjectsEmpty, ProjectsError } from "@/components/home/projects";
 import { InviteFriendsCard } from "@/components/referral/invite-card";
 import { TodayBuildCard } from "@/components/daily/today-card";
+import { CheckInCard } from "@/components/credits/check-in-card";
 import { FreeCreditsCard } from "@/components/credits/free-credits-card";
 import { StartCredits } from "@/components/credits/start-credits";
 import { getCredits, needsStartCredits } from "@/server/credits";
@@ -27,6 +28,10 @@ export default function HomePage() {
         {/* D231: "Get your free credits" for anyone who hasn't had the 40-credit welcome. Hidden once it's paid. */}
         <div className="mb-8 empty:hidden">
           <FreeCreditsCard welcomeOnly />
+        </div>
+        {/* D240: verified people who were never counted on the GoodDollar Builders board, once. */}
+        <div className="mb-8 empty:hidden">
+          <CheckInCard />
         </div>
         <Greeting />
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">

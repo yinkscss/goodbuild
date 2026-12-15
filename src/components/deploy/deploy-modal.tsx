@@ -810,7 +810,7 @@ export function DeployModal({
 
         <div className="mt-6 flex flex-wrap items-center justify-between gap-3">
           <p className="text-xs text-grey-600">
-            {state.stage === "done" ? "You can find these addresses in the Contract tab." : (state.plan?.chainId ?? chainId) === 42220 ? "You pay the network fee in CELO." : "Testnet deploys are free of real money."}
+            {state.stage === "done" && state.checkin === "asking" ? "One more tap in your wallet records this launch with GoodBuild." : state.stage === "done" ? "You can find these addresses in the Contract tab." : (state.plan?.chainId ?? chainId) === 42220 ? "You pay the network fee in CELO." : "Testnet deploys are free of real money."}
           </p>
           {state.stage === "done" ? (
             <div className="flex gap-2">
