@@ -20,6 +20,8 @@ export interface PreviewBuild {
   assetIds?: Set<string>;
   /** A share link's preview (D239): served only while that link still works, checked on every request. */
   shareCode?: string;
+  /** When the build started, in order: a build that started earlier never replaces one that started later. */
+  seq: number;
   bytes: number;
   builtAt: number;
   usedAt: number;
@@ -45,7 +47,7 @@ function evict(now: number) {
   }
 }
 
-export function putPreview(token: string, projectId: string, buildId: string, files: PublishedFile[], now = Date.now(), share?: { code: string; assetIds: string[] }): PreviewBuild {
+export function putPreview(token: string, projectId: string, buildId: string, files: PublishedFile[], now = Date.now(), share?: { code: string; assetIds: string[] }, seq = 0): PreviewBuild {
   const build: PreviewBuild = {
     projectId,
     buildId,
@@ -53,6 +55,7 @@ export function putPreview(token: string, projectId: string, buildId: string, fi
     bytes: files.reduce((sum, f) => sum + f.bytes.length, 0),
     builtAt: now,
     usedAt: now,
+    seq,
     ...(share ? { assetIds: new Set(share.assetIds), shareCode: share.code } : {}),
   };
   store.set(token, build);

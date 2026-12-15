@@ -132,6 +132,29 @@ describe("buildPreview", { timeout: 60_000 }, () => {
     expect(getPreview(previewToken(project.id))).toBeUndefined();
   });
 
+  it("builds once for visitors who open the same shared link at the same time", async () => {
+    const shared = { ...starterFiles(), "src/App.tsx": "export default function App() { return <main>Busy</main>; }\n" };
+    const build = vi.fn(buildPublishedApp);
+    await Promise.all([1, 2, 3].map(() => buildSharedPreview(db, project, "AbCdEfGh_123", shared, "localhost:3000", "localhost", { build })));
+    expect(build).toHaveBeenCalledTimes(1);
+  });
+
+  it("never lets an older build that finishes late replace a newer one", async () => {
+    const v1 = { ...starterFiles(), "src/App.tsx": "export default function App() { return <main>Old v1</main>; }\n" };
+    const v2 = { ...starterFiles(), "src/App.tsx": "export default function App() { return <main>New v2</main>; }\n" };
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const slow: typeof buildPublishedApp = async (input) => {
+      await gate;
+      return buildPublishedApp(input);
+    };
+    const older = buildSharedPreview(db, project, "AbCdEfGh_123", v1, "localhost:3000", "localhost", { build: slow });
+    const newer = await buildSharedPreview(db, project, "AbCdEfGh_123", v2, "localhost:3000", "localhost");
+    release();
+    await older;
+    expect(getPreview(sharePreviewToken("AbCdEfGh_123"))?.buildId).toBe(newer.buildId);
+  });
+
   it("has nothing to build before the first build", async () => {
     await saveFiles(db, project.id, { "public/index.html": "<html>" });
     await expect(buildPreview(db, project, "localhost:3000", "localhost")).rejects.toThrow(/no app to preview/);

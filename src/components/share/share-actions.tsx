@@ -7,6 +7,7 @@ import { Loader2, Play } from "lucide-react";
 import { useSendGate } from "@/components/auth/send-gate";
 import { ActionButton, Button } from "@/components/ui/button";
 import { useAuth } from "@/lib/auth/context";
+import { takePendingPrompt } from "@/lib/pending-prompt";
 import { PENDING_REMIX_KEY } from "@/lib/share";
 
 const REMIX_ERRORS: Record<string, string> = {
@@ -76,6 +77,8 @@ export function RemixAction({ code, ownProjectId }: { code: string; ownProjectId
     if (auth.user) return void remix();
     try {
       window.sessionStorage.setItem(PENDING_REMIX_KEY, code);
+      // The last thing they chose wins: a prompt saved earlier must not also start a project after sign-in.
+      takePendingPrompt();
     } catch {
       // Private mode: they tap Remix again after signing in.
     }

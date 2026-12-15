@@ -114,13 +114,18 @@ function manifestStrings(content: string): string[] {
   } catch {
     return [content];
   }
+  // A loop, not recursion: a deeply nested plan must not overflow the stack and fail the remix.
   const out: string[] = [];
-  const walk = (v: unknown) => {
+  const stack: unknown[] = [parsed];
+  while (stack.length) {
+    const v = stack.pop();
     if (typeof v === "string") out.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
-  };
-  walk(parsed);
+    else if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
+    else if (v && typeof v === "object") {
+      const values = Object.values(v);
+      for (let i = values.length - 1; i >= 0; i--) stack.push(values[i]);
+    }
+  }
   return out;
 }
 

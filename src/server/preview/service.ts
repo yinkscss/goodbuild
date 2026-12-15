@@ -93,17 +93,41 @@ async function buildFiles(db: Db, project: Pick<Project, "id" | "name" | "chainI
   const cached = getPreview(token);
   if (cached && cached.buildId === buildId && cached.projectId === project.id) return { ...info, rebuilt: false };
 
+  // The same build already running (several visitors opening one share link at once): wait for it instead of bundling again.
+  const key = `${token}:${buildId}`;
+  const running = inflight.get(key);
+  if (running) {
+    await running;
+    return { ...info, rebuilt: true };
+  }
+  const seq = ++buildCounter.n;
+  const job = (async () => {
+    try {
+      // No assets: the preview host serves uploads straight from the asset store. No WalletConnect and
+      // no data id, like the Sandpack preview: browser wallets only, and saved data stays in the browser.
+      const built = await (deps.build ?? buildPublishedApp)({ files, assets: [], title: project.name, hasUndeployedContracts: false, preview: { bridge: previewBridge } });
+      // A build that started earlier (an older version) must not replace one that started later.
+      const current = getPreview(token);
+      if (!current || current.seq <= seq) putPreview(token, project.id, buildId, built, Date.now(), deps.share, seq);
+    } catch (error) {
+      if (error instanceof PublishBuildError) throw new PreviewBuildError(error.message, error.details);
+      throw error;
+    }
+  })();
+  inflight.set(key, job);
   try {
-    // No assets: the preview host serves uploads straight from the asset store. No WalletConnect and
-    // no data id, like the Sandpack preview: browser wallets only, and saved data stays in the browser.
-    const built = await (deps.build ?? buildPublishedApp)({ files, assets: [], title: project.name, hasUndeployedContracts: false, preview: { bridge: previewBridge } });
-    putPreview(token, project.id, buildId, built, Date.now(), deps.share);
-  } catch (error) {
-    if (error instanceof PublishBuildError) throw new PreviewBuildError(error.message, error.details);
-    throw error;
+    await job;
+  } finally {
+    // Gone on success and on failure, so a failed build can be tried again.
+    inflight.delete(key);
   }
   return { ...info, rebuilt: true };
 }
+
+// On globalThis like the cache: one map however many times Next loads this module.
+const shared = globalThis as { __gbPreviewBuilds?: Map<string, Promise<void>>; __gbPreviewSeq?: { n: number } };
+const inflight: Map<string, Promise<void>> = (shared.__gbPreviewBuilds ??= new Map());
+const buildCounter: { n: number } = (shared.__gbPreviewSeq ??= { n: 0 });
 
 /**
  * Headers for a preview file. Like a published app's, except that the workspace may frame it, and
