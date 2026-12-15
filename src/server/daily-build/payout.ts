@@ -22,6 +22,8 @@ export interface RewardSigner {
 
 export interface RewardChain {
   pendingNonce(address: Address): Promise<number>;
+  /** How many of this wallet's transactions are mined (D240). Optional: without it every signed payout counts as unmined. */
+  minedNonce?(address: Address): Promise<number>;
   fees(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
   broadcast(raw: Hex): Promise<Hex>;
   /** "success" | "reverted" once mined, null while not mined (or not found). */
@@ -47,6 +49,7 @@ export function loadRewardSigner(path = process.env.REWARDS_WALLET_KEY_FILE || D
 export function viemRewardChain(client: PublicClient = createPublicClient({ chain: celo, transport: http(process.env.CELO_RPC_URL || undefined) }) as PublicClient): RewardChain {
   return {
     pendingNonce: (address) => client.getTransactionCount({ address, blockTag: "pending" }),
+    minedNonce: (address) => client.getTransactionCount({ address, blockTag: "latest" }),
     fees: async () => {
       const f = await client.estimateFeesPerGas();
       return { maxFeePerGas: f.maxFeePerGas ?? BigInt(0), maxPriorityFeePerGas: f.maxPriorityFeePerGas ?? BigInt(0) };

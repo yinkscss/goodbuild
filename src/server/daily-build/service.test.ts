@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { getAddress, keccak256, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
@@ -249,6 +249,38 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(short.sent).toHaveLength(0);
       const topped = { ...chain(), fees, balances: async () => ({ celoWei: BigInt(15e18), gdWei: BigInt(10) ** BigInt(24) }) };
       const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: topped, price: async () => 0.153, env: ENV });
+      expect(paid.status).toBe("confirmed");
+    });
+
+    it("keeps CELO and G$ for payouts signed but not yet mined (D240)", async () => {
+      // 15 Dec 2026: payout 867 was signed against CELO the payout before it then spent on its fee.
+      const fees = async () => ({ maxFeePerGas: BigInt(242.5e9), maxPriorityFeePerGas: BigInt(2.5e9) });
+      const fee = BigInt(500_000) * ((BigInt(242.5e9) * BigInt(12)) / BigInt(10));
+      const before = await counted();
+      const [{ n }] = await db.select({ n: sql<number>`coalesce(max(${dailyRewards.nonce}), 0)` }).from(dailyRewards);
+      const pendingNonce = n + 1;
+      await db.insert(dailyRewards).values({ idempotencyKey: `test:${hash()}`, completionId: before.id, userId: before.userId, root: before.root, gdDay: before.gdDay, wallet: before.wallet, naira: 250, amountWei: (BigInt(3000) * BigInt(10) ** BigInt(18)).toString(), ngnPerGd: "0.153", status: "signed", nonce: pendingNonce, rawTx: "0x02aa", txHash: hash() });
+      const c = await counted();
+      const wallet = (celoWei: bigint, gdWei: bigint, mined: number) => ({ ...chain(), fees, pendingNonce: async () => pendingNonce + 1, minedNonce: async () => mined, balances: async () => ({ celoWei, gdWei }) });
+      const plenty = BigInt(10) ** BigInt(24);
+      // One fee's CELO isn't enough while another payout is still waiting to be mined.
+      const oneFee = wallet(fee + BigInt(1), plenty, pendingNonce);
+      expect(await payDay(db, c.id, { signer: rewardSigner, chain: oneFee, price: async () => 0.153, env: ENV })).toMatchObject({ status: "skipped", reason: "wallet_low" });
+      expect(oneFee.sent).toHaveLength(0);
+      // Nor is G$ that only covers this payout and not the one ahead of it.
+      expect((await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: wallet(fee * BigInt(3), BigInt(3000) * BigInt(10) ** BigInt(18), pendingNonce), price: async () => 0.153, env: ENV }))[0].reason).toBe("wallet_low");
+      // Once the chain has mined it, it no longer counts.
+      const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: wallet(fee + BigInt(1), plenty, pendingNonce + 1), price: async () => 0.153, env: ENV });
+      expect(paid.status).toBe("confirmed");
+      await db.update(dailyRewards).set({ status: "confirmed" }).where(eq(dailyRewards.nonce, pendingNonce));
+    });
+
+    it("holds a payout when the wallet's balance can't be read (D240)", async () => {
+      const c = await counted();
+      const unreadable = { ...chain(), balances: async (): Promise<{ celoWei: bigint; gdWei: bigint }> => { throw new Error("rate limited"); } };
+      expect(await payDay(db, c.id, { signer: rewardSigner, chain: unreadable, price: async () => 0.153, env: ENV })).toMatchObject({ status: "skipped", reason: "wallet_low" });
+      expect(unreadable.sent).toHaveLength(0);
+      const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: chain(), price: async () => 0.153, env: ENV });
       expect(paid.status).toBe("confirmed");
     });
 
