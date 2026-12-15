@@ -76,7 +76,7 @@ async function settle(db: Db, id: string, hash: Hex, chain: Pick<RewardChain, "s
 }
 
 /**
- * The owner's Telegram line for a payout the chain keeps refusing (D240). When the rewards wallet holds less CELO than
+ * The owner's Telegram line for a payout the chain keeps refusing (D241). When the rewards wallet holds less CELO than
  * the stuck transaction's own most fee (its gas × max fee, plus value), that is the cause, whatever words the node
  * used ("Missing or invalid parameters" on forno, 15 Dec 2026): say so, with what to send. Anything else, or a
  * balance that can't be read, keeps the node's words.

@@ -601,7 +601,7 @@ export const HELD_REASONS = ["day_cap", "wallet_low"];
  * signed without the fee's CELO is refused by Celo and holds up every later one (8 Dec 2026, D225), so it waits as
  * `wallet_low` instead and is paid on a later try.
  *
- * D240: payouts already signed but not yet mined still need their own G$ and fee CELO when they land, and the balance
+ * D241: payouts already signed but not yet mined still need their own G$ and fee CELO when they land, and the balance
  * the chain reports doesn't count them yet. So the check covers them too: this payout's G$ plus theirs, and one fee
  * per payout including this one. 15 Dec 2026: 24 held payouts went out in a minute after a G$ top-up, and payout 867
  * was signed against CELO the one before it then spent. A balance that can't be read now holds the payout as well.

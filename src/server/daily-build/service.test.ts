@@ -252,7 +252,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(paid.status).toBe("confirmed");
     });
 
-    it("keeps CELO and G$ for payouts signed but not yet mined (D240)", async () => {
+    it("keeps CELO and G$ for payouts signed but not yet mined (D241)", async () => {
       // 15 Dec 2026: payout 867 was signed against CELO the payout before it then spent on its fee.
       const fees = async () => ({ maxFeePerGas: BigInt(242.5e9), maxPriorityFeePerGas: BigInt(2.5e9) });
       const fee = BigInt(500_000) * ((BigInt(242.5e9) * BigInt(12)) / BigInt(10));
@@ -275,7 +275,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       await db.update(dailyRewards).set({ status: "confirmed" }).where(eq(dailyRewards.nonce, pendingNonce));
     });
 
-    it("holds a payout when the wallet's balance can't be read (D240)", async () => {
+    it("holds a payout when the wallet's balance can't be read (D241)", async () => {
       const c = await counted();
       const unreadable = { ...chain(), balances: async (): Promise<{ celoWei: bigint; gdWei: bigint }> => { throw new Error("rate limited"); } };
       expect(await payDay(db, c.id, { signer: rewardSigner, chain: unreadable, price: async () => 0.153, env: ENV })).toMatchObject({ status: "skipped", reason: "wallet_low" });

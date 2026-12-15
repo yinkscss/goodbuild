@@ -102,7 +102,7 @@ describe("resendStuckPayouts (D225)", () => {
   });
 });
 
-describe("payoutFailureAlert (D240)", () => {
+describe("payoutFailureAlert (D241)", () => {
   const wallet = privateKeyToAccount(generatePrivateKey());
   // Payout 867 as signed on 15 Dec 2026: gas 500,000 at up to 291 gwei, so 0.1455 CELO must be on hand.
   const stuck = async () => ({ nonce: 867, error: "Missing or invalid parameters.", rawTx: await wallet.signTransaction({ type: "eip1559", chainId: celo.id, to: wallet.address, nonce: 867, gas: BigInt(500_000), maxFeePerGas: BigInt(291e9), maxPriorityFeePerGas: BigInt(25e8), value: BigInt(0) }) });

@@ -22,7 +22,7 @@ export interface RewardSigner {
 
 export interface RewardChain {
   pendingNonce(address: Address): Promise<number>;
-  /** How many of this wallet's transactions are mined (D240). Optional: without it every signed payout counts as unmined. */
+  /** How many of this wallet's transactions are mined (D241). Optional: without it every signed payout counts as unmined. */
   minedNonce?(address: Address): Promise<number>;
   fees(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }>;
   broadcast(raw: Hex): Promise<Hex>;
