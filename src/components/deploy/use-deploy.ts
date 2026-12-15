@@ -13,6 +13,7 @@ import { checkSentTx } from "@/lib/deploy/reconcile";
 import { runDeploy, SIMULATE_TIMEOUT_MS, StepFailure, usesGoodDollar, withDeadline, type DeployEvent, type DeployProgress, type Plan, type PlanStep, type StepPart, type StepPhase } from "@/lib/deploy/run";
 import { simulateCreation } from "@/lib/deploy/simulate";
 import { proxyAdminAbi } from "@/lib/deploy/upgradeable";
+import { useClaimCheckIn } from "@/components/credits/use-claim-checkin";
 
 export type DeployStage = "idle" | "preparing" | "ready" | "running" | "done" | "error";
 
@@ -47,6 +48,8 @@ export interface DeployState {
   evmVersion: "cancun" | "paris";
   /** True when the plan uses GoodBuild's test G$, so the modal offers its faucet (Celo Sepolia). */
   needsTestGd: boolean;
+  /** After a mainnet deploy, the wallet's one-tap check-in with GoodBuild (D240): "asking" while it waits. Never blocks anything. */
+  checkin?: "asking" | null;
 }
 
 const initial: DeployState = { stage: "idle", plan: null, steps: [], feeCelo: null, error: null, evmVersion: "cancun", needsTestGd: false };
@@ -68,6 +71,7 @@ interface ServerPlan extends Plan {
  */
 export function useDeploy({ projectId, chainId, onDeployed }: { projectId: string; chainId: number; onDeployed: (deployed: string[]) => void }) {
   const auth = useAuth();
+  const checkIn = useClaimCheckIn();
   const [state, setState] = React.useState<DeployState>(initial);
   const planRef = React.useRef<ServerPlan | null>(null);
   const progressRef = React.useRef<DeployProgress>({ deployed: {}, sent: {}, nonces: {} });
@@ -188,9 +192,12 @@ export function useDeploy({ projectId, chainId, onDeployed }: { projectId: strin
         },
         progressRef.current,
       );
-      setState((s) => ({ ...s, stage: "done" }));
+      const mainnet = plan.chainId === 42220;
+      setState((s) => ({ ...s, stage: "done", checkin: mainnet ? "asking" : null }));
       onDeployed(plan.steps.map((s) => s.name));
       void pollVerification(projectId, plan, deployed, setState);
+      // D240: a deploy creates a new contract, which the S5 dashboard can't see. One check-in from the same wallet counts it.
+      if (mainnet) void checkIn("deploy").finally(() => setState((s) => ({ ...s, checkin: null })));
     } catch (e) {
       // Finished contracts are saved and their addresses are in the project files, so refresh those.
       if (Object.keys(progressRef.current.deployed).length) onDeployed([]);
@@ -202,7 +209,7 @@ export function useDeploy({ projectId, chainId, onDeployed }: { projectId: strin
         setState((s) => ({ ...s, stage: "error", error: { ...err, at: "wallet", logs: [...logsRef.current, String(e)], opcodes: [] } }));
       }
     }
-  }, [auth, projectId, log, onDeployed]);
+  }, [auth, projectId, log, onDeployed, checkIn]);
 
   const reset = React.useCallback(() => {
     planRef.current = null;

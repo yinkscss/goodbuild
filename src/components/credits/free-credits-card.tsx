@@ -104,12 +104,14 @@ export function FreeCreditsCard({
     // retries a grant that failed, and says why if it still can't be paid.
     const res = await fetch("/api/account/goodid", { method: "POST", credentials: "same-origin" }).catch(() => null);
     const body = res ? ((await res.json().catch(() => ({}))) as { welcomeError?: string; needsVote?: boolean }) : {};
-    // Still waiting for the FlowState vote (D125): the card itself shows that step next.
+    // Still waiting for the FlowState vote (D125): the card itself shows that step next, and checks in after the vote.
     if (body.needsVote) setNote(null);
     else setNote(body.welcomeError ? { text: body.welcomeError, tone: "error" } : { text: "You're verified. Your free credits are in your balance.", tone: "ok" });
     await refresh();
     await onChange?.();
-  }, [onChange, refresh]);
+    // D240: no vote step, so check in now. After the credits, so it never holds them up.
+    if (!body.needsVote) await checkIn("verified");
+  }, [onChange, refresh, checkIn]);
 
   /** The vote landed on-chain: claim the welcome credits it unlocks (D125). */
   const afterVote = React.useCallback(async () => {
