@@ -40,7 +40,7 @@ const CELO_CHAIN_ID = 42220;
 /** Lock ids for pg_advisory_xact_lock. Arbitrary, but fixed and unique to this module. */
 const LOCK_GRANTS = 4_104_201;
 
-export type GrantReason = "hackathon_vote" | "deploy" | "payment" | "fee_coin";
+export type GrantReason = "hackathon_vote" | "deploy" | "payment" | "fee_coin" | "checkin";
 
 /** What differs between a vote grant and a deploy grant. Everything else (lock, nonce, signing) is shared. */
 export interface GrantRule {
