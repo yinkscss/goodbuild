@@ -22,6 +22,7 @@ import { availableMicro } from "@/server/credits/available";
 import { getCredits } from "@/server/credits";
 import { contractState } from "@/server/deploy/contract-state";
 import { getOwnedProject } from "@/server/projects";
+import { originalShareCode } from "@/server/share";
 
 export interface WorkspaceMessage {
   id: string;
@@ -33,7 +34,19 @@ export interface WorkspaceMessage {
 }
 
 export interface WorkspaceState {
-  project: { id: string; name: string; status: string; chainId: number; currentVersion: number; building: boolean; upgradeable: boolean; templateId?: string | null; displayKind?: DeliveryPlan["displayKind"] };
+  project: {
+    id: string;
+    name: string;
+    status: string;
+    chainId: number;
+    currentVersion: number;
+    building: boolean;
+    upgradeable: boolean;
+    templateId?: string | null;
+    displayKind?: DeliveryPlan["displayKind"];
+    /** D238: the app this one was remixed from, and its link while the original is still shared. */
+    remixOf?: { name: string; creator: string | null; code: string | null } | null;
+  };
   files: Record<string, string>;
   messages: WorkspaceMessage[];
   versions: Array<{ number: number; summary: string; createdAt: string; revertedFrom: number | null }>;
@@ -94,6 +107,7 @@ export async function workspaceState(db: Db, projectId: string, ownerId: string)
       building: Boolean(project.turnStartedAt),
       upgradeable: contracts.upgradeable,
       templateId: project.templateId,
+      remixOf: project.remixOfName ? { name: project.remixOfName, creator: project.remixOfCreator, code: await originalShareCode(db, project.remixOfProjectId) } : null,
     },
     files,
     delivery,

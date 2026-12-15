@@ -28,8 +28,20 @@ const LABEL = "goodbuild/preview-host/v1";
  * Derived with a key of its own, never the raw session secret, and not guessable from the project id.
  */
 export function previewToken(projectId: string): string {
-  const key = createHmac("sha256", Buffer.from(sessionSecret())).update(LABEL).digest();
-  return createHmac("sha256", key).update(projectId).digest("hex").slice(0, 32);
+  return derivedToken(LABEL, projectId);
+}
+
+/**
+ * A share link's preview host token (D238): its own origin, apart from the owner's preview, so a
+ * visitor's browser never shares storage or wallet permission with the owner's workspace preview.
+ */
+export function sharePreviewToken(code: string): string {
+  return derivedToken("goodbuild/share-preview/v1", code);
+}
+
+function derivedToken(label: string, value: string): string {
+  const key = createHmac("sha256", Buffer.from(sessionSecret())).update(label).digest();
+  return createHmac("sha256", key).update(value).digest("hex").slice(0, 32);
 }
 
 export class PreviewBuildError extends Error {
@@ -59,11 +71,21 @@ function buildIdOf(files: Record<string, string>): string {
 
 /** Build the project's saved files (or reuse the build of the same files) and say where it is served. */
 export async function buildPreview(db: Db, project: Pick<Project, "id" | "name" | "chainId">, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp } = {}): Promise<PreviewInfo> {
-  const saved = await loadFiles(db, project.id);
+  return buildFiles(db, project, await loadFiles(db, project.id), previewToken(project.id), requestHost, domain, deps);
+}
+
+/**
+ * Build a shared version for its share page (D238): the files the owner shared, with the original's deployed
+ * addresses, so a visitor tries the real app. Served from the share link's own preview host.
+ */
+export async function buildSharedPreview(db: Db, project: Pick<Project, "id" | "name" | "chainId">, code: string, files: Record<string, string>, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp } = {}): Promise<PreviewInfo> {
+  return buildFiles(db, project, files, sharePreviewToken(code), requestHost, domain, deps);
+}
+
+async function buildFiles(db: Db, project: Pick<Project, "id" | "name" | "chainId">, saved: Record<string, string>, token: string, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp }): Promise<PreviewInfo> {
   if (!("src/App.tsx" in saved)) throw new PreviewBuildError("This project has no app to preview yet.");
   // The same files publishing builds: deployed addresses and today's wallet and data helpers.
   const files = withCurrentWalletHelpers(withCurrentDataHelpers(await withCurrentAddresses(db, project.id, saved)), project.chainId);
-  const token = previewToken(project.id);
   const url = publishedAppUrl(previewLabel(token), requestHost, domain);
   const buildId = buildIdOf(files);
   const info = { url: `${url}/?b=${buildId}`, origin: new URL(url).origin, buildId };

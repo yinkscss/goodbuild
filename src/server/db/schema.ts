@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, boolean, check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 /**
  * Stage 1 schema (D8: project code and chat in our DB; app data on-chain).
@@ -73,6 +73,11 @@ export const projects = pgTable(
     turnStartedAt: timestamp("turn_started_at", { withTimezone: true }),
     /** Rolling conversation memory for the agent (src/server/agent/memory.ts). */
     memory: jsonb("memory").$type<{ summary: string; decisions: string[]; upTo: number }>(),
+    /** D238: the shared project this one was remixed from. Null once the original is deleted; the names below stay. */
+    remixOfProjectId: uuid("remix_of_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
+    /** D238: the original's name and its creator's display name when it was remixed, kept for the credit line. */
+    remixOfName: text("remix_of_name"),
+    remixOfCreator: text("remix_of_creator"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
@@ -80,6 +85,30 @@ export const projects = pgTable(
       .$onUpdate(() => sql`now()`),
   },
   (t) => [index("projects_owner_idx").on(t.ownerId, t.updatedAt)],
+);
+
+/**
+ * D238: a project its owner chose to share. The link code is random (never the project id), and the link
+ * shows and remixes only the version saved when the owner shared, so later edits stay private until they
+ * share again. Stopping sharing sets `stopped_at`; sharing again makes a new code.
+ */
+export const projectShares = pgTable(
+  "project_shares",
+  {
+    code: text("code").primaryKey(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    versionNumber: integer("version_number").notNull(),
+    remixCount: integer("remix_count").notNull().default(0),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    stoppedAt: timestamp("stopped_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("project_shares_project_idx").on(t.projectId),
+    uniqueIndex("project_shares_live_idx").on(t.projectId).where(sql`${t.stoppedAt} IS NULL`),
+  ],
 );
 
 export const messages = pgTable(
@@ -398,6 +427,7 @@ export type TurnJob = typeof turnJobs.$inferSelect;
 export type User = typeof users.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
 export type Project = typeof projects.$inferSelect;
+export type ProjectShare = typeof projectShares.$inferSelect;
 export type Message = typeof messages.$inferSelect;
 export type Version = typeof versions.$inferSelect;
 export type ProjectAsset = typeof projectAssets.$inferSelect;

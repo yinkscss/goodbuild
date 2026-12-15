@@ -10,7 +10,18 @@ import { FlowstateVote } from "./flowstate-vote";
 import { ProjectVoteLink } from "./project-vote-link";
 import { HACKATHON } from "@/lib/hackathon-events";
 
-type Entry = { id: string; alias: string; title: string; pitch: string; liveUrl: string; sourceUrl: string; approvals: number };
+type Entry = { id: string; alias: string; title: string; pitch: string; liveUrl: string; sourceUrl: string; approvals: number; remixOf?: { name: string; creator: string | null } | null };
+
+/** D238: a remix says so, so voters and judges see it is a copy of someone else's app. */
+function RemixNote({ remixOf }: { remixOf: Entry["remixOf"] }) {
+  if (!remixOf) return null;
+  return (
+    <p className="mt-1 inline-flex rounded-full bg-tint px-3 py-1 text-xs font-medium text-violet">
+      Remixed from {remixOf.name}
+      {remixOf.creator ? ` by ${remixOf.creator}` : ""}
+    </p>
+  );
+}
 
 /** Each hackathon remembers its own picked project across the GoodDollar trip (D160). */
 const PENDING_KEY = "gb:hk-vote:pending";
@@ -191,6 +202,7 @@ export function VoteList() {
                 </div>
                 <div>
                   <h3 className="text-lg font-semibold">{entry.title}</h3>
+                  <RemixNote remixOf={entry.remixOf} />
                   <p className="mt-1 text-sm text-grey-600">{entry.pitch}</p>
                 </div>
                 <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
@@ -319,6 +331,7 @@ function ProjectView({
       <div className="rounded-card bg-surface p-6 shadow-card sm:p-8">
         <p className="text-xs font-semibold uppercase tracking-wide text-violet">A friend asked for your approval</p>
         <h2 className="mt-2 text-2xl font-bold">{entry.title}</h2>
+        <RemixNote remixOf={entry.remixOf} />
         <small className="text-grey-600">by {entry.alias} · {entry.approvals} {entry.approvals === 1 ? "approval" : "approvals"}</small>
         <p className="mt-3 text-base text-grey-600">{entry.pitch}</p>
         <div className="mt-4 flex flex-wrap gap-x-4 gap-y-1 text-sm">
