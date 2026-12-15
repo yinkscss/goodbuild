@@ -130,7 +130,7 @@ function Registration() {
                 type="button"
                 className={styles.btnV}
                 disabled={!auth.ready}
-                onClick={openConnect}
+                onClick={() => openConnect("connect")}
               >
                 Connect with email
               </button>

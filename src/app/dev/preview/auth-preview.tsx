@@ -31,7 +31,7 @@ export function AuthPreview({ state }: { state: string }) {
         <Logo />
         <WalletButton />
       </header>
-      <ConnectModal open={showModal} onOpenChange={() => {}} hasPendingPrompt />
+      <ConnectModal open={showModal} onOpenChange={() => {}} reason="send" />
     </AuthContextProvider>
   );
 }

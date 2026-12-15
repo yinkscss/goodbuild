@@ -3,7 +3,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 
-import { ConnectModal } from "@/components/auth/connect-modal";
+import { ConnectModal, isSignInReason, type SignInReason } from "@/components/auth/connect-modal";
 import type { PromptSubmission } from "@/components/prompt/prompt-box";
 import { WorkspaceSkeleton } from "@/components/workspace/workspace-skeleton";
 import { useAuth } from "@/lib/auth/context";
@@ -13,7 +13,8 @@ import { ProjectRequestError, createProject } from "@/lib/projects-client";
 interface SendGate {
   /** Send a prompt: straight through when signed in, otherwise save it and open the connect modal. */
   send: (submission: PromptSubmission) => Promise<void>;
-  openConnect: () => void;
+  /** Open the sign-in sheet, titled for why it opened (D239). Anything that isn't a known reason, such as a click event, gets "connect". */
+  openConnect: (reason?: SignInReason) => void;
   /** A user-facing error from the last send, if any. */
   sendError: string | null;
 }
@@ -40,7 +41,7 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
   const auth = useAuth();
   const router = useRouter();
   const [open, setOpen] = React.useState(false);
-  const [hasPending, setHasPending] = React.useState(false);
+  const [reason, setReason] = React.useState<SignInReason>("connect");
   const [sendError, setSendError] = React.useState<string | null>(null);
   const sendingRef = React.useRef(false);
   // From Send until the workspace has rendered, which can take seconds on a slow network.
@@ -57,13 +58,12 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
       try {
         const project = await createProject({ prompt: pending.prompt, templateId: pending.templateId, network: pending.network });
         setSendError(null);
-        setHasPending(false);
         startNavigation(() => router.push(`/p/${project.id}`));
       } catch (error) {
         if (error instanceof ProjectRequestError && error.status === 401) {
           // Session gone (expired or revoked): keep the prompt and ask to sign in again.
           savePendingPrompt(pending);
-          setHasPending(true);
+          setReason("send");
           setOpen(true);
         } else {
           savePendingPrompt(pending);
@@ -83,7 +83,7 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
       const pending = { prompt: s.prompt, templateId: s.templateId, network: s.network };
       if (auth.user) return deliver(pending);
       savePendingPrompt(pending);
-      setHasPending(true);
+      setReason("send");
       setOpen(true);
     },
     [auth.user, deliver],
@@ -115,7 +115,14 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
   );
 
   const value = React.useMemo<SendGate>(
-    () => ({ send, openConnect: () => setOpen(true), sendError }),
+    () => ({
+      send,
+      openConnect: (why?: unknown) => {
+        setReason(isSignInReason(why) ? why : "connect");
+        setOpen(true);
+      },
+      sendError,
+    }),
     [send, sendError],
   );
 
@@ -123,7 +130,7 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
     <GateContext.Provider value={value}>
       {children}
       {(posting || navigating) && sentPrompt && <WorkspaceSkeleton prompt={sentPrompt} className="fixed inset-0 z-50 bg-canvas" />}
-      <ConnectModal open={open || askAgain} onOpenChange={onModalChange} hasPendingPrompt={hasPending} />
+      <ConnectModal open={open || askAgain} onOpenChange={onModalChange} reason={reason} />
     </GateContext.Provider>
   );
 }

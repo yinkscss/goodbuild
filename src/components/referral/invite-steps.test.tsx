@@ -31,7 +31,7 @@ it("signed out: asks to sign in and doesn't call the server yet", async () => {
   vi.stubGlobal("fetch", f);
   renderSteps(null);
   await userEvent.click(screen.getByRole("button", { name: "Sign in to start" }));
-  expect(openConnect).toHaveBeenCalled();
+  expect(openConnect).toHaveBeenCalledWith("invite");
   expect(screen.queryByRole("button", { name: "Tap to vote" })).not.toBeInTheDocument();
   expect(f).not.toHaveBeenCalled();
 });

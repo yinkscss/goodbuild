@@ -77,7 +77,7 @@ export function RemixAction({ code, ownProjectId }: { code: string; ownProjectId
     } catch {
       // Private mode: they tap Remix again after signing in.
     }
-    openConnect();
+    openConnect("remix");
   };
 
   return (

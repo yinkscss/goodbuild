@@ -2832,3 +2832,14 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Hackathon:** an entry whose live link is a GoodBuild app that is a remix shows "Remixed from X by Y" to voters (`listEntries().remixOf`).
 - **Not done (offered as L2):** a Remix button on /apps and /showcase cards, share and remix counts on /stats.
 - **Known limit:** share-page previews share the in-memory preview cache (40 builds) with owners' workspace previews, so heavy share traffic can make an owner's preview rebuild (about a second).
+
+### D239. The sign-in sheet says why it opened (15 Dec 2026; follow-up to D238)
+**Decided by:** the D238 session asked for it; the wording is mine. The sheet was always titled "Sign in to send", written for the home prompt box, so it read wrong from "Remix this app", "Connect wallet" or an invite.
+- **How:** `useSendGate().openConnect(reason)` takes why it opened, and the sheet shows a matching eyebrow, title and line (`SIGN_IN_COPY` in `connect-modal.tsx`):
+  - `send` (Send, and Send again after a session ended mid-build): "Sign in to send" / "Your prompt is saved. We'll send it as soon as you're in."
+  - `remix` (share page): "Sign in to remix" / "Your copy is made as soon as you're in."
+  - `connect` (Connect wallet, the phone top bar, hackathon register and community; also the default): "Sign in to GoodBuild" / "Use your email or a wallet. Signing in is free and gasless."
+  - `invite` (referral invite page): "Sign in to start" / "… The next step opens as soon as you're in."
+  - `approve` (hackathon approvals): "Sign in to approve" / "… Your approvals open as soon as you're in."
+- **An ended session still wins** (D236): "Welcome back / Sign in again", whatever the way in.
+- **The reason is set on every open**, so a saved prompt from earlier no longer makes "Connect wallet" say "Your prompt is saved". Anything that isn't a known reason (a click event passed straight to `onClick`) falls back to `connect`.

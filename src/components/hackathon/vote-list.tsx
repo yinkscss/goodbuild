@@ -10,6 +10,7 @@ import { FlowstateVote } from "./flowstate-vote";
 import { ProjectVoteLink } from "./project-vote-link";
 import { HACKATHON } from "@/lib/hackathon-events";
 
+type SendGateOpen = ReturnType<typeof useSendGate>["openConnect"];
 type Entry = { id: string; alias: string; title: string; pitch: string; liveUrl: string; sourceUrl: string; approvals: number; remixOf?: { name: string; creator: string | null } | null };
 
 /** D238: a remix says so, so voters and judges see it is a copy of someone else's app. */
@@ -272,7 +273,7 @@ function StepsDialog({
   refresh: () => Promise<VoteStatus | void> | void;
   onApprove: () => void;
   onClose: () => void;
-  openConnect: () => void;
+  openConnect: SendGateOpen;
 }) {
   const verify = useVerifyForVotes(refresh, () => `${window.location.origin}${window.location.pathname}#vote`);
   return (
@@ -314,7 +315,7 @@ function ProjectView({
   busy: boolean;
   refresh: () => Promise<VoteStatus | void> | void;
   onApprove: () => void;
-  openConnect: () => void;
+  openConnect: SendGateOpen;
   error: string;
   notice: string;
   allHref: string;
@@ -370,7 +371,7 @@ function ApprovalSteps({
   busy: boolean;
   refresh: () => Promise<VoteStatus | void> | void;
   onApprove: () => void;
-  openConnect: () => void;
+  openConnect: SendGateOpen;
   verify: ReturnType<typeof useGoodIdVerify>;
 }) {
   const allDone = status.signedIn && status.verified && status.voted;
@@ -393,8 +394,8 @@ function ApprovalSteps({
       <ol className="m-0 mt-5 grid list-none gap-3 p-0">
         <Step n={1} done={status.signedIn} title="Sign in" note="With your email (we create a wallet for you) or your own wallet.">
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={BTN} onClick={openConnect}>Continue with email</button>
-            <button type="button" className={BTN_SECONDARY} onClick={openConnect}>Connect a wallet</button>
+            <button type="button" className={BTN} onClick={() => openConnect("approve")}>Continue with email</button>
+            <button type="button" className={BTN_SECONDARY} onClick={() => openConnect("approve")}>Connect a wallet</button>
           </div>
         </Step>
         <Step n={2} done={status.verified} title="Verify with GoodDollar" note="A free face check that proves you’re one person.">
