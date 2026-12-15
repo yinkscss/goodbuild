@@ -3,7 +3,9 @@ import "server-only";
 import { randomBytes } from "node:crypto";
 import { and, count, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
+import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { NETWORKS } from "@/config/networks";
+import { MANIFEST_PATH } from "@/lib/deploy/manifest";
 import { withCurrentWalletHelpers } from "@/server/agent/wallet-template";
 import type { Db } from "@/server/db/client";
 import { upgradeableProjects } from "@/server/db/deploy-schema";
@@ -21,6 +23,9 @@ import { chainIdFor, getOwnedProject } from "@/server/projects";
 
 /** Uploads that ship inside the app. Design references are the owner's own material and stay private. */
 const SHIPPED_ASSET_KINDS = ["logo", "image"] as const;
+
+/** daily-build/service.ts's DAILY_TEMPLATE_PREFIX, kept here so this module doesn't load the 28-day build (a test checks they match). */
+export const DAILY_PREFIX = "daily:";
 
 /** Remixes one person can make a day: enough to explore, not enough to flood the database. */
 export const REMIXES_PER_DAY = 20;
@@ -41,6 +46,32 @@ export function newShareCode(): string {
 
 export function isShareCode(code: string): boolean {
   return /^[A-Za-z0-9_-]{12}$/.test(code);
+}
+
+/** An app an admin took down (publications.disabled_at) can't be shared, shown or remixed. */
+async function takenDown(db: Db, projectId: string): Promise<boolean> {
+  const [row] = await db.select({ id: publications.id }).from(publications).where(and(eq(publications.projectId, projectId), isNotNull(publications.disabledAt))).limit(1);
+  return Boolean(row);
+}
+
+const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
+
+/**
+ * Wallet addresses written into the app's contracts or deploy plan. A remix keeps them, so a contract could still
+ * name the original builder as its owner: the remix note tells the remixer to change them before they deploy.
+ * GoodBuild's own contract templates and the G$ token don't count.
+ */
+export function fixedAddressesIn(files: Record<string, string>): string[] {
+  const found = new Set<string>();
+  for (const [path, content] of Object.entries(files)) {
+    const contract = path.startsWith("contracts/") && path.endsWith(".sol") && !path.startsWith("contracts/goodbuild/");
+    if (!contract && path !== MANIFEST_PATH) continue;
+    for (const m of content.matchAll(ADDRESS)) {
+      const a = m[0].toLowerCase();
+      if (a !== GOODDOLLAR_MAINNET.toLowerCase() && !/^0x0{40}$/.test(a)) found.add(m[0]);
+    }
+  }
+  return [...found];
 }
 
 export interface ShareStatus {
@@ -80,6 +111,7 @@ export async function shareProject(db: Db, projectId: string, ownerId: string): 
   if (!owned) throw new ShareError("not_found", 404);
   const version = owned.project.currentVersion;
   if (version < 1) throw new ShareError("nothing_to_share", 409);
+  if (await takenDown(db, projectId)) throw new ShareError("not_found", 404);
   const existing = await liveShare(db, projectId);
   if (existing) {
     await db.update(projectShares).set({ versionNumber: version, updatedAt: new Date() }).where(eq(projectShares.code, existing.code));
@@ -131,6 +163,7 @@ export async function loadShared(db: Db, code: string, viewerId?: string | null)
     .limit(1);
   if (!row) return null;
   const { share, project } = row;
+  if (await takenDown(db, project.id)) return null;
   const [pub] = await db
     .select({ slug: publications.slug })
     .from(publications)
@@ -165,7 +198,7 @@ export async function sharedVersion(db: Db, code: string): Promise<{ project: Pi
     .innerJoin(versions, and(eq(versions.projectId, projectShares.projectId), eq(versions.number, projectShares.versionNumber)))
     .where(and(eq(projectShares.code, code), isNull(projectShares.stoppedAt)))
     .limit(1);
-  if (!row) return null;
+  if (!row || (await takenDown(db, row.id))) return null;
   const { files, ...project } = row;
   return { project, files };
 }
@@ -191,6 +224,7 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       .limit(1);
     if (!row) throw new ShareError("not_found", 404);
     const { share, project: original } = row;
+    if (await takenDown(t, original.id)) throw new ShareError("not_found", 404);
     if (original.ownerId === remixer.id) throw new ShareError("own_project", 409);
 
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -217,7 +251,8 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       .values({
         ownerId: remixer.id,
         name: original.name,
-        templateId: original.templateId,
+        // A 28-day project's template id would make the copy count as a daily build (bonuses, repairs): a remix is a normal project.
+        templateId: original.templateId?.startsWith(DAILY_PREFIX) ? null : original.templateId,
         chainId,
         status: "ready",
         currentVersion: 1,
@@ -231,9 +266,8 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
     // Not through checkpoint(): a copy isn't a newly generated app in GoodBuild's on-chain registry (D156).
     await t.insert(versions).values({ projectId: copy.id, number: 1, summary: `Remixed from ${original.name}`, files });
 
-    // The display kind (game, page, app) keeps the preview and publish the same; the plan holds no personal data.
-    const [delivery] = await t.select({ plan: buildDeliveries.plan }).from(buildDeliveries).where(eq(buildDeliveries.projectId, original.id)).limit(1);
-    if (delivery) await t.insert(buildDeliveries).values({ projectId: copy.id, plan: delivery.plan });
+    // No build plan (build_deliveries): its goal and parts come from the owner's own request, and a plan row would
+    // make the remixer's next change run as one of the original's parts. Without one, a change is an ordinary edit.
     // Upgradeable contracts are written differently (D33): the copy keeps the same setting so its code compiles the same way.
     const [upgradeable] = await t.select({ id: upgradeableProjects.projectId }).from(upgradeableProjects).where(eq(upgradeableProjects.projectId, original.id)).limit(1);
     if (upgradeable) await t.insert(upgradeableProjects).values({ projectId: copy.id });
@@ -264,15 +298,19 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       : [];
 
     const by = creator ? ` by ${creator}` : "";
+    const fixed = fixedAddressesIn(files);
+    const warning = fixed.length
+      ? ` Its contracts have ${fixed.length === 1 ? "a wallet address" : `${fixed.length} wallet addresses`} written in (${fixed.map((a) => `${a.slice(0, 6)}…${a.slice(-4)}`).join(", ")}), which may be the original builder's. Ask GoodBuild to change ${fixed.length === 1 ? "it" : "them"} to yours before you deploy.`
+      : "";
     const [note] = await t
       .insert(messages)
       .values({
         projectId: copy.id,
         role: "system",
-        content: `Remixed from “${original.name}”${by}. This copy is yours: ask for any change in the chat, then deploy it from your own wallet. The original isn't affected.`,
+        content: `Remixed from “${original.name}”${by}. This copy is yours: ask for any change in the chat, then deploy it from your own wallet. The original isn't affected.${warning}`,
         status: "done",
         // assetIds: the copied pictures belong to the app already, so they don't wait above the prompt box.
-        meta: { kind: "remix", from: original.name, creator, assetIds: copiedAssets.map((a) => a.id) },
+        meta: { kind: "remix", from: original.name, creator, assetIds: copiedAssets.map((a) => a.id), ...(fixed.length ? { fixedAddresses: fixed } : {}) },
         createdAt: new Date(now.getTime() + 1),
       })
       .returning({ id: messages.id });

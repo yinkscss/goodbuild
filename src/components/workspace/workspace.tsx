@@ -119,7 +119,7 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
           {/* D184: below xl the pill hides, so the chip keeps credits and Add credits in reach (phones included). */}
           <CreditsChip balanceMicro={state.availableMicro} className="xl:hidden" onPaid={() => void ws.refresh()} perBuildMicro={state.estimate.buildMicro} />
           <NetworkBadge chainId={state.project.chainId} />
-          <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="max-sm:size-9" />
+          <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="hidden md:grid" />
           <GithubButton github={github} onOpen={() => setGithubOpen(true)} className="max-sm:size-9" />
           <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} compact className="hidden px-3.5 py-2.5 md:inline-flex 2xl:px-5" />
           <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="hidden px-5 py-2.5 md:inline-flex" />
@@ -133,6 +133,8 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
         <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} className="flex-1 py-2.5" />
         <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="flex-1 px-4 py-2.5" />
         <DeployButton className="flex-1 px-4 py-2.5" />
+        {/* D238: Share lives in this row on phones, so the header still fits at 360px (D184). */}
+        <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="!px-0" />
       </div>
 
       <div className="flex rounded-full bg-tint p-1 text-sm lg:hidden" role="tablist" aria-label="Pane">

@@ -14,7 +14,9 @@ import { hackathonEntries } from "@/server/db/hackathon-schema";
 import { publications } from "@/server/db/publish-schema";
 import { entrySlug, listEntries } from "@/server/hackathon/community";
 import { HACKATHON_ID } from "@/server/hackathon/ids";
-import { REMIXES_PER_DAY, ShareError, isShareCode, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
+import { DAILY_TEMPLATE_PREFIX } from "@/server/daily-build/service";
+import { buildDeliveries } from "@/server/db/schema";
+import { DAILY_PREFIX, REMIXES_PER_DAY, ShareError, fixedAddressesIn, isShareCode, sharedVersion, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
 
 let db: Db;
 beforeEach(async () => {
@@ -212,5 +214,45 @@ describe("hackathon entries", () => {
     const byUrl = Object.fromEntries((await listEntries(db)).map((e) => [e.liveUrl, e.remixOf]));
     expect(byUrl["http://tipjar.localhost"]).toBeNull();
     expect(byUrl["http://tipjar-copy.localhost:3000/"]).toEqual({ name: "Club tip jar", creator: "Ada" });
+  });
+});
+
+describe("what a remix leaves behind", () => {
+  it("drops the daily-build template and the build plan, and warns about written-in wallets", async () => {
+    expect(DAILY_PREFIX).toBe(DAILY_TEMPLATE_PREFIX);
+    const { owner, remixer, project } = await setup();
+    const wallet = "0x2222222222222222222222222222222222222222";
+    await db.update(projects).set({ templateId: `${DAILY_TEMPLATE_PREFIX}tip-jar` }).where(eq(projects.id, project.id));
+    await db.insert(buildDeliveries).values({ projectId: project.id, plan: { displayKind: "game", goal: "my private goal", milestones: [{ id: "m1", title: "Core" }, { id: "m2", title: "Shop" }] as never, completed: 1 } });
+    await checkpoint(db, {
+      projectId: project.id,
+      files: {
+        "src/App.tsx": "v",
+        "contracts/TipJar.sol": `address constant OWNER = ${wallet}; address constant ZERO = 0x0000000000000000000000000000000000000000;`,
+        "contracts/goodbuild/Base.sol": "address constant X = 0x3333333333333333333333333333333333333333;",
+        "contracts/deploy.json": JSON.stringify({ contracts: [{ name: "TipJar", args: { gd_: "${GOODDOLLAR}", owner_: "${DEPLOYER}" } }] }),
+      },
+      summary: "daily",
+    });
+    const { code } = await shareProject(db, project.id, owner.id);
+    const copy = await remixShared(db, code, remixer);
+    const owned = await getOwnedProject(db, copy.id, remixer.id);
+    expect(owned?.project.templateId).toBeNull();
+    expect(await db.select().from(buildDeliveries).where(eq(buildDeliveries.projectId, copy.id))).toHaveLength(0);
+    // ${DEPLOYER} stays a placeholder: it becomes the remixer's own wallet when they deploy.
+    expect((await loadFiles(db, copy.id))["contracts/deploy.json"]).toContain("${DEPLOYER}");
+    expect(owned?.messages[0].content).toContain("0x2222…2222");
+    expect(owned?.messages[0].meta).toMatchObject({ fixedAddresses: [wallet] });
+    expect(fixedAddressesIn({ "contracts/A.sol": "0x62B8B11039FcfE5aB0C56E502b1C372A3d2a9c7A" })).toEqual([]);
+  });
+
+  it("an app an admin took down can't be shared, shown or remixed", async () => {
+    const { owner, remixer, project } = await setup();
+    const { code } = await shareProject(db, project.id, owner.id);
+    await db.insert(publications).values({ projectId: project.id, slug: "tipjar", versionNumber: 1, disabledAt: new Date() });
+    expect(await loadShared(db, code)).toBeNull();
+    expect(await sharedVersion(db, code)).toBeNull();
+    await expect(remixShared(db, code, remixer)).rejects.toMatchObject({ code: "not_found" });
+    await expect(shareProject(db, project.id, owner.id)).rejects.toMatchObject({ code: "not_found" });
   });
 });
