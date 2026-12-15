@@ -54,7 +54,7 @@ export function InviteSteps({ code }: { code: string }) {
       <ol className="mt-8 space-y-3">
         <Step n={1} title="Sign in" done={signedIn} active={!signedIn}>
           <p className="text-sm text-grey-600">Use your email, or connect a wallet.</p>
-          <button type="button" onClick={openConnect} className="rounded-full bg-violet px-6 py-3 text-sm font-medium text-white outline-none focus-visible:shadow-focus">
+          <button type="button" onClick={() => openConnect("invite")} className="rounded-full bg-violet px-6 py-3 text-sm font-medium text-white outline-none focus-visible:shadow-focus">
             Sign in to start
           </button>
         </Step>

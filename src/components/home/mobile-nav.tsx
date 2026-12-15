@@ -110,7 +110,7 @@ export function MobileTopBar({ active, balanceMicro = null, daily = null }: { ac
         ) : (
           <button
             type="button"
-            onClick={openConnect}
+            onClick={() => openConnect("connect")}
             className="inline-flex h-10 items-center gap-2 rounded-full bg-ink px-4 text-sm font-medium text-canvas outline-none focus-visible:shadow-focus"
           >
             <span className="size-1.5 rounded-full bg-pink" aria-hidden />

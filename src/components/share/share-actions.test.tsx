@@ -32,7 +32,7 @@ it("signed out: remembers the link and opens sign-in, then remixes once they're 
   vi.stubGlobal("fetch", f);
   const { rerender } = render(ui(false));
   await userEvent.click(screen.getByRole("button", { name: /Remix this app/ }));
-  expect(openConnect).toHaveBeenCalled();
+  expect(openConnect).toHaveBeenCalledWith("remix"); // the sheet says "Sign in to remix" (D242)
   expect(f).not.toHaveBeenCalled();
   expect(sessionStorage.getItem(PENDING_REMIX_KEY)).toBe(CODE);
 

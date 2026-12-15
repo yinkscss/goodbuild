@@ -20,19 +20,34 @@ const WALLETS: Array<{ id: ExternalWalletId; name: string; hint: string; tile: s
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+/** Why the sign-in sheet opened (D242): each way in gets its own title and line, in plain words. */
+export type SignInReason = "send" | "remix" | "connect" | "invite" | "approve";
+
+const SIGN_IN_COPY: Record<SignInReason, { eyebrow: string; title: string; line: string }> = {
+  send: { eyebrow: "One step before we build", title: "Sign in to send", line: "Your prompt is saved. We'll send it as soon as you're in." },
+  remix: { eyebrow: "One step before your copy", title: "Sign in to remix", line: "Your copy is made as soon as you're in." },
+  connect: { eyebrow: "Welcome to GoodBuild", title: "Sign in to GoodBuild", line: "Use your email or a wallet. Signing in is free and gasless." },
+  invite: { eyebrow: "Welcome to GoodBuild", title: "Sign in to start", line: "Use your email or a wallet. The next step opens as soon as you're in." },
+  approve: { eyebrow: "One step before you approve", title: "Sign in to approve", line: "Use your email or a wallet. Your approvals open as soon as you're in." },
+};
+
+export function isSignInReason(value: unknown): value is SignInReason {
+  return typeof value === "string" && Object.hasOwn(SIGN_IN_COPY, value);
+}
+
 /**
- * "Sign in to send" (design/app/a-connect-modal.html): email OTP that creates an
- * embedded wallet, or an external wallet; then a gasless SIWE signature. First
- * sign-in requires the 18+ / not-a-US-person attestation (D10).
+ * The sign-in sheet (design/app/a-connect-modal.html), titled for the way in (D242): email OTP that
+ * creates an embedded wallet, or an external wallet; then a gasless SIWE signature. First sign-in
+ * requires the 18+ / not-a-US-person attestation (D10).
  */
 export function ConnectModal({
   open,
   onOpenChange,
-  hasPendingPrompt,
+  reason = "connect",
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  hasPendingPrompt: boolean;
+  reason?: SignInReason;
 }) {
   const auth = useAuth();
   const busy = ["sending-code", "awaiting-device", "verifying-code", "connecting", "signing"].includes(auth.phase);
@@ -51,15 +66,16 @@ export function ConnectModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:w-[480px]" onInteractOutside={(e) => busy && e.preventDefault()}>
         {/* Form state lives in the body, which unmounts on close, so each open starts fresh. */}
-        <ConnectModalBody hasPendingPrompt={hasPendingPrompt} busy={busy} />
+        <ConnectModalBody reason={reason} busy={busy} />
       </DialogContent>
     </Dialog>
   );
 }
 
-function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolean; busy: boolean }) {
+function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolean }) {
   const auth = useAuth();
   const ended = auth.sessionEnded ?? null;
+  const copy = SIGN_IN_COPY[reason];
   const [email, setEmail] = React.useState(ended?.email ?? "");
   const [code, setCode] = React.useState("");
   const [attested, setAttested] = React.useState(false);
@@ -110,19 +126,16 @@ function ConnectModalBody({ hasPendingPrompt, busy }: { hasPendingPrompt: boolea
 
   return (
     <>
-        <p className="eyebrow pr-10">{ended ? "Welcome back" : hasPendingPrompt ? "One step before we build" : "Welcome to GoodBuild"}</p>
-        <DialogTitle className="display mt-2 pr-10 text-[28px] font-extrabold">{ended ? "Sign in again" : "Sign in to send"}</DialogTitle>
+        {/* An ended session (D236) wins over the way in: the person was here a moment ago. */}
+        <p className="eyebrow pr-10">{ended ? "Welcome back" : copy.eyebrow}</p>
+        <DialogTitle className="display mt-2 pr-10 text-[28px] font-extrabold">{ended ? "Sign in again" : copy.title}</DialogTitle>
         <DialogDescription className="mt-2 text-sm text-grey-600">
-          {ended
-            ? "You were signed out after a while away. Sign in again to carry on. Your apps and credits are safe."
-            : hasPendingPrompt
-              ? "Your prompt is saved. We'll send it as soon as you're in."
-              : "Use your email or a wallet. Signing in is free and gasless."}
+          {ended ? "You were signed out after a while away. Sign in again to carry on. Your apps and credits are safe." : copy.line}
         </DialogDescription>
 
         {!auth.configured ? (
           <div className="mt-5 rounded-block bg-tint p-4 text-sm text-violet-ink">
-            Sign-in isn&apos;t set up on this deployment yet (no Magic key). Your prompt stays saved in this tab.
+            Sign-in isn&apos;t set up on this deployment yet (no Magic key).{reason === "send" && " Your prompt stays saved in this tab."}
           </div>
         ) : (
           <>

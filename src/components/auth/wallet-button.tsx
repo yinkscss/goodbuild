@@ -65,7 +65,7 @@ export function WalletButton({
 
   if (!auth.user) {
     return (
-      <Button variant="primary" className={className} onClick={openConnect}>
+      <Button variant="primary" className={className} onClick={() => openConnect("connect")}>
         <span className="size-1.5 rounded-full bg-pink" aria-hidden />
         <span>
           Connect{" "}<span className="max-sm:hidden">wallet</span>
