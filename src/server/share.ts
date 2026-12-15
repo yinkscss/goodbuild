@@ -124,7 +124,8 @@ export async function shareProject(db: Db, projectId: string, ownerId: string): 
   if (await takenDown(db, projectId)) throw new ShareError("not_found", 404);
   const existing = await liveShare(db, projectId);
   if (existing) {
-    await db.update(projectShares).set({ versionNumber: version, updatedAt: new Date() }).where(eq(projectShares.code, existing.code));
+    // The database clock, like the uploads it is compared with.
+    await db.update(projectShares).set({ versionNumber: version, updatedAt: sql`now()` }).where(eq(projectShares.code, existing.code));
     return { code: existing.code, versionNumber: version, currentVersion: version, remixCount: existing.remixCount };
   }
   try {
@@ -328,7 +329,7 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
     const [{ before }] = await t
       .select({ before: count() })
       .from(projects)
-      .where(and(eq(projects.ownerId, remixer.id), eq(projects.remixOfProjectId, original.id), sql`${projects.id} <> ${copy.id}`, gt(projects.createdAt, share.createdAt)));
+      .where(and(eq(projects.ownerId, remixer.id), eq(projects.remixOfProjectId, original.id), sql`${projects.id} <> ${copy.id}`));
     if (before === 0) await t.update(projectShares).set({ remixCount: sql`${projectShares.remixCount} + 1` }).where(eq(projectShares.code, share.code));
     return { id: copy.id, name: copy.name };
   });
