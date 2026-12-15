@@ -8,17 +8,27 @@ import { SiteFooter } from "@/components/landing/site-footer";
 import { SiteNav } from "@/components/landing/site-nav";
 import { RemixAction, SharePreview } from "@/components/share/share-actions";
 import { publishedAppUrl, publishedAppsDomain } from "@/lib/published-host";
-import { sharePath } from "@/lib/share";
+import { sharePath, shareCardText } from "@/lib/share";
 import { currentSession } from "@/server/auth/http";
 import { getDb } from "@/server/db/client";
 import { loadShared } from "@/server/share";
+import { cachedShareCard } from "@/server/share-card";
 
-// Static on purpose: with cacheComponents, reading the database here would need the whole page to be dynamic.
-export const metadata: Metadata = {
-  title: "Shared app · GoodBuild",
-  description: "Someone built this app on GoodBuild. Try it, then make your own copy and put it live on Celo.",
-  robots: { index: false },
-};
+/**
+ * The link preview in WhatsApp, X and Telegram names the app and its creator (D243). Chat-app crawlers get it in
+ * the <head> (next.config's htmlLimitedBots); browsers get it streamed. A stopped link falls back to a generic card.
+ */
+export async function generateMetadata({ params }: { params: Promise<{ code: string }> }): Promise<Metadata> {
+  const { code } = await params;
+  const { title, description } = shareCardText(await cachedShareCard(code));
+  return {
+    title,
+    description,
+    robots: { index: false },
+    openGraph: { title, description, url: sharePath(code), type: "website", siteName: "GoodBuild" },
+    twitter: { card: "summary_large_image", title, description },
+  };
+}
 
 /** A shared project (D238): what it is, who made it, try it, and one button to remix it. Works signed out. */
 export default function SharedProjectPage({ params }: { params: Promise<{ code: string }> }) {

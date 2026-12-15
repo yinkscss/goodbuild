@@ -2874,3 +2874,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
   - `approve` (hackathon approvals): "Sign in to approve" / "… Your approvals open as soon as you're in."
 - **An ended session still wins** (D236): "Welcome back / Sign in again", whatever the way in.
 - **The reason is set on every open**, so a saved prompt from earlier no longer makes "Connect wallet" say "Your prompt is saved". Anything that isn't a known reason (a click event passed straight to `onClick`) falls back to `connect`.
+
+### D243. Share links unfurl with the app's name (15 Dec 2026; follow-up to D238)
+**Decided by:** Claude (side session), for the owner's review.
+- `/s/[code]` exports `generateMetadata` again: it reads `cachedShareCard(code)` (`src/server/share-card.ts`, `"use cache"`, `cacheLife` revalidate 60 s / expire 120 s, tag `share-card:<code>`), which returns only the name, creator display name and game flag. og:title and the X card read "<App> by <Creator>"; a stopped, unknown or taken-down link gets the generic "Shared app · GoodBuild".
+- Stopping a link calls `revalidateTag(share-card:<code>, { expire: 0 })` in the share API route, so the old name is gone on the next unfurl on that server; other servers and takedowns catch up within two minutes.
+- `opengraph-image.tsx` draws the name and creator on the light bento card (D12) with static Unbounded 800 and Inter 500 woff subsets (Fontsource, OFL) in `src/fonts/og/`.
+- `htmlLimitedBots` = Next's list plus `TelegramBot`, so Telegram gets the metadata in `<head>` like WhatsApp and X.
+- **Checked:** `next build` passes; on `next start`, an unknown link gives the generic title to a crawler and its image renders as a PNG. **Not verified yet:** a live link served by the production server (tests cover it), and a real unfurl in WhatsApp/X/Telegram. Chat apps cache previews on their side; that can't be cleared from here.

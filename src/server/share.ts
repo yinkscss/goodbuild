@@ -200,13 +200,18 @@ export async function shareProject(db: Db, projectId: string, ownerId: string): 
   });
 }
 
-/** Stop sharing: the link stops working at once, its preview included. Sharing again makes a new link. */
-export async function stopSharing(db: Db, projectId: string, ownerId: string): Promise<void> {
+/** Stop sharing: the link stops working at once, its preview included. Sharing again makes a new link. Returns the stopped codes, so their cached link previews can be dropped. */
+export async function stopSharing(db: Db, projectId: string, ownerId: string): Promise<string[]> {
   if (!(await getOwnedProject(db, projectId, ownerId))) throw new ShareError("not_found", 404);
-  await db.transaction(async (raw) => {
+  return db.transaction(async (raw) => {
     const t = raw as unknown as Db;
     await lockProject(t, projectId);
-    await t.update(projectShares).set({ stoppedAt: sql`now()` }).where(and(eq(projectShares.projectId, projectId), isNull(projectShares.stoppedAt)));
+    const stopped = await t
+      .update(projectShares)
+      .set({ stoppedAt: sql`now()` })
+      .where(and(eq(projectShares.projectId, projectId), isNull(projectShares.stoppedAt)))
+      .returning({ code: projectShares.code });
+    return stopped.map((s) => s.code);
   });
 }
 
@@ -259,6 +264,19 @@ export async function loadShared(db: Db, code: string, viewerId?: string | null)
     sharedAt: share.updatedAt,
     ownProjectId: viewerId && viewerId === project.ownerId ? project.id : null,
   };
+}
+
+/** What a link preview in a chat app shows (D239): only what the share page shows anyone, signed out. */
+export interface ShareCard {
+  name: string;
+  creator: string | null;
+  isGame: boolean;
+}
+
+/** A live link's preview card, or null for an unknown, stopped or taken-down link. */
+export async function loadShareCard(db: Db, code: string): Promise<ShareCard | null> {
+  const shared = await loadShared(db, code, null);
+  return shared ? { name: shared.name, creator: shared.creator, isGame: shared.isGame } : null;
 }
 
 /** The shared version's files, for the share page's preview, built for the network they were shared on. Null for an unknown, stopped or taken-down link. */
