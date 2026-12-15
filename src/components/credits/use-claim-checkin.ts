@@ -13,7 +13,24 @@ const CHECKIN_GAS = BigInt(65_000);
 /** Celo's base fee floor: a fee cap under it is never mined. */
 const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
 
-export type CheckInKind = "refill" | "welcome" | "verified" | "deploy";
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello";
+
+/** Set on this device once a wallet's check-in is confirmed, so the welcome-back card (D240) stops asking. */
+const CHECKED_IN_KEY = "goodbuild:checked-in:";
+export function hasCheckedIn(wallet: string): boolean {
+  try {
+    return window.localStorage.getItem(CHECKED_IN_KEY + wallet.toLowerCase()) !== null;
+  } catch {
+    return false;
+  }
+}
+function markCheckedIn(wallet: string) {
+  try {
+    window.localStorage.setItem(CHECKED_IN_KEY + wallet.toLowerCase(), new Date().toISOString());
+  } catch {
+    // Private mode: the card may ask again, which is harmless.
+  }
+}
 
 /** The CELO one check-in needs in the wallet: the gas times the fee cap (twice the base fee, at least the floor, plus the tip). */
 async function checkInNeed(reader: { getBlock(args: { blockTag: "latest" }): Promise<{ baseFeePerGas: bigint | null }>; estimateMaxPriorityFeePerGas(): Promise<bigint> }) {
@@ -66,6 +83,7 @@ export function useClaimCheckIn() {
         }
         const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
         await reader.waitForTransactionReceipt({ hash });
+        markCheckedIn(wallet);
         return true;
       } catch {
         return false;

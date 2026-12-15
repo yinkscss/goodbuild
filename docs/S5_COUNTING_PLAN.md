@@ -23,7 +23,7 @@ Where verified people's actions go today:
 1. **Top up for the check-in.** When the wallet can't pay one `claim()`, the gas wallet sends just enough CELO for it (about 0.015 CELO at the 200 gwei floor fee cap), once per GoodDollar root. New grant reason `checkin` (migration: widen the `gas_grants_reason_known` check). The top-up is itself a transaction from a registered address, so the person counts even if they then refuse to sign. Budget: 324 people × 0.015 ≈ 5 CELO, capped per day like the vote grant.
 2. **Right fee check.** Replace the fixed `MIN_CELO = 0.005` with the live fee cap × check-in gas, using the shared `celoFees` (`src/lib/celo-fees.ts`, from the airtime branch, so this lands after it merges).
 3. **Check in at the moment of verification.** Today the welcome check-in fires only when someone claims welcome credits (`free-credits-card.tsx:116`). Hook it to verification success in `use-goodid-verify.ts`, plus the inline verify on the streak page (D207).
-4. **Existing verified users:** one "Claim your welcome bonus" card on their next sign-in, which does the top-up + check-in. They are not counted until they come back; nothing is sent to them unasked.
+4. **Existing verified users:** one "Put yourself on the GoodDollar Builders board" card on the home page on their next visit, which does the top-up + check-in (built, no reward attached). They are not counted until they come back; nothing is sent to them unasked.
 5. **Log every skip** (no contract, no CELO and no grant, refused, error) so next week's numbers can be explained.
 
 Still never blocks credits (D192).
