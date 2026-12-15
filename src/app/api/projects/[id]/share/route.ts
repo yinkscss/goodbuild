@@ -11,7 +11,7 @@ function shareErrorResponse(error: unknown) {
   return errorResponse(error);
 }
 
-/** The project's share link, or null when it isn't shared (D238). Owner only. */
+/** The project's share link, or null when it isn't shared (D239). Owner only. */
 export async function GET(_request: Request, ctx: RouteContext<"/api/projects/[id]/share">) {
   try {
     const session = await requireSession();

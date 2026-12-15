@@ -13,7 +13,7 @@ import { ProjectRequestError, createProject } from "@/lib/projects-client";
 interface SendGate {
   /** Send a prompt: straight through when signed in, otherwise save it and open the connect modal. */
   send: (submission: PromptSubmission) => Promise<void>;
-  /** Open the sign-in sheet, titled for why it opened (D239). Anything that isn't a known reason, such as a click event, gets "connect". */
+  /** Open the sign-in sheet, titled for why it opened (D242). Anything that isn't a known reason, such as a click event, gets "connect". */
   openConnect: (reason?: SignInReason) => void;
   /** A user-facing error from the last send, if any. */
   sendError: string | null;

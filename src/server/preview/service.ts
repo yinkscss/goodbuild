@@ -32,7 +32,7 @@ export function previewToken(projectId: string): string {
 }
 
 /**
- * A share link's preview host token (D238): its own origin, apart from the owner's preview, so a
+ * A share link's preview host token (D239): its own origin, apart from the owner's preview, so a
  * visitor's browser never shares storage or wallet permission with the owner's workspace preview.
  */
 export function sharePreviewToken(code: string): string {
@@ -75,19 +75,19 @@ export async function buildPreview(db: Db, project: Pick<Project, "id" | "name" 
 }
 
 /**
- * Build a shared version for its share page (D238): the files the owner shared, with the original's deployed
+ * Build a shared version for its share page (D239): the files the owner shared, with the original's deployed
  * addresses, so a visitor tries the real app. Served from the share link's own preview host.
  */
 export async function buildSharedPreview(db: Db, project: Pick<Project, "id" | "name" | "chainId">, code: string, files: Record<string, string>, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp; assetIds?: string[] } = {}): Promise<PreviewInfo> {
-  return buildFiles(db, project, files, sharePreviewToken(code), requestHost, domain, deps);
+  return buildFiles(db, project, files, sharePreviewToken(code), requestHost, domain, { build: deps.build, share: { code, assetIds: deps.assetIds ?? [] } });
 }
 
-async function buildFiles(db: Db, project: Pick<Project, "id" | "name" | "chainId">, saved: Record<string, string>, token: string, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp; assetIds?: string[] }): Promise<PreviewInfo> {
+async function buildFiles(db: Db, project: Pick<Project, "id" | "name" | "chainId">, saved: Record<string, string>, token: string, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp; share?: { code: string; assetIds: string[] } }): Promise<PreviewInfo> {
   if (!("src/App.tsx" in saved)) throw new PreviewBuildError("This project has no app to preview yet.");
   // The same files publishing builds: deployed addresses and today's wallet and data helpers.
   const files = withCurrentWalletHelpers(withCurrentDataHelpers(await withCurrentAddresses(db, project.id, saved)), project.chainId);
   const url = publishedAppUrl(previewLabel(token), requestHost, domain);
-  const buildId = buildIdOf(deps.assetIds ? { ...files, "\0assets": [...deps.assetIds].sort().join(",") } : files);
+  const buildId = buildIdOf(deps.share ? { ...files, "\0assets": [...deps.share.assetIds].sort().join(",") } : files);
   const info = { url: `${url}/?b=${buildId}`, origin: new URL(url).origin, buildId };
 
   const cached = getPreview(token);
@@ -97,7 +97,7 @@ async function buildFiles(db: Db, project: Pick<Project, "id" | "name" | "chainI
     // No assets: the preview host serves uploads straight from the asset store. No WalletConnect and
     // no data id, like the Sandpack preview: browser wallets only, and saved data stays in the browser.
     const built = await (deps.build ?? buildPublishedApp)({ files, assets: [], title: project.name, hasUndeployedContracts: false, preview: { bridge: previewBridge } });
-    putPreview(token, project.id, buildId, built, Date.now(), deps.assetIds);
+    putPreview(token, project.id, buildId, built, Date.now(), deps.share);
   } catch (error) {
     if (error instanceof PublishBuildError) throw new PreviewBuildError(error.message, error.details);
     throw error;

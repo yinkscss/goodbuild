@@ -69,7 +69,7 @@ export async function getOwnedProject(
   projectId: string,
   ownerId: string,
 ): Promise<{ project: Project; messages: Message[] } | null> {
-  if (!/^[0-9a-f-]{36}$/i.test(projectId)) return null;
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(projectId)) return null;
   const [project] = await db
     .select()
     .from(projects)

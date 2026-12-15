@@ -196,7 +196,7 @@ export async function backfillRegistry(db: Db): Promise<number> {
   const before = (await db.select({ n: sql<number>`count(*)::int` }).from(registryEvents))[0].n;
   for (const u of await db.select({ id: users.id, at: users.createdAt }).from(users)) await enqueueRegistryEvent(db, { kind: "BuilderJoined", key: `builder:${u.id}`, userId: u.id, at: u.at });
   for (const p of await db.select({ id: projects.id, ownerId: projects.ownerId, at: projects.createdAt }).from(projects).where(sql`${projects.currentVersion} >= 1 and ${projects.remixOfName} is null`)) {
-    // A remix (D238) is a copy, not a newly generated app.
+    // A remix (D239) is a copy, not a newly generated app.
     await enqueueRegistryEvent(db, { kind: "AppGenerated", key: `generated:${p.id}`, userId: p.ownerId, projectId: p.id, at: p.at });
   }
   for (const d of await db.select().from(deployments).where(eq(deployments.chainId, CELO_MAINNET_ID))) await enqueueDeployment(db, d, d.createdAt);

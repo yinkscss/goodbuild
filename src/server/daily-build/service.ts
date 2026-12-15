@@ -2,7 +2,7 @@ import "server-only";
 
 import { createHash, randomUUID } from "node:crypto";
 
-import { and, desc, eq, gt, inArray, isNull, like, ne, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, like, ne, sql } from "drizzle-orm";
 import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex } from "viem";
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
@@ -599,17 +599,34 @@ export const HELD_REASONS = ["day_cap", "wallet_low"];
 /**
  * True when the rewards wallet can't cover this payout: the G$ itself, or the CELO for its network fee. A payout
  * signed without the fee's CELO is refused by Celo and holds up every later one (8 Dec 2026, D225), so it waits as
- * `wallet_low` instead and is paid on a later try. An unreadable balance or fee doesn't hold a payout back.
+ * `wallet_low` instead and is paid on a later try.
+ *
+ * D241: payouts already signed but not yet mined still need their own G$ and fee CELO when they land, and the balance
+ * the chain reports doesn't count them yet. So the check covers them too: this payout's G$ plus theirs, and one fee
+ * per payout including this one. 15 Dec 2026: 24 held payouts went out in a minute after a G$ top-up, and payout 867
+ * was signed against CELO the one before it then spent. A balance that can't be read now holds the payout as well.
  */
-export async function walletShort(deps: Pick<PayDeps, "signer" | "chain">, wei: bigint): Promise<boolean> {
+export async function walletShort(deps: Pick<PayDeps, "signer" | "chain">, wei: bigint, db?: Db): Promise<boolean> {
   if (!deps.signer || !deps.chain.balances) return false;
   try {
-    const b = await deps.chain.balances(deps.signer.address);
-    if (b.gdWei < wei) return true;
-    return b.celoWei < rewardFeeWei(await deps.chain.fees());
-  } catch {
-    return false;
+    const [b, fees, pending] = await Promise.all([deps.chain.balances(deps.signer.address), deps.chain.fees(), db ? unminedPayouts(db, deps) : { count: 0, gdWei: BigInt(0) }]);
+    if (b.gdWei < wei + pending.gdWei) return true;
+    return b.celoWei < rewardFeeWei(fees) * BigInt(pending.count + 1);
+  } catch (error) {
+    console.warn("[daily-build] rewards balance unreadable, payout held:", (error as Error).message);
+    return true;
   }
+}
+
+/**
+ * Signed payouts the chain hasn't mined: their nonce is at or past the wallet's mined count. Without that count
+ * (an older chain adapter), every `signed` row counts, which only ever holds a payout back.
+ */
+export async function unminedPayouts(db: Db, deps: Pick<PayDeps, "signer" | "chain">): Promise<{ count: number; gdWei: bigint }> {
+  const mined = deps.signer && deps.chain.minedNonce ? await deps.chain.minedNonce(deps.signer.address) : null;
+  const where = mined === null ? eq(dailyRewards.status, "signed") : and(eq(dailyRewards.status, "signed"), gte(dailyRewards.nonce, mined));
+  const rows = await db.select({ amountWei: dailyRewards.amountWei }).from(dailyRewards).where(where);
+  return { count: rows.length, gdWei: rows.reduce((sum, r) => sum + BigInt(r.amountWei), BigInt(0)) };
 }
 
 export type PayResult = { status: "confirmed" | "signed" | "skipped" | "needs_review"; amountGd: number; reason?: string; txHash?: string };
@@ -649,7 +666,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     // No day limit over everyone (D220). A wallet that can't cover this waits instead of sending a transfer that
     // would fail on chain, and the owner hears about it on Telegram (checkRewardsLow).
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    if (await walletShort(deps, wei)) return skip("wallet_low", String(price));
+    if (await walletShort(deps, wei, t)) return skip("wallet_low", String(price));
     // The nonce: after anything this wallet already signed, and never below what the chain has seen.
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);

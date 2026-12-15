@@ -205,7 +205,7 @@ describe("connect modal", () => {
   });
 });
 
-describe("sign-in sheet title (D239)", () => {
+describe("sign-in sheet title (D242)", () => {
   function Opener({ reason }: { reason?: string }) {
     const { openConnect } = useSendGate();
     if (reason === "event") {

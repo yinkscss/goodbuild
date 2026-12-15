@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 
 import { pendingAssetIds } from "@/lib/attachments";
@@ -16,11 +16,14 @@ import { entrySlug, listEntries } from "@/server/hackathon/community";
 import { HACKATHON_ID } from "@/server/hackathon/ids";
 import { DAILY_TEMPLATE_PREFIX } from "@/server/daily-build/service";
 import { buildDeliveries } from "@/server/db/schema";
-import { DAILY_PREFIX, REMIXES_PER_DAY, ShareError, fixedAddressesIn, isShareCode, sharedVersion, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
+import { DAILY_PREFIX, REMIXES_PER_DAY, ShareError, fixedAddressesIn, isShareCode, originalShareCode, shareIsLive, sharedVersion, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
 
 let db: Db;
 beforeEach(async () => {
   db = await createTestDb();
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 const yes = { ageOk: true, notUsPerson: true };
@@ -199,6 +202,7 @@ describe("hackathon entries", () => {
   });
 
   it("marks an entry whose live app is a remix", async () => {
+    vi.stubEnv("PUBLISHED_APPS_DOMAIN", "localhost");
     const { owner, remixer, project } = await setup();
     const { code } = await shareProject(db, project.id, owner.id);
     const copy = await remixShared(db, code, remixer);
@@ -279,5 +283,75 @@ describe("what a remix leaves behind", () => {
       if (before === undefined) delete process.env.NEXT_PUBLIC_TEST_GD_ADDRESS;
       else process.env.NEXT_PUBLIC_TEST_GD_ADDRESS = before;
     }
+  });
+});
+
+describe("review fixes", () => {
+  it("keeps a link's uploads to those shared: a design reference re-tagged as a picture stays private, a deleted one leaves", async () => {
+    const { owner, remixer, project } = await setup();
+    const png = new Uint8Array([1, 2, 3]);
+    const [logo] = await db.insert(projectAssets).values({ projectId: project.id, name: "logo.png", kind: "logo", mime: "image/png", bytes: png, size: 3 }).returning();
+    const [image] = await db.insert(projectAssets).values({ projectId: project.id, name: "photo.png", kind: "image", mime: "image/png", bytes: png, size: 3 }).returning();
+    const [ref] = await db.insert(projectAssets).values({ projectId: project.id, name: "moodboard.png", kind: "reference", mime: "image/png", bytes: png, size: 3 }).returning();
+    const { code } = await shareProject(db, project.id, owner.id);
+    await db.update(projectAssets).set({ kind: "image" }).where(eq(projectAssets.id, ref.id));
+    await db.delete(projectAssets).where(eq(projectAssets.id, image.id));
+    expect((await sharedVersion(db, code))?.assetIds).toEqual([logo.id]);
+    const copy = await remixShared(db, code, remixer);
+    expect((await db.select().from(projectAssets).where(eq(projectAssets.projectId, copy.id))).map((a) => a.name)).toEqual(["logo.png"]);
+  });
+
+  it("freezes the network and contract mode the files were shared with", async () => {
+    const { owner, remixer, project } = await setup({ chainId: 11142220 });
+    await db.insert(upgradeableProjects).values({ projectId: project.id });
+    const { code } = await shareProject(db, project.id, owner.id);
+    // The owner moves to mainnet and turns upgradeable off without sharing again.
+    await db.update(projects).set({ chainId: 42220 }).where(eq(projects.id, project.id));
+    await db.delete(upgradeableProjects).where(eq(upgradeableProjects.projectId, project.id));
+    expect((await sharedVersion(db, code))?.project.chainId).toBe(11142220);
+    const copy = await remixShared(db, code, remixer, { mainnetAllowed: true });
+    expect((await getOwnedProject(db, copy.id, remixer.id))?.project.chainId).toBe(11142220);
+    expect(await db.select().from(upgradeableProjects).where(eq(upgradeableProjects.projectId, copy.id))).toHaveLength(1);
+  });
+
+  it("counts remixes across all of a project's links", async () => {
+    const { owner, remixer, project } = await setup();
+    const first = await shareProject(db, project.id, owner.id);
+    await remixShared(db, first.code, remixer);
+    await stopSharing(db, project.id, owner.id);
+    const second = await shareProject(db, project.id, owner.id);
+    expect(second.code).not.toBe(first.code);
+    expect(second.remixCount).toBe(1);
+    expect((await loadShared(db, second.code))?.remixCount).toBe(1);
+  });
+
+  it("a link moves only to the newest version and never revives after a stop", async () => {
+    const { owner, project } = await setup();
+    const first = await shareProject(db, project.id, owner.id);
+    await checkpoint(db, { projectId: project.id, files: { "src/App.tsx": "v2" }, summary: "second" });
+    const [a, b] = await Promise.all([shareProject(db, project.id, owner.id), shareProject(db, project.id, owner.id)]);
+    expect([a.code, b.code]).toEqual([first.code, first.code]);
+    expect((await shareStatus(db, project.id, owner.id))?.versionNumber).toBe(2);
+    await stopSharing(db, project.id, owner.id);
+    expect(await shareIsLive(db, first.code)).toBe(false);
+  });
+
+  it("a shared preview's link check follows stopping and takedowns", async () => {
+    const { owner, remixer, project } = await setup();
+    const { code } = await shareProject(db, project.id, owner.id);
+    expect(await shareIsLive(db, code)).toBe(true);
+    const copy = await remixShared(db, code, remixer);
+    expect(await originalShareCode(db, project.id)).toBe(code);
+    await db.insert(publications).values({ projectId: project.id, slug: "tipjar", versionNumber: 1, disabledAt: new Date() });
+    expect(await shareIsLive(db, code)).toBe(false);
+    // The copy's credit keeps the name but no longer links to a taken-down original.
+    expect(await originalShareCode(db, project.id)).toBeNull();
+    expect((await getOwnedProject(db, copy.id, remixer.id))?.project.remixOfName).toBe("Club tip jar");
+  });
+
+  it("finds wallets written into the deploy plan with JSON escapes", () => {
+    const escaped = '{"contracts":[{"args":{"owner_":"\\u0030\\u0078' + "5".repeat(40) + '"}}]}';
+    expect(fixedAddressesIn({ "contracts/deploy.json": escaped })).toEqual(["0x" + "5".repeat(40)]);
+    expect(fixedAddressesIn({ "contracts/deploy.json": "not json 0x" + "6".repeat(40) })).toEqual(["0x" + "6".repeat(40)]);
   });
 });

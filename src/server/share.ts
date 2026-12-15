@@ -1,7 +1,7 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 
 import { GOODDOLLAR_MAINNET, goodDollarAddress } from "@/config/gooddollar";
 import { NETWORKS } from "@/config/networks";
@@ -10,12 +10,12 @@ import { withCurrentWalletHelpers } from "@/server/agent/wallet-template";
 import type { Db } from "@/server/db/client";
 import { upgradeableProjects } from "@/server/db/deploy-schema";
 import { publications } from "@/server/db/publish-schema";
-import { buildDeliveries, messages, projectAssets, projectFiles, projectShares, projects, users, versions, type Project } from "@/server/db/schema";
+import { buildDeliveries, messages, projectAssets, projectFiles, projectShares, projects, users, versions, type Project, type ProjectShare } from "@/server/db/schema";
 import { withDeployedAddresses } from "@/server/deploy/addresses";
 import { chainIdFor, getOwnedProject } from "@/server/projects";
 
 /**
- * Share and remix (D238). An owner shares a saved version of a project behind a random link; anyone
+ * Share and remix (D239). An owner shares a saved version of a project behind a random link; anyone
  * signed in can remix it into a copy of their own. A remix copies the app's files and its logo and
  * pictures, nothing else: no chat, memory, design references, deployments, addresses, app data,
  * publication or GitHub link. It costs nothing and never runs the AI.
@@ -54,12 +54,32 @@ async function takenDown(db: Db, projectId: string): Promise<boolean> {
   return Boolean(row);
 }
 
-/** The shipped uploads (logo, images) that existed when the owner last shared: later uploads stay private, like later edits. */
-async function sharedAssets(db: Db, projectId: string, sharedAt: Date) {
+/**
+ * The uploads a link shares: those recorded when the owner shared, that still exist and still ship in the app.
+ * Later uploads stay private like later edits; deleting an upload, or making it a design reference, takes it out.
+ */
+async function sharedAssets(db: Db, projectId: string, assetIds: string[]) {
+  if (!assetIds.length) return [];
   return db
     .select()
     .from(projectAssets)
-    .where(and(eq(projectAssets.projectId, projectId), inArray(projectAssets.kind, [...SHIPPED_ASSET_KINDS]), lte(projectAssets.createdAt, sharedAt)));
+    .where(and(eq(projectAssets.projectId, projectId), inArray(projectAssets.kind, [...SHIPPED_ASSET_KINDS]), inArray(projectAssets.id, assetIds)));
+}
+
+/** What goes with the shared files, frozen when the owner shares: the network, the contract mode and the uploads. */
+async function snapshotOf(db: Db, project: Project): Promise<Pick<ProjectShare, "chainId" | "upgradeable" | "assetIds">> {
+  const [upgradeable] = await db.select({ id: upgradeableProjects.projectId }).from(upgradeableProjects).where(eq(upgradeableProjects.projectId, project.id)).limit(1);
+  const assets = await db
+    .select({ id: projectAssets.id })
+    .from(projectAssets)
+    .where(and(eq(projectAssets.projectId, project.id), inArray(projectAssets.kind, [...SHIPPED_ASSET_KINDS])));
+  return { chainId: project.chainId, upgradeable: Boolean(upgradeable), assetIds: assets.map((a) => a.id) };
+}
+
+/** How many people have remixed the project, across all its links (a person's second copy doesn't count). */
+async function remixCountOf(db: Db, projectId: string): Promise<number> {
+  const [{ n }] = await db.select({ n: countDistinct(projects.ownerId) }).from(projects).where(eq(projects.remixOfProjectId, projectId));
+  return n;
 }
 
 const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
@@ -76,12 +96,32 @@ export function fixedAddressesIn(files: Record<string, string>): string[] {
   for (const [path, content] of Object.entries(files)) {
     const contract = path.startsWith("contracts/") && path.endsWith(".sol") && !path.startsWith("contracts/goodbuild/");
     if (!contract && path !== MANIFEST_PATH) continue;
-    for (const m of content.matchAll(ADDRESS)) {
-      const a = m[0].toLowerCase();
-      if (!tokens.has(a) && !/^0x0{40}$/.test(a)) found.add(m[0]);
+    for (const text of path === MANIFEST_PATH ? manifestStrings(content) : [content]) {
+      for (const m of text.matchAll(ADDRESS)) {
+        const a = m[0].toLowerCase();
+        if (!tokens.has(a) && !/^0x0{40}$/.test(a)) found.add(m[0]);
+      }
     }
   }
   return [...found];
+}
+
+/** The deploy plan's text values as the deploy reads them (JSON escapes decoded), or the raw text if it isn't valid JSON. */
+function manifestStrings(content: string): string[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(content);
+  } catch {
+    return [content];
+  }
+  const out: string[] = [];
+  const walk = (v: unknown) => {
+    if (typeof v === "string") out.push(v);
+    else if (Array.isArray(v)) v.forEach(walk);
+    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+  };
+  walk(parsed);
+  return out;
 }
 
 export interface ShareStatus {
@@ -98,9 +138,18 @@ async function liveShare(db: Db, projectId: string) {
   return row ?? null;
 }
 
-/** The live link of a remix's original, so the credit can point at it. Null once it stops being shared. */
+/** The live link of a remix's original, so the credit can point at it. Null once it stops being shared or is taken down. */
 export async function originalShareCode(db: Db, originalId: string | null): Promise<string | null> {
-  return originalId ? ((await liveShare(db, originalId))?.code ?? null) : null;
+  if (!originalId) return null;
+  const share = await liveShare(db, originalId);
+  return share && !(await takenDown(db, originalId)) ? share.code : null;
+}
+
+/** The link still works: shared, not stopped, not taken down. Checked on every request for a shared preview. */
+export async function shareIsLive(db: Db, code: string): Promise<boolean> {
+  if (!isShareCode(code)) return false;
+  const [row] = await db.select({ projectId: projectShares.projectId }).from(projectShares).where(and(eq(projectShares.code, code), isNull(projectShares.stoppedAt))).limit(1);
+  return Boolean(row) && !(await takenDown(db, row.projectId));
 }
 
 /** The owner's view of their project's link, or null when it isn't shared. */
@@ -109,7 +158,12 @@ export async function shareStatus(db: Db, projectId: string, ownerId: string): P
   if (!owned) throw new ShareError("not_found", 404);
   const row = await liveShare(db, projectId);
   if (!row) return null;
-  return { code: row.code, versionNumber: row.versionNumber, currentVersion: owned.project.currentVersion, remixCount: row.remixCount };
+  return { code: row.code, versionNumber: row.versionNumber, currentVersion: owned.project.currentVersion, remixCount: await remixCountOf(db, projectId) };
+}
+
+/** One share change at a time per project, so a link never moves back to an older version or revives after a stop. */
+function lockProject(t: Db, projectId: string) {
+  return t.execute(sql`select pg_advisory_xact_lock(hashtext(${`share:${projectId}`}))`);
 }
 
 /**
@@ -117,33 +171,38 @@ export async function shareStatus(db: Db, projectId: string, ownerId: string): P
  * A project with nothing built yet has nothing to share.
  */
 export async function shareProject(db: Db, projectId: string, ownerId: string): Promise<ShareStatus> {
-  const owned = await getOwnedProject(db, projectId, ownerId);
-  if (!owned) throw new ShareError("not_found", 404);
-  const version = owned.project.currentVersion;
-  if (version < 1) throw new ShareError("nothing_to_share", 409);
-  if (await takenDown(db, projectId)) throw new ShareError("not_found", 404);
-  const existing = await liveShare(db, projectId);
-  if (existing) {
-    // The database clock, like the uploads it is compared with.
-    await db.update(projectShares).set({ versionNumber: version, updatedAt: sql`now()` }).where(eq(projectShares.code, existing.code));
-    return { code: existing.code, versionNumber: version, currentVersion: version, remixCount: existing.remixCount };
-  }
-  try {
-    const [row] = await db.insert(projectShares).values({ code: newShareCode(), projectId, versionNumber: version }).returning();
-    return { code: row.code, versionNumber: version, currentVersion: version, remixCount: 0 };
-  } catch (error) {
-    // A double tap: the other request made the link first.
-    const raced = await liveShare(db, projectId);
-    if (raced) return { code: raced.code, versionNumber: raced.versionNumber, currentVersion: version, remixCount: raced.remixCount };
-    throw error;
-  }
+  if (!(await getOwnedProject(db, projectId, ownerId))) throw new ShareError("not_found", 404);
+  return db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await lockProject(t, projectId);
+    // Read under the lock: a later request always sees a version at least as new as an earlier one.
+    const [project] = await t.select().from(projects).where(eq(projects.id, projectId)).limit(1);
+    if (!project) throw new ShareError("not_found", 404);
+    const version = project.currentVersion;
+    if (version < 1) throw new ShareError("nothing_to_share", 409);
+    if (await takenDown(t, projectId)) throw new ShareError("not_found", 404);
+    const snapshot = await snapshotOf(t, project);
+    const existing = await liveShare(t, projectId);
+    const [row] = existing
+      ? await t
+          .update(projectShares)
+          .set({ versionNumber: version, ...snapshot, updatedAt: sql`now()` })
+          .where(and(eq(projectShares.code, existing.code), isNull(projectShares.stoppedAt)))
+          .returning()
+      : await t.insert(projectShares).values({ code: newShareCode(), projectId, versionNumber: version, ...snapshot }).returning();
+    if (!row) throw new ShareError("busy", 409);
+    return { code: row.code, versionNumber: row.versionNumber, currentVersion: version, remixCount: await remixCountOf(t, projectId) };
+  });
 }
 
-/** Stop sharing: the link stops working at once. Sharing again makes a new link. */
+/** Stop sharing: the link stops working at once, its preview included. Sharing again makes a new link. */
 export async function stopSharing(db: Db, projectId: string, ownerId: string): Promise<void> {
-  const owned = await getOwnedProject(db, projectId, ownerId);
-  if (!owned) throw new ShareError("not_found", 404);
-  await db.update(projectShares).set({ stoppedAt: new Date() }).where(and(eq(projectShares.projectId, projectId), isNull(projectShares.stoppedAt)));
+  if (!(await getOwnedProject(db, projectId, ownerId))) throw new ShareError("not_found", 404);
+  await db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await lockProject(t, projectId);
+    await t.update(projectShares).set({ stoppedAt: sql`now()` }).where(and(eq(projectShares.projectId, projectId), isNull(projectShares.stoppedAt)));
+  });
 }
 
 /** What anyone with the link may see. Never the owner's email, wallet, chat or files. */
@@ -181,17 +240,15 @@ export async function loadShared(db: Db, code: string, viewerId?: string | null)
     .where(and(eq(publications.projectId, project.id), isNull(publications.unpublishedAt), isNull(publications.disabledAt)))
     .limit(1);
   const [delivery] = await db.select({ plan: buildDeliveries.plan }).from(buildDeliveries).where(eq(buildDeliveries.projectId, project.id)).limit(1);
-  let remixOf: SharedProject["remixOf"] = null;
-  if (project.remixOfName) {
-    const original = project.remixOfProjectId ? await liveShare(db, project.remixOfProjectId) : null;
-    remixOf = { name: project.remixOfName, creator: project.remixOfCreator, code: original?.code ?? null };
-  }
+  const remixOf: SharedProject["remixOf"] = project.remixOfName
+    ? { name: project.remixOfName, creator: project.remixOfCreator, code: await originalShareCode(db, project.remixOfProjectId) }
+    : null;
   return {
     code: share.code,
     name: project.name,
     creator: row.creator,
     remixOf,
-    remixCount: share.remixCount,
+    remixCount: await remixCountOf(db, project.id),
     publishedSlug: pub?.slug ?? null,
     isGame: delivery?.plan.displayKind === "game",
     sharedAt: share.updatedAt,
@@ -199,19 +256,19 @@ export async function loadShared(db: Db, code: string, viewerId?: string | null)
   };
 }
 
-/** The shared version's files, for the share page's preview. Null for an unknown or stopped link. */
+/** The shared version's files, for the share page's preview, built for the network they were shared on. Null for an unknown, stopped or taken-down link. */
 export async function sharedVersion(db: Db, code: string): Promise<{ project: Pick<Project, "id" | "name" | "chainId">; files: Record<string, string>; assetIds: string[] } | null> {
   if (!isShareCode(code)) return null;
   const [row] = await db
-    .select({ id: projects.id, name: projects.name, chainId: projects.chainId, files: versions.files, sharedAt: projectShares.updatedAt })
+    .select({ id: projects.id, name: projects.name, chainId: projectShares.chainId, files: versions.files, assetIds: projectShares.assetIds })
     .from(projectShares)
     .innerJoin(projects, eq(projects.id, projectShares.projectId))
     .innerJoin(versions, and(eq(versions.projectId, projectShares.projectId), eq(versions.number, projectShares.versionNumber)))
     .where(and(eq(projectShares.code, code), isNull(projectShares.stoppedAt)))
     .limit(1);
   if (!row || (await takenDown(db, row.id))) return null;
-  const { files, sharedAt, ...project } = row;
-  const assets = await sharedAssets(db, project.id, sharedAt);
+  const { files, assetIds, ...project } = row;
+  const assets = await sharedAssets(db, project.id, assetIds);
   return { project, files, assetIds: assets.map((a) => a.id) };
 }
 
@@ -239,7 +296,8 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
     if (await takenDown(t, original.id)) throw new ShareError("not_found", 404);
     if (original.ownerId === remixer.id) throw new ShareError("own_project", 409);
 
-    const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+    // The database clock, which also stamps the copies (a test may fix the time).
+    const since = opts.now ? new Date(opts.now.getTime() - 24 * 60 * 60 * 1000) : sql`now() - interval '24 hours'`;
     const [{ n }] = await t
       .select({ n: count() })
       .from(projects)
@@ -253,7 +311,8 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       .limit(1);
     if (!version) throw new ShareError("not_found", 404);
 
-    const network = original.chainId === NETWORKS.celo.chainId ? "celo" : "celo-sepolia";
+    // The network the files were shared on, not wherever the original has moved since.
+    const network = share.chainId === NETWORKS.celo.chainId ? "celo" : "celo-sepolia";
     const chainId = chainIdFor(network, opts.mainnetAllowed);
     const files = withCurrentWalletHelpers(withDeployedAddresses(version.files, {}), chainId);
     const creator = row.creator;
@@ -280,11 +339,10 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
 
     // No build plan (build_deliveries): its goal and parts come from the owner's own request, and a plan row would
     // make the remixer's next change run as one of the original's parts. Without one, a change is an ordinary edit.
-    // Upgradeable contracts are written differently (D33): the copy keeps the same setting so its code compiles the same way.
-    const [upgradeable] = await t.select({ id: upgradeableProjects.projectId }).from(upgradeableProjects).where(eq(upgradeableProjects.projectId, original.id)).limit(1);
-    if (upgradeable) await t.insert(upgradeableProjects).values({ projectId: copy.id });
+    // Upgradeable contracts are written differently (D33): the copy keeps the setting the files were shared with, so they deploy the same way.
+    if (share.upgradeable) await t.insert(upgradeableProjects).values({ projectId: copy.id });
 
-    const assets = await sharedAssets(t, original.id, share.updatedAt);
+    const assets = await sharedAssets(t, original.id, share.assetIds);
     const copiedAssets = assets.length
       ? await t
           .insert(projectAssets)
@@ -324,13 +382,6 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       })
       .returning({ id: messages.id });
     if (copiedAssets.length) await t.update(projectAssets).set({ attachedAt: note.id }).where(inArray(projectAssets.id, copiedAssets.map((a) => a.id)));
-
-    // The count is of people: a second copy by the same person doesn't add to it.
-    const [{ before }] = await t
-      .select({ before: count() })
-      .from(projects)
-      .where(and(eq(projects.ownerId, remixer.id), eq(projects.remixOfProjectId, original.id), sql`${projects.id} <> ${copy.id}`));
-    if (before === 0) await t.update(projectShares).set({ remixCount: sql`${projectShares.remixCount} + 1` }).where(eq(projectShares.code, share.code));
     return { id: copy.id, name: copy.name };
   });
 }

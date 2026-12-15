@@ -1,25 +1,63 @@
 "use client";
 
 import * as React from "react";
-import { createPublicClient, custom, keccak256, parseEther, toBytes } from "viem";
+import { createPublicClient, custom, keccak256, toBytes } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 
 const CLAIM_ABI = [{ type: "function", name: "claim", stateMutability: "nonpayable", inputs: [{ name: "kind", type: "bytes32" }], outputs: [] }] as const;
-/** Enough CELO for one check-in (about 30,000 gas). Below this we skip the check-in rather than ask for a fee. */
-const MIN_CELO = parseEther("0.005");
+/** Gas allowed for one check-in, as on the server (`CHECKIN_GAS`, checkin-grant.ts): room for the 30% email wallets add. */
+const CHECKIN_GAS = BigInt(65_000);
+/** Celo's base fee floor: a fee cap under it is never mined. */
+const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
+
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello";
+
+/** Set on this device once a wallet's check-in is confirmed, so the welcome-back card (D240) stops asking. */
+const CHECKED_IN_KEY = "goodbuild:checked-in:";
+export function hasCheckedIn(wallet: string): boolean {
+  try {
+    return window.localStorage.getItem(CHECKED_IN_KEY + wallet.toLowerCase()) !== null;
+  } catch {
+    return false;
+  }
+}
+function markCheckedIn(wallet: string) {
+  try {
+    window.localStorage.setItem(CHECKED_IN_KEY + wallet.toLowerCase(), new Date().toISOString());
+  } catch {
+    // Private mode: the card may ask again, which is harmless.
+  }
+}
+
+/** The CELO one check-in needs in the wallet: the gas times the fee cap (twice the base fee, at least the floor, plus the tip). */
+async function checkInNeed(reader: { getBlock(args: { blockTag: "latest" }): Promise<{ baseFeePerGas: bigint | null }>; estimateMaxPriorityFeePerGas(): Promise<bigint> }) {
+  const [block, tip] = await Promise.all([reader.getBlock({ blockTag: "latest" }), reader.estimateMaxPriorityFeePerGas()]);
+  const read = block.baseFeePerGas ?? BigInt(0);
+  const base = read > BASE_FEE_FLOOR ? read : BASE_FEE_FLOOR;
+  return CHECKIN_GAS * (base * BigInt(2) + tip);
+}
+
+/** Ask GoodBuild to cover the check-in's fee (D240): once per person, mainnet only. True when the wallet now has it. */
+async function coverFee(): Promise<boolean> {
+  const res = await fetch("/api/credits/checkin-gas", { method: "POST", credentials: "same-origin" }).catch(() => null);
+  const body = res?.ok ? ((await res.json().catch(() => ({}))) as { result?: string }) : {};
+  return body.result === "granted" || body.result === "enough";
+}
 
 /**
  * Free-credit check-in (D192). Before a free claim, the person's own wallet sends `claim(kind)` to the GoodBuild Claims
- * contract, so the claim is their own on-chain activity with GoodBuild. It never blocks the credits: with no contract set, too
- * little CELO, a refusal or any error, it returns false and the claim goes on. Returns true when the check-in was confirmed.
+ * contract, so the claim is their own on-chain activity with GoodBuild. Also right after verifying and after a mainnet deploy
+ * (D240). With too little CELO on mainnet, GoodBuild's gas wallet covers the fee once per person (D240). It never blocks
+ * anything: with no contract set, no fee, a refusal or any error, it returns false and the caller goes on. Returns true when
+ * the check-in was confirmed.
  */
 export function useClaimCheckIn() {
   const auth = useAuth();
   return React.useCallback(
-    async (kind: "refill" | "welcome") => {
+    async (kind: CheckInKind) => {
       try {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined;
         if (!wallet) return false;
@@ -32,10 +70,20 @@ export function useClaimCheckIn() {
         const client = await auth.getWalletClient();
         const chain = chainInfo.chainId === celoSepolia.id ? celoSepolia : celo;
         const reader = createPublicClient({ chain, transport: custom(client.transport) });
-        const balance = await reader.getBalance({ address: wallet });
-        if (balance < MIN_CELO) return false;
+        const need = await checkInNeed(reader);
+        if ((await reader.getBalance({ address: wallet })) < need) {
+          if (chainInfo.chainId !== celo.id || !(await coverFee())) return false;
+          // The top-up is mined before the server answers, but this wallet's node can be a block behind.
+          let funded = false;
+          for (let i = 0; i < 3 && !funded; i++) {
+            if (i) await new Promise((t) => setTimeout(t, 2000));
+            funded = (await reader.getBalance({ address: wallet })) >= need;
+          }
+          if (!funded) return false;
+        }
         const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
         await reader.waitForTransactionReceipt({ hash });
+        markCheckedIn(wallet);
         return true;
       } catch {
         return false;

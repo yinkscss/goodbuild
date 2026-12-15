@@ -18,61 +18,78 @@ export interface ShareInfo {
 export interface Share {
   info: ShareInfo | null;
   loaded: boolean;
+  /** The link's status couldn't be read: say so and offer to check again, never show "Get a link" by mistake. */
+  failed: boolean;
   busy: boolean;
   error: string | null;
   share: () => Promise<void>;
   stop: () => Promise<void>;
+  reload: () => void;
 }
 
 const ERRORS: Record<string, string> = {
   nothing_to_share: "Build something first, then share it.",
+  busy: "Your link changed in another tab. This is how it is now.",
 };
 
-/** The project's share link (D238): read when the dialog opens, made or stopped from it. */
+/** The project's share link (D239): read when the dialog opens, made or stopped from it. */
 export function useShare(projectId: string, open: boolean): Share {
   const [info, setInfo] = React.useState<ShareInfo | null>(null);
   const [loaded, setLoaded] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
+  const [reads, setReads] = React.useState(0);
+  // Every read and every change takes a number; only the newest may set what the dialog shows,
+  // so a slow read can't bring back a link that was just stopped.
+  const latest = React.useRef(0);
 
-  // Read on load (for the dot in the top bar) and again each time the dialog opens.
+  // Read on load (for the dot in the top bar), each time the dialog opens, and on "Check again".
   React.useEffect(() => {
-    let live = true;
+    const ticket = ++latest.current;
     void fetch(`/api/projects/${projectId}/share`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((body: { share: ShareInfo | null } | null) => {
-        if (!live) return;
-        if (body) setInfo(body.share);
+      .then((r) => (r.ok ? (r.json() as Promise<{ share: ShareInfo | null }>) : Promise.reject(new Error(String(r.status)))))
+      .then((body) => {
+        if (ticket !== latest.current) return;
+        setInfo(body.share);
+        setFailed(false);
         setLoaded(true);
       })
-      .catch(() => live && setLoaded(true));
-    return () => {
-      live = false;
-    };
-  }, [projectId, open]);
+      .catch(() => {
+        if (ticket !== latest.current) return;
+        setFailed(true);
+        setLoaded(true);
+      });
+  }, [projectId, open, reads]);
+
+  const reload = React.useCallback(() => setReads((n) => n + 1), []);
 
   const call = React.useCallback(
     async (method: "POST" | "DELETE") => {
+      const ticket = ++latest.current;
       setBusy(true);
       setError(null);
       try {
         const res = await fetch(`/api/projects/${projectId}/share`, { method });
         const body = (await res.json().catch(() => null)) as { share?: ShareInfo | null; error?: string } | null;
+        if (ticket !== latest.current) return;
         if (!res.ok) {
           setError(ERRORS[body?.error ?? ""] ?? "That didn't work. Try again in a moment.");
+          if (body?.error === "busy") reload();
           return;
         }
         setInfo(body?.share ?? null);
+        setFailed(false);
       } catch {
         setError("You seem to be offline. Try again in a moment.");
       } finally {
         setBusy(false);
       }
     },
-    [projectId],
+    [projectId, reload],
   );
 
-  return { info, loaded, busy, error, share: () => call("POST"), stop: () => call("DELETE") };
+  return { info, loaded, failed, busy, error, share: () => call("POST"), stop: () => call("DELETE"), reload };
 }
 
 /** Share in the top bar: a round icon like GitHub's, with a dot while the app is shared. */
@@ -106,7 +123,7 @@ export function ShareModal({
   projectName: string;
   hasVersion: boolean;
 }) {
-  const { info, loaded, busy, error } = share;
+  const { info, loaded, failed, busy, error } = share;
   const [copied, setCopied] = React.useState(false);
   const [confirmStop, setConfirmStop] = React.useState(false);
   const url = info ? (typeof window === "undefined" ? sharePath(info.code) : `${window.location.origin}${sharePath(info.code)}`) : "";
@@ -143,6 +160,13 @@ export function ShareModal({
 
         {!loaded ? (
           <div className="skeleton mt-5 h-24 rounded-block motion-reduce:animate-none" aria-busy="true" aria-label="Loading" />
+        ) : failed && !info ? (
+          <>
+            <DialogDescription className="mt-5 text-sm text-grey-600">We couldn&rsquo;t check whether {projectName} is shared. Check your connection and try again.</DialogDescription>
+            <Button variant="secondary" className="mt-6 w-full" onClick={share.reload}>
+              Check again
+            </Button>
+          </>
         ) : !info ? (
           <>
             <DialogDescription className="mt-5 text-sm text-grey-600">

@@ -4,7 +4,9 @@ import { randomUUID } from "node:crypto";
 
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { eq, inArray } from "drizzle-orm";
-import { keccak256, type Hex } from "viem";
+import { keccak256, parseEther, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+import { celo } from "viem/chains";
 
 vi.mock("server-only", () => ({}));
 
@@ -12,7 +14,7 @@ import { signInUser } from "@/server/auth/service";
 import { createTestDb, type Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
 
-import { resendStuckPayouts } from "./resend";
+import { payoutFailureAlert, resendStuckPayouts } from "./resend";
 
 let db: Db;
 let userId: string;
@@ -97,5 +99,33 @@ describe("resendStuckPayouts (D225)", () => {
     const r = await resendStuckPayouts(db, chain({ refuse: (raw) => (raw === a.rawTx ? "max fee per gas less than block base fee" : null) }), { now: NOW });
     expect(r.failed.find((f) => f.nonce === a.nonce)?.error).toMatch(/base fee/);
     expect((await statusOf(a.id)).status).toBe("signed");
+  });
+});
+
+describe("payoutFailureAlert (D241)", () => {
+  const wallet = privateKeyToAccount(generatePrivateKey());
+  // Payout 867 as signed on 15 Dec 2026: gas 500,000 at up to 291 gwei, so 0.1455 CELO must be on hand.
+  const stuck = async () => ({ nonce: 867, error: "Missing or invalid parameters.", rawTx: await wallet.signTransaction({ type: "eip1559", chainId: celo.id, to: wallet.address, nonce: 867, gas: BigInt(500_000), maxFeePerGas: BigInt(291e9), maxPriorityFeePerGas: BigInt(25e8), value: BigInt(0) }) });
+
+  it("names a CELO shortfall and what to send, whatever words the node used", async () => {
+    const balances = vi.fn(async () => ({ celoWei: parseEther("0.116"), gdWei: BigInt(0) }));
+    const text = await payoutFailureAlert(await stuck(), { balances });
+    expect(balances).toHaveBeenCalledWith(wallet.address);
+    expect(text).toContain(`Rewards wallet ${wallet.address} is out of CELO for network fees`);
+    expect(text).toContain("it has 0.116 CELO, and payout 867 needs 0.1455 CELO on hand");
+    expect(text).toContain("Send it at least 0.0295 CELO");
+  });
+
+  it("keeps the node's words when the CELO is there, the balance can't be read, or there's no transaction", async () => {
+    const plain = "Rewards payout 867 keeps failing to send (Missing or invalid parameters.). Every later payout waits behind it.";
+    expect(await payoutFailureAlert(await stuck(), { balances: async () => ({ celoWei: parseEther("2"), gdWei: BigInt(0) }) })).toBe(plain);
+    expect(await payoutFailureAlert(await stuck(), { balances: async () => { throw new Error("rate limited"); } })).toBe(plain);
+    expect(await payoutFailureAlert({ nonce: 867, error: "Missing or invalid parameters." }, { balances: async () => ({ celoWei: BigInt(0), gdWei: BigInt(0) }) })).toBe(plain);
+  });
+
+  it("carries the refused transaction to the alert", async () => {
+    const a = await signed();
+    const r = await resendStuckPayouts(db, chain({ refuse: (raw) => (raw === a.rawTx ? "Missing or invalid parameters." : null) }), { now: NOW });
+    expect(r.failed.find((f) => f.nonce === a.nonce)?.rawTx).toBe(a.rawTx);
   });
 });

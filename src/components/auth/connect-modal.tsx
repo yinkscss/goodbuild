@@ -20,7 +20,7 @@ const WALLETS: Array<{ id: ExternalWalletId; name: string; hint: string; tile: s
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** Why the sign-in sheet opened (D239): each way in gets its own title and line, in plain words. */
+/** Why the sign-in sheet opened (D242): each way in gets its own title and line, in plain words. */
 export type SignInReason = "send" | "remix" | "connect" | "invite" | "approve";
 
 const SIGN_IN_COPY: Record<SignInReason, { eyebrow: string; title: string; line: string }> = {
@@ -36,7 +36,7 @@ export function isSignInReason(value: unknown): value is SignInReason {
 }
 
 /**
- * The sign-in sheet (design/app/a-connect-modal.html), titled for the way in (D239): email OTP that
+ * The sign-in sheet (design/app/a-connect-modal.html), titled for the way in (D242): email OTP that
  * creates an embedded wallet, or an external wallet; then a gasless SIWE signature. First sign-in
  * requires the 18+ / not-a-US-person attestation (D10).
  */

@@ -17,7 +17,7 @@ const REMIX_ERRORS: Record<string, string> = {
 };
 
 /**
- * Remix this app (D238). Signed out: remember the link, open sign-in, and remix as soon as they're
+ * Remix this app (D239). Signed out: remember the link, open sign-in, and remix as soon as they're
  * back, so they never tap twice. Then go straight to their own copy.
  */
 export function RemixAction({ code, ownProjectId }: { code: string; ownProjectId: string | null }) {
@@ -41,6 +41,8 @@ export function RemixAction({ code, ownProjectId }: { code: string; ownProjectId
         return;
       }
       setError(REMIX_ERRORS[body?.error ?? ""] ?? "That didn't work. Try again in a moment.");
+      // Signed in just now as the owner: the page still thinks they're a visitor. Ask it again, so it offers "Open your app".
+      if (body?.error === "own_project") router.refresh();
     } catch {
       setError("You seem to be offline. Try again in a moment.");
     }

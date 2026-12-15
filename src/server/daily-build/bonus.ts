@@ -89,7 +89,7 @@ export async function payKeyed(
     const held = input.precheck ? await input.precheck(t, { wei }) : null;
     if (held) return { row: null, skipped: held };
     // No day limit over everyone (D220). A wallet that can't cover this waits (tried again on the next tap or sweep).
-    if (await walletShort(deps, wei)) return { row: null, skipped: "wallet_low" };
+    if (await walletShort(deps, wei, t)) return { row: null, skipped: "wallet_low" };
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(user.wallet), amountWei: wei, nonce });

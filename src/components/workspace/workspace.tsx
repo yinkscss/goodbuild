@@ -133,7 +133,7 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
         <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} className="flex-1 py-2.5" />
         <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="flex-1 px-4 py-2.5" />
         <DeployButton className="flex-1 px-4 py-2.5" />
-        {/* D238: Share lives in this row on phones, so the header still fits at 360px (D184). */}
+        {/* D239: Share lives in this row on phones, so the header still fits at 360px (D184). */}
         <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="!px-0" />
       </div>
 
