@@ -11,7 +11,7 @@ import { createProjectFromPrompt } from "@/server/projects";
 import { PublishBuildError, buildPublishedApp, PREVIEW_BRIDGE_PATH } from "@/server/publish/build";
 
 import { MAX_PREVIEWS, PREVIEW_TTL_MS, clearPreviews, getPreview, putPreview } from "./cache";
-import { PreviewBuildError, buildPreview, previewHeaders, previewToken, workspaceOrigin } from "./service";
+import { PreviewBuildError, buildPreview, buildSharedPreview, previewHeaders, previewToken, sharePreviewToken, workspaceOrigin } from "./service";
 
 const file = (text: string) => [{ path: "index.html", mime: "text/html", bytes: new TextEncoder().encode(text) }];
 
@@ -115,6 +115,21 @@ describe("buildPreview", { timeout: 60_000 }, () => {
     // Something other than a build error isn't dressed up as one.
     await expect(buildPreview(db, project, "localhost:3000", "localhost", { build: async () => Promise.reject(new Error("disk full")) })).rejects.toThrow("disk full");
     await expect(buildPreview(db, project, "localhost:3000", "localhost", { build: async () => Promise.reject(new PublishBuildError("x", ["y"])) })).rejects.toBeInstanceOf(PreviewBuildError);
+  });
+
+  it("builds a shared version on the link's own host, never the owner's, from the shared files (D239)", async () => {
+    const shared = { ...starterFiles(), "src/App.tsx": "export default function App() { return <main>Shared v1</main>; }\n" };
+    const info = await buildSharedPreview(db, project, "AbCdEfGh_123", shared, "localhost:3000", "localhost");
+    const token = sharePreviewToken("AbCdEfGh_123");
+    expect(token).not.toBe(previewToken(project.id));
+    expect(token).toMatch(/^[0-9a-f]{32}$/);
+    expect(info.origin).toBe(`http://pv-${token}.localhost:3000`);
+    expect(classifyHost(new URL(info.origin).host, "localhost")).toEqual({ kind: "preview", token });
+    const build = getPreview(token)!;
+    const js = new TextDecoder().decode(build.files.get([...build.files.keys()].find((p) => /^app\.[0-9a-f]{12}\.js$/.test(p))!)!.bytes);
+    expect(js).toContain("Shared v1");
+    expect(js).not.toContain("Ikeja FC");
+    expect(getPreview(previewToken(project.id))).toBeUndefined();
   });
 
   it("has nothing to build before the first build", async () => {

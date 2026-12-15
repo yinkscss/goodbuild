@@ -6,6 +6,7 @@ import { getDb } from "@/server/db/client";
 import { effectiveHost } from "@/server/edge";
 import { getPreview } from "@/server/preview/cache";
 import { previewHeaders, workspaceOrigin } from "@/server/preview/service";
+import { shareIsLive } from "@/server/share";
 
 const GONE = `<!doctype html><meta charset="utf-8"><title>Preview</title><p style="font:16px system-ui;text-align:center;margin-top:20vh;color:#555">This preview has expired. Open the project in GoodBuild to see it again.</p>`;
 
@@ -25,6 +26,8 @@ export async function GET(request: Request, ctx: RouteContext<"/preview-app/[tok
   const build = getPreview(token);
   const gone = () => new Response(GONE, { status: 404, headers: previewHeaders("text/html; charset=utf-8", new TextEncoder().encode(GONE).length, origin) });
   if (!build) return gone();
+  // A share link's preview ends the moment the owner stops sharing or the app is taken down, even if it's still in memory.
+  if (build.shareCode && !(await shareIsLive(await getDb(), build.shareCode))) return gone();
 
   const filePath = path?.length ? path.join("/") : "index.html";
   const file = build.files.get(filePath);
@@ -34,7 +37,7 @@ export async function GET(request: Request, ctx: RouteContext<"/preview-app/[tok
   const assetName = /^assets\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(filePath)?.[1];
   if (assetName) {
     const store = dbAssetStore(await getDb());
-    const info = (await store.list(build.projectId)).find((a) => a.name === assetName && a.kind !== "reference");
+    const info = (await store.list(build.projectId)).find((a) => a.name === assetName && a.kind !== "reference" && (!build.assetIds || build.assetIds.has(a.id)));
     const asset = info ? await store.get(build.projectId, info.id) : null;
     if (asset) return new Response(new Uint8Array(asset.bytes), { headers: previewHeaders(asset.mime, asset.bytes.length, origin) });
   }

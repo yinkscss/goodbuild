@@ -36,7 +36,7 @@ export const theme: SandpackTheme = {
     disabled: "#A6A6A6",
     hover: "#592E81",
     accent: "#592E81",
-    error: "#D2384B",
+    error: "#D2394B",
     errorSurface: "#FCEBED",
   },
   syntax: {

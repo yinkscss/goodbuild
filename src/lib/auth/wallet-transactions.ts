@@ -116,7 +116,7 @@ const CELO_MAINNET = 42220;
 const FEE_FIELDS = ["maxFeePerGas", "maxPriorityFeePerGas", "gasPrice", "type"] as const;
 
 /**
- * D238: a Celo write from any wallet but MiniPay carries our fee cap (twice the base fee, never under the 200 gwei
+ * D239: a Celo write from any wallet but MiniPay carries our fee cap (twice the base fee, never under the 200 gwei
  * floor, plus the tip), the same formula the gas grant is sized from. A wallet that guessed a cap under the base fee
  * had its payment dropped: the hash came back but the transaction never reached Celo. A request that already sets its
  * own fees is left alone. If the fee can't be read, the cap is still twice the floor.

@@ -123,7 +123,7 @@ export interface GrantDeps {
   waitMs?: number;
 }
 
-/** Twice the base fee (never under Celo's 200 gwei floor) plus the tip. Shared with the browser's wallet writes (D238). */
+/** Twice the base fee (never under Celo's 200 gwei floor) plus the tip. Shared with the browser's wallet writes (D239). */
 export { celoFees };
 
 export function viemGrantChain(client: PublicClient): GrantChain {

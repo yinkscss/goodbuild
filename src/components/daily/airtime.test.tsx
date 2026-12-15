@@ -170,7 +170,7 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const quote = (over: Record<string, unknown> = {}) => ({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payContract: JARA_PAY_CONTRACT, orderRef: orderRefOf("pa_1"), expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(), ...over });
 const orderView = (status: string) => ({ id: "pa_1", status, network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", txHash: TX });
 
-describe("a payment Celo never saw (D238)", () => {
+describe("a payment Celo never saw (D239)", () => {
   const notFound = () => new TransactionNotFoundError({ hash: TX as `0x${string}` });
   const noReceipt = () => new TransactionReceiptNotFoundError({ hash: TX as `0x${string}` });
   const reader = (o: { paid?: unknown; receipt?: unknown; tx?: unknown }) => ({
@@ -504,7 +504,7 @@ describe("one tap", () => {
     expect(screen.queryByText(/going back to your wallet/i)).toBeNull();
   });
 
-  it("ends an order whose payment never reached Celo, and lets the person start again (D238)", async () => {
+  it("ends an order whose payment never reached Celo, and lets the person start again (D239)", async () => {
     await fill();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     mocks.paid.mockResolvedValue(false);

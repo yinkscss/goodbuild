@@ -17,6 +17,7 @@ import type { TurnMode, TurnRecord } from "@/lib/turn-types";
 import { cn } from "@/lib/utils";
 import { DeployButton } from "@/components/deploy/deploy-trigger";
 import { messageAssetIds } from "@/lib/attachments";
+import { sharePath } from "@/lib/share";
 import { AssetBar, AttachMenu, imageFiles, KIND_LABEL } from "./asset-bar";
 import { hasMiniPayKit } from "@/lib/minipay-checklist";
 import { FirstWait } from "./first-wait";
@@ -171,6 +172,7 @@ export function ChatPanel({
               </div>
             );
           }
+          if (m.role === "system" && m.meta?.kind === "remix") return <RemixNote key={m.id} text={m.content} remixOf={state.project.remixOf ?? null} />;
           if (m.role === "system") {
             return (
               <p key={m.id} className="text-center text-xs text-grey-600">
@@ -626,5 +628,20 @@ function SentFiles({ ids, assets, assetUrls }: { ids: string[]; assets: AssetInf
         ),
       )}
     </ul>
+  );
+}
+
+/** The first thing in a remix's chat (D239): where it came from, with a link while the original is still shared. */
+function RemixNote({ text, remixOf }: { text: string; remixOf: { name: string; creator: string | null; code: string | null } | null }) {
+  return (
+    <div className="rounded-block bg-tint p-4 text-sm">
+      <p className="eyebrow">Remix</p>
+      <p className="mt-1.5">{text}</p>
+      {remixOf?.code && (
+        <a href={sharePath(remixOf.code)} target="_blank" rel="noreferrer" className="mt-2 inline-block font-medium text-violet underline-offset-4 hover:underline">
+          See the original
+        </a>
+      )}
+    </div>
   );
 }

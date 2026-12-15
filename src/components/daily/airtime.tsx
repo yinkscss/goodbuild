@@ -54,9 +54,9 @@ export interface AirtimeProgress {
   slow?: boolean;
   /** When the wallet handed back the pay hash: how long Celo has had to see it. */
   sentAt?: number;
-  /** The wallet that pays, for JaraPartnerPay's `paid` check (D238). */
+  /** The wallet that pays, for JaraPartnerPay's `paid` check (D239). */
   payer?: string;
-  /** Why a "failed" order ended (D238): its payment never reached Celo, or Jara let it expire unpaid. */
+  /** Why a "failed" order ended (D239): its payment never reached Celo, or Jara let it expire unpaid. */
   ended?: "dropped" | "expired";
 }
 export type AirtimeState = { kind: "form"; form: AirtimeForm } | { kind: "progress"; p: AirtimeProgress };
@@ -361,7 +361,7 @@ export const airtimeWalletError = (error: unknown) => classifyAirtimeWalletError
 
 /** What Celo says about an order's payment. "unknown" (an RPC that failed) never ends an order. */
 export type AirtimePaymentCheck = "landed" | "reverted" | "pending" | "missing" | "unknown";
-/** A pay hash Celo still hasn't seen this long after the wallet returned it was dropped (D238). */
+/** A pay hash Celo still hasn't seen this long after the wallet returned it was dropped (D239). */
 export const AIRTIME_DROPPED_AFTER_MS = 3 * 60_000;
 
 /**
@@ -377,7 +377,7 @@ export interface AirtimePaymentReader {
 }
 
 /**
- * D238: looks for the payment on Celo itself. JaraPartnerPay's `paid` is checked first: once true the G$ is with Jara
+ * D239: looks for the payment on Celo itself. JaraPartnerPay's `paid` is checked first: once true the G$ is with Jara
  * whatever the hash says. Then the pay transaction: mined (either way), still waiting in the network, or not found
  * anywhere. Only viem's own not-found errors count as "missing". Without a payer, `paid` can't be read, so a missing
  * hash is "unknown" rather than "missing".
@@ -408,7 +408,7 @@ export async function checkAirtimePayment(reader: AirtimePaymentReader, orderId:
 }
 
 /**
- * Whether an order whose payment Jara hasn't matched can end, letting the person start again (D238). A reverted pay
+ * Whether an order whose payment Jara hasn't matched can end, letting the person start again (D239). A reverted pay
  * ends it at once. A missing payment must be missed twice in a row, and then either Jara has let the order expire, or
  * the wallet returned a hash Celo still hasn't seen after a few minutes. With no hash, only expiry ends it.
  */
@@ -443,7 +443,7 @@ interface Pending {
   at: number;
   /** When the wallet returned the pay hash. Set once; `at` changes on every save. */
   sentAt?: number;
-  /** The wallet that started it (D238): another account signed in on this browser never sees it. */
+  /** The wallet that started it (D239): another account signed in on this browser never sees it. */
   wallet?: string;
 }
 
@@ -487,7 +487,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
 
   /**
    * Follow an order until it ends. Asks Jara to look at the payment while it is still "quoted", then watches the status.
-   * While Jara hasn't matched the payment, Celo is asked too (D238): a payment that never landed ends the order, so the
+   * While Jara hasn't matched the payment, Celo is asked too (D239): a payment that never landed ends the order, so the
    * person can start a new one instead of waiting on a hash that will never confirm.
    */
   async function follow(p: AirtimeProgress, id: string, my: number, known?: AirtimeStatus) {
@@ -689,7 +689,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
     if (isFinalStep(step)) return void store(PENDING, null);
     const payer = pend.wallet ?? me();
     const view: AirtimeProgress = { step: "paying", orderId: pend.id, amountNgn: pend.amountNgn, phone: pend.phone, network: pend.network, gd: pend.gd, txHash: pend.txHash, payer };
-    // An expired order whose payment Celo never saw is over: say so once and offer a new order (D238).
+    // An expired order whose payment Celo never saw is over: say so once and offer a new order (D239).
     if (r.j.order.status === "expired") {
       const reader = createPublicClient({ chain: celo, transport: http() });
       const first = await checkAirtimePayment(reader, pend.id, payer, pend.txHash);
@@ -700,7 +700,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
         return set({ kind: "progress", p: { ...view, step: "failed", ended: check === "missing" ? "expired" : undefined } });
       }
     }
-    // Orders saved before D238 have no sentAt: the last save is the closest thing we have.
+    // Orders saved before D239 have no sentAt: the last save is the closest thing we have.
     const sentAt = pend.txHash ? pend.sentAt ?? pend.at : undefined;
     const p: AirtimeProgress = { ...view, step: r.j.order.status === "expired" ? "paying" : step, sentAt, uncertain: !pend.txHash || r.j.order.status === "expired" };
     set({ kind: "progress", p });
@@ -737,7 +737,7 @@ export function useAirtime({ balanceGd, ngnPerGd, onClose }: { balanceGd: number
     }
     const rejectedNow: AirtimeProgress = { ...base, recovering: false, recoveryError: result.j.message ?? "We couldn't verify that transaction. Check the hash and try again." };
     set({ kind: "progress", p: rejectedNow });
-    // Jara refused this hash: keep watching, so an order whose payment never reached Celo ends instead of sticking (D238).
+    // Jara refused this hash: keep watching, so an order whose payment never reached Celo ends instead of sticking (D239).
     if (result.status === 422) await follow({ ...rejectedNow, txHash }, orderId, my, result.j.error === "quote_expired" ? "expired" : undefined);
   }
 

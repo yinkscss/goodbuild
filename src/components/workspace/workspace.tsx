@@ -29,6 +29,7 @@ import { ChatPanel } from "./chat-panel";
 import { BackendButton, BackendModal, backendState } from "./backend-modal";
 import { GithubButton, GithubModal } from "./github-modal";
 import { PublishButton, PublishModal } from "./publish-modal";
+import { ShareButton, ShareModal, useShare } from "./share-modal";
 import { useGithub } from "./use-github";
 import { usePublish } from "./use-publish";
 import { useAssetDataUrls, useWorkspace } from "./use-workspace";
@@ -57,6 +58,8 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
   const [publishOpen, setPublishOpen] = React.useState(false);
   const [backendOpen, setBackendOpen] = React.useState(false);
   const [githubOpen, setGithubOpen] = React.useState(false);
+  const [shareOpen, setShareOpen] = React.useState(false);
+  const share = useShare(state.project.id, shareOpen);
   const github = useGithub(state.project.id, state.project.currentVersion);
   // Coming back from GitHub's sign-in: show the dialog so the next tap (create the repository) is right there.
   React.useEffect(() => {
@@ -116,6 +119,7 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
           {/* D184: below xl the pill hides, so the chip keeps credits and Add credits in reach (phones included). */}
           <CreditsChip balanceMicro={state.availableMicro} className="xl:hidden" onPaid={() => void ws.refresh()} perBuildMicro={state.estimate.buildMicro} />
           <NetworkBadge chainId={state.project.chainId} />
+          <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="hidden md:grid" />
           <GithubButton github={github} onOpen={() => setGithubOpen(true)} className="max-sm:size-9" />
           <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} compact className="hidden px-3.5 py-2.5 md:inline-flex 2xl:px-5" />
           <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="hidden px-5 py-2.5 md:inline-flex" />
@@ -129,6 +133,8 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
         <BackendButton on={backendOn} disabled={false} onOpen={() => setBackendOpen(true)} className="flex-1 py-2.5" />
         <PublishButton publish={publish} onOpen={() => setPublishOpen(true)} disabled={running} className="flex-1 px-4 py-2.5" />
         <DeployButton className="flex-1 px-4 py-2.5" />
+        {/* D239: Share lives in this row on phones, so the header still fits at 360px (D184). */}
+        <ShareButton shared={Boolean(share.info)} onOpen={() => setShareOpen(true)} className="!px-0" />
       </div>
 
       <div className="flex rounded-full bg-tint p-1 text-sm lg:hidden" role="tablist" aria-label="Pane">
@@ -180,6 +186,7 @@ export function Workspace({ initial }: { initial: WorkspaceState }) {
         onSend={(prompt) => ws.send(prompt, "build", { action: "add_saved_data" })}
       />
       <GithubModal projectId={state.project.id} github={github} open={githubOpen} onOpenChange={setGithubOpen} />
+      <ShareModal share={share} open={shareOpen} onOpenChange={setShareOpen} projectName={state.project.name} hasVersion={state.project.currentVersion > 0} />
       <PublishModal open={publishOpen} onOpenChange={setPublishOpen} publish={publish} projectBusy={running} files={files} onFix={(prompt) => ws.send(prompt, "build", { action: "repair" })} />
     </div>
     </DeployProvider>

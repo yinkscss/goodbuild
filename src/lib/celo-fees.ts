@@ -1,6 +1,6 @@
 import type { PublicClient } from "viem";
 
-/** Celo's base fee floor (D238). A cap under it can never be mined: the wallet's transaction just gets dropped. */
+/** Celo's base fee floor (D239). A cap under it can never be mined: the wallet's transaction just gets dropped. */
 export const CELO_BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
 
 /**

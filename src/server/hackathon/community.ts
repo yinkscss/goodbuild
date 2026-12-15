@@ -14,6 +14,8 @@ import { users } from "@/server/db/schema";
 import { allocateHackathonRewards } from "@/lib/hackathon-rewards";
 import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
 import { HACKATHON_CLOSE } from "@/lib/hackathon-events";
+import { classifyHost, publishedAppsDomain } from "@/lib/published-host";
+import { remixOriginsBySlug } from "@/server/share";
 import { HACKATHON_ID } from "./ids";
 
 const link = z.union([
@@ -139,7 +141,27 @@ export async function ownEntry(db: Db, userId: string) {
     );
   return entry ?? null;
 }
+/** The published app's subdomain in an entry's live link, when it is a GoodBuild app. */
+export function entrySlug(liveUrl: string, domain = publishedAppsDomain()): string | null {
+  try {
+    const host = classifyHost(new URL(liveUrl).host, domain);
+    return host.kind === "app" ? host.slug : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Entries with their approvals. A remix (D239) carries the original's name, so voters see it's a copy. */
 export async function listEntries(db: Db) {
+  const rows = await listEntryRows(db);
+  const origins = await remixOriginsBySlug(db, [...new Set(rows.map((r) => entrySlug(r.liveUrl)).filter((s): s is string => Boolean(s)))]);
+  return rows.map((r) => {
+    const slug = entrySlug(r.liveUrl);
+    return { ...r, remixOf: (slug && origins.get(slug)) || null };
+  });
+}
+
+async function listEntryRows(db: Db) {
   return db
     .select({
       id: hackathonEntries.id,

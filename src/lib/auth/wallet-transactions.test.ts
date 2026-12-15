@@ -104,7 +104,7 @@ describe("MiniPay wallet transactions", () => {
   });
 });
 
-describe("the Celo fee cap (D238)", () => {
+describe("the Celo fee cap (D239)", () => {
   const account = "0x00000000000000000000000000000000000000aa" as const;
   const CAP = { maxFeePerGas: parseGwei("401"), maxPriorityFeePerGas: parseGwei("1") };
   beforeEach(() => { fees.read.mockClear(); fees.read.mockImplementation(async () => CAP); });

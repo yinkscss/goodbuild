@@ -15,7 +15,8 @@ export function messageAssetIds(meta: Record<string, unknown> | null | undefined
 
 /** Ids of files uploaded since the last message that could have carried them. */
 export function pendingAssetIds(messages: Message[], assets: Array<{ id: string; createdAt: string }>): Set<string> {
-  const users = messages.filter((m) => m.role === "user");
+  // A remix note (D239) carries the pictures copied with the app, so they count as sent too.
+  const users = messages.filter((m) => m.role === "user" || (m.role === "system" && m.meta?.kind === "remix"));
   const sent = new Set(users.flatMap((m) => messageAssetIds(m.meta)));
   // The newest message sent from a composer that attaches files; for older projects, the newest message.
   const carrier = [...users].reverse().find((m) => m.meta && "assetIds" in m.meta) ?? users.at(-1);
