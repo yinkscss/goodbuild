@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { HTML_LIMITED_BOT_UA_RE } from "next/dist/shared/lib/router/utils/html-bots";
 
 const nextConfig: NextConfig = {
   /* config options here */
@@ -14,7 +15,12 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/projects/**/*": ["./public/templates/assets/*.webp", "./src/server/agent/design-templates/files/*.txt"],
     "/api/projects/[id]/publish": ["./publish-runtime.pack.gz"],
+    // The share link's preview image (D243) draws with these.
+    "/s/**/*": ["./src/fonts/og/*.woff", "./public/brand/logo-192.png"],
   },
+  // Crawlers that read only the first HTML get the page's metadata in the <head> instead of streamed (D243).
+  // Next's own list, plus Telegram's link-preview bot, which it leaves out.
+  htmlLimitedBots: new RegExp(`${HTML_LIMITED_BOT_UA_RE.source}|TelegramBot`, "i"),
   partialPrefetching: true,
   // The FUTMinna and Kadpoly hackathons were merged into the main one (D170). Their old links open the
   // matching main page; a shared project link (`?vote=ID`, D169) opens that project on the showcase.

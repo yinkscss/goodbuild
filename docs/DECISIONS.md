@@ -2862,3 +2862,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Alert (`resend.ts`, `scripts/worker.ts`):** when a re-sent payout is refused, the worker reads the stuck transaction's own most fee (gas × max fee + value) and the wallet's CELO. If the CELO is short, the Telegram line says so, with how much is there, how much is needed and the least to send. Otherwise it keeps the node's words.
 - **Tests:** `service.test.ts` "keeps CELO and G$ for payouts signed but not yet mined (D241)" and "holds a payout when the wallet's balance can't be read (D241)" (both fail without the fix), `resend.test.ts` "payoutFailureAlert (D241)".
 - **Not changed:** payout 867 itself is already signed, with nonce 867 and a 291 gwei cap. It goes out by itself once the wallet holds the CELO. The owner tops up CELO by hand.
+
+### D243. Share links unfurl with the app's name (15 Dec 2026; follow-up to D238)
+**Decided by:** Claude (side session), for the owner's review.
+- `/s/[code]` exports `generateMetadata` again: it reads `cachedShareCard(code)` (`src/server/share-card.ts`, `"use cache"`, `cacheLife` revalidate 60 s / expire 120 s, tag `share-card:<code>`), which returns only the name, creator display name and game flag. og:title and the X card read "<App> by <Creator>"; a stopped, unknown or taken-down link gets the generic "Shared app · GoodBuild".
+- Stopping a link calls `revalidateTag(share-card:<code>, { expire: 0 })` in the share API route, so the old name is gone on the next unfurl on that server; other servers and takedowns catch up within two minutes.
+- `opengraph-image.tsx` draws the name and creator on the light bento card (D12) with static Unbounded 800 and Inter 500 woff subsets (Fontsource, OFL) in `src/fonts/og/`.
+- `htmlLimitedBots` = Next's list plus `TelegramBot`, so Telegram gets the metadata in `<head>` like WhatsApp and X.
+- **Not verified yet:** `next build`, a curl of a live and a stopped link, a real unfurl in WhatsApp/X/Telegram. Chat apps cache previews on their side; that can't be cleared from here.

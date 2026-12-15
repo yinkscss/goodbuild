@@ -16,7 +16,7 @@ import { entrySlug, listEntries } from "@/server/hackathon/community";
 import { HACKATHON_ID } from "@/server/hackathon/ids";
 import { DAILY_TEMPLATE_PREFIX } from "@/server/daily-build/service";
 import { buildDeliveries } from "@/server/db/schema";
-import { DAILY_PREFIX, REMIXES_PER_DAY, ShareError, fixedAddressesIn, isShareCode, originalShareCode, shareIsLive, sharedVersion, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
+import { DAILY_PREFIX, REMIXES_PER_DAY, ShareError, fixedAddressesIn, isShareCode, originalShareCode, shareIsLive, sharedVersion, loadShareCard, loadShared, remixShared, shareProject, shareStatus, stopSharing } from "./share";
 
 let db: Db;
 beforeEach(async () => {
@@ -88,6 +88,18 @@ describe("share links", () => {
     await expect(remixShared(db, first.code, remixer)).rejects.toMatchObject({ code: "not_found" });
     const fresh = await shareProject(db, project.id, owner.id);
     expect(fresh.code).not.toBe(first.code);
+  });
+
+  it("gives a link preview the app's name and creator, and nothing once the link stops (D239)", async () => {
+    const { owner, project } = await setup();
+    const { code } = await shareProject(db, project.id, owner.id);
+    const card = await loadShareCard(db, code);
+    expect(card).toEqual({ name: "Club tip jar", creator: "Ada", isGame: false });
+    expect(JSON.stringify(card)).not.toContain("ada@example.com");
+
+    expect(await stopSharing(db, project.id, owner.id)).toEqual([code]);
+    expect(await loadShareCard(db, code)).toBeNull();
+    expect(await stopSharing(db, project.id, owner.id)).toEqual([]);
   });
 
   it("returns nothing for unknown or malformed codes", async () => {
