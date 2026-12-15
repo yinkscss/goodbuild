@@ -9,6 +9,7 @@ import { WorkspaceSkeleton } from "@/components/workspace/workspace-skeleton";
 import { useAuth } from "@/lib/auth/context";
 import { readPendingPrompt, savePendingPrompt, takePendingPrompt, type PendingPrompt } from "@/lib/pending-prompt";
 import { ProjectRequestError, createProject } from "@/lib/projects-client";
+import { PENDING_REMIX_KEY } from "@/lib/share";
 
 interface SendGate {
   /** Send a prompt: straight through when signed in, otherwise save it and open the connect modal. */
@@ -83,6 +84,12 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
       const pending = { prompt: s.prompt, templateId: s.templateId, network: s.network };
       if (auth.user) return deliver(pending);
       savePendingPrompt(pending);
+      // The last thing they chose wins: a Remix tapped earlier (D238) must not also run after sign-in.
+      try {
+        window.sessionStorage.removeItem(PENDING_REMIX_KEY);
+      } catch {
+        // Private mode: nothing was stored.
+      }
       setHasPending(true);
       setOpen(true);
     },

@@ -10,7 +10,7 @@ import { sharedVersion } from "@/server/share";
 export const maxDuration = 60;
 
 /**
- * Build a shared app for its share page (D239). Anyone with the link may ask: the files are the shared
+ * Build a shared app for its share page (D238). Anyone with the link may ask: the files are the shared
  * version only, and the same files reuse the build, so asking again costs nothing.
  */
 export async function POST(request: Request, ctx: RouteContext<"/api/share/[code]/preview">) {
