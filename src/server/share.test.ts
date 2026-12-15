@@ -361,6 +361,11 @@ describe("review fixes", () => {
     expect((await getOwnedProject(db, copy.id, remixer.id))?.project.remixOfName).toBe("Club tip jar");
   });
 
+  it("reads a very deeply nested deploy plan without failing", () => {
+    const deep = "[".repeat(20_000) + '"0x' + "7".repeat(40) + '"' + "]".repeat(20_000);
+    expect(fixedAddressesIn({ "contracts/deploy.json": deep })).toEqual(["0x" + "7".repeat(40)]);
+  });
+
   it("finds wallets written into the deploy plan with JSON escapes", () => {
     const escaped = '{"contracts":[{"args":{"owner_":"\\u0030\\u0078' + "5".repeat(40) + '"}}]}';
     expect(fixedAddressesIn({ "contracts/deploy.json": escaped })).toEqual(["0x" + "5".repeat(40)]);

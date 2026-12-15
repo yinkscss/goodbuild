@@ -205,6 +205,64 @@ describe("connect modal", () => {
   });
 });
 
+describe("sign-in sheet title (D242)", () => {
+  function Opener({ reason }: { reason?: string }) {
+    const { openConnect } = useSendGate();
+    if (reason === "event") {
+      // A caller that passes the click straight through: the event must not become the reason.
+      return <button onClick={openConnect as unknown as React.MouseEventHandler}>open</button>;
+    }
+    return <button onClick={() => openConnect(reason as Parameters<typeof openConnect>[0])}>open</button>;
+  }
+  const gate = (reason: string | undefined, auth: AuthApi) => (
+    <AuthContextProvider value={auth}>
+      <SendGateProvider>
+        <Opener reason={reason} />
+        <SendButton />
+      </SendGateProvider>
+    </AuthContextProvider>
+  );
+  async function openWith(reason: string | undefined, auth: AuthApi = makeAuth()) {
+    const view = render(gate(reason, auth));
+    await userEvent.click(screen.getByRole("button", { name: "open" }));
+    return Object.assign(await screen.findByRole("dialog"), { view });
+  }
+
+  it.each([
+    ["remix", "Sign in to remix", "Your copy is made as soon as you're in."],
+    ["connect", "Sign in to GoodBuild", "Use your email or a wallet. Signing in is free and gasless."],
+    ["invite", "Sign in to start", "The next step opens as soon as you're in."],
+    ["approve", "Sign in to approve", "Your approvals open as soon as you're in."],
+  ])("%s gets its own title and line", async (reason, title, line) => {
+    const dialog = await openWith(reason);
+    expect(dialog).toHaveAccessibleName(title);
+    expect(screen.getByText(new RegExp(line.replace(/[.?]/g, "\\$&")))).toBeInTheDocument();
+    expect(screen.queryByText("Sign in to send")).not.toBeInTheDocument();
+  });
+
+  it("no reason falls back to the plain sign-in title", async () => {
+    expect(await openWith(undefined)).toHaveAccessibleName("Sign in to GoodBuild");
+  });
+
+  it("a click event passed through is not taken as a reason", async () => {
+    expect(await openWith("event")).toHaveAccessibleName("Sign in to GoodBuild");
+  });
+
+  it("Send keeps Sign in to send, with the prompt saved", async () => {
+    render(<Harness auth={makeAuth()} />);
+    await userEvent.click(screen.getByRole("button", { name: "send" }));
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName("Sign in to send");
+    expect(screen.getByText(/Your prompt is saved/)).toBeInTheDocument();
+  });
+
+  it("an ended session still says Sign in again, whatever the way in (D236)", async () => {
+    const { view } = await openWith("remix");
+    view.rerender(gate("remix", makeAuth({ sessionEnded: { email: "a@b.co" } })));
+    expect(await screen.findByRole("dialog")).toHaveAccessibleName("Sign in again");
+    expect(screen.queryByText("Sign in to remix")).not.toBeInTheDocument();
+  });
+});
+
 describe("wallet button", () => {
   const user = { id: "u1", wallet: "0x7a3", walletKind: "external" as const, verified: false };
   const wallet = { address: "0x7a30000000000000000000000000000000e41c" as const, kind: "external" as const, label: "MetaMask" };

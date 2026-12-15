@@ -135,7 +135,7 @@ function Submission() {
           one in a few clicks. Anyone signed in can share an idea; verification
           unlocks credits and approvals.
         </p>
-        <button type="button" className={styles.btnV} onClick={openConnect}>
+        <button type="button" className={styles.btnV} onClick={() => openConnect("connect")}>
           Sign in with email or wallet
         </button>
       </div>
