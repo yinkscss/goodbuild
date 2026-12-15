@@ -384,3 +384,17 @@ it("doesn't call a transfer dropped when a fresh read no longer shows its nonce 
   const row = (await db.select().from(gasGrants)).find((r) => r.wallet === a.wallet.toLowerCase());
   expect(row?.status).toBe("signed"); // re-sent, not set aside
 });
+
+it("never reuses the nonce of a transfer that reverted, even when the node is behind (14 Dec 2026, nonce 264)", async () => {
+  const f = fakeChain({ mineOn: "never" });
+  await expect(ensureGas(db, await newUser(), NEED, "deploy", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  const [first] = await db.select().from(gasGrants);
+  f.mined.set(first.txHash as Hex, "reverted"); // mined, failed: nonce 0 is used
+  // A lagging node still says nothing was sent from the gas wallet.
+  f.chain.pendingNonce = vi.fn(async () => 0);
+  f.chain.latestNonce = vi.fn(async () => 0);
+  await expect(ensureGas(db, await newUser(), NEED, "deploy", deps(f.chain))).rejects.toMatchObject({ code: "pending" });
+  const rows = await db.select().from(gasGrants);
+  expect(rows.find((r) => r.id === first.id)).toMatchObject({ status: "needs_review", error: "reverted on-chain" });
+  expect(rows.find((r) => r.id !== first.id)?.nonce).toBe(1);
+});
