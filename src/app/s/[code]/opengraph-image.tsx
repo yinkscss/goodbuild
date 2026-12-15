@@ -74,7 +74,12 @@ export default async function Image({ params }: { params: Promise<{ code: string
             </div>
             <div style={{ display: "flex", alignItems: "center", padding: "12px 12px 12px 32px", borderRadius: 9999, background: "#592E81", color: "#FFFFFF", fontSize: 26, fontWeight: 500 }}>
               Remix it free
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginLeft: 20, width: 48, height: 48, borderRadius: 9999, background: "#FF85D9", color: "#1A0D26", fontSize: 28 }}>→</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "center", marginLeft: 20, width: 48, height: 48, borderRadius: 9999, background: "#FF85D9", color: "#1A0D26" }}>
+                {/* Drawn, not typed: the card's fonts have no arrow, and a missing glyph would be fetched from Google at render time. */}
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1A0D26" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M5 12h14M13 6l6 6-6 6" />
+                </svg>
+              </div>
             </div>
           </div>
         </div>
