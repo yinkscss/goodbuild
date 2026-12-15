@@ -15,7 +15,7 @@ import { withDeployedAddresses } from "@/server/deploy/addresses";
 import { chainIdFor, getOwnedProject } from "@/server/projects";
 
 /**
- * Share and remix (D239). An owner shares a saved version of a project behind a random link; anyone
+ * Share and remix (D238). An owner shares a saved version of a project behind a random link; anyone
  * signed in can remix it into a copy of their own. A remix copies the app's files and its logo and
  * pictures, nothing else: no chat, memory, design references, deployments, addresses, app data,
  * publication or GitHub link. It costs nothing and never runs the AI.
@@ -114,13 +114,18 @@ function manifestStrings(content: string): string[] {
   } catch {
     return [content];
   }
+  // A loop, not recursion: a deeply nested plan must not overflow the stack and fail the remix.
   const out: string[] = [];
-  const walk = (v: unknown) => {
+  const stack: unknown[] = [parsed];
+  while (stack.length) {
+    const v = stack.pop();
     if (typeof v === "string") out.push(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
-  };
-  walk(parsed);
+    else if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push(v[i]);
+    else if (v && typeof v === "object") {
+      const values = Object.values(v);
+      for (let i = values.length - 1; i >= 0; i--) stack.push(values[i]);
+    }
+  }
   return out;
 }
 

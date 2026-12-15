@@ -32,7 +32,7 @@ const ERRORS: Record<string, string> = {
   busy: "Your link changed in another tab. This is how it is now.",
 };
 
-/** The project's share link (D239): read when the dialog opens, made or stopped from it. */
+/** The project's share link (D238): read when the dialog opens, made or stopped from it. */
 export function useShare(projectId: string, open: boolean): Share {
   const [info, setInfo] = React.useState<ShareInfo | null>(null);
   const [loaded, setLoaded] = React.useState(false);
@@ -40,9 +40,10 @@ export function useShare(projectId: string, open: boolean): Share {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   const [reads, setReads] = React.useState(0);
-  // Every read and every change takes a number; only the newest may set what the dialog shows,
-  // so a slow read can't bring back a link that was just stopped.
+  // Only the newest read may set what the dialog shows, and never while a change is saving: a read can
+  // start before the change lands (reopening the dialog), so the change's own answer is the one to keep.
   const latest = React.useRef(0);
+  const changing = React.useRef(0);
 
   // Read on load (for the dot in the top bar), each time the dialog opens, and on "Check again".
   React.useEffect(() => {
@@ -50,13 +51,13 @@ export function useShare(projectId: string, open: boolean): Share {
     void fetch(`/api/projects/${projectId}/share`)
       .then((r) => (r.ok ? (r.json() as Promise<{ share: ShareInfo | null }>) : Promise.reject(new Error(String(r.status)))))
       .then((body) => {
-        if (ticket !== latest.current) return;
+        if (ticket !== latest.current || changing.current) return;
         setInfo(body.share);
         setFailed(false);
         setLoaded(true);
       })
       .catch(() => {
-        if (ticket !== latest.current) return;
+        if (ticket !== latest.current || changing.current) return;
         setFailed(true);
         setLoaded(true);
       });
@@ -66,13 +67,14 @@ export function useShare(projectId: string, open: boolean): Share {
 
   const call = React.useCallback(
     async (method: "POST" | "DELETE") => {
-      const ticket = ++latest.current;
+      // Reads already on their way may predate this change: they no longer count.
+      latest.current++;
+      changing.current++;
       setBusy(true);
       setError(null);
       try {
         const res = await fetch(`/api/projects/${projectId}/share`, { method });
         const body = (await res.json().catch(() => null)) as { share?: ShareInfo | null; error?: string } | null;
-        if (ticket !== latest.current) return;
         if (!res.ok) {
           setError(ERRORS[body?.error ?? ""] ?? "That didn't work. Try again in a moment.");
           if (body?.error === "busy") reload();
@@ -80,9 +82,13 @@ export function useShare(projectId: string, open: boolean): Share {
         }
         setInfo(body?.share ?? null);
         setFailed(false);
+        setLoaded(true);
       } catch {
         setError("You seem to be offline. Try again in a moment.");
       } finally {
+        changing.current--;
+        // Reads that started during the change were dropped.
+        latest.current++;
         setBusy(false);
       }
     },

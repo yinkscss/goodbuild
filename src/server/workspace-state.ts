@@ -44,7 +44,7 @@ export interface WorkspaceState {
     upgradeable: boolean;
     templateId?: string | null;
     displayKind?: DeliveryPlan["displayKind"];
-    /** D239: the app this one was remixed from, and its link while the original is still shared. */
+    /** D238: the app this one was remixed from, and its link while the original is still shared. */
     remixOf?: { name: string; creator: string | null; code: string | null } | null;
   };
   files: Record<string, string>;

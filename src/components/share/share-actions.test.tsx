@@ -4,6 +4,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
+import { PENDING_PROMPT_KEY, readPendingPrompt, savePendingPrompt } from "@/lib/pending-prompt";
 import { PENDING_REMIX_KEY } from "@/lib/share";
 import { RemixAction, SharePreview } from "./share-actions";
 
@@ -40,6 +41,15 @@ it("signed out: remembers the link and opens sign-in, then remixes once they're 
   expect(f).toHaveBeenCalledTimes(1);
   expect(f.mock.calls[0]).toEqual([`/api/share/${CODE}/remix`, { method: "POST" }]);
   expect(sessionStorage.getItem(PENDING_REMIX_KEY)).toBeNull();
+});
+
+it("signed out: Remix replaces a prompt saved earlier, so only the remix runs after sign-in", async () => {
+  savePendingPrompt({ prompt: "a tip jar", templateId: null, network: "celo-sepolia" });
+  expect(readPendingPrompt()).not.toBeNull();
+  render(ui(false));
+  await userEvent.click(screen.getByRole("button", { name: /Remix this app/ }));
+  expect(sessionStorage.getItem(PENDING_PROMPT_KEY)).toBeNull();
+  expect(sessionStorage.getItem(PENDING_REMIX_KEY)).toBe(CODE);
 });
 
 it("signed in without a pending remix: does nothing until tapped, and says why it failed in plain words", async () => {

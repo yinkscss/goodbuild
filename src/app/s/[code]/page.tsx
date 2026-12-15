@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-/** A shared project (D239): what it is, who made it, try it, and one button to remix it. Works signed out. */
+/** A shared project (D238): what it is, who made it, try it, and one button to remix it. Works signed out. */
 export default function SharedProjectPage({ params }: { params: Promise<{ code: string }> }) {
   return (
     <>

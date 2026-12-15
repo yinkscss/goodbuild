@@ -13,7 +13,7 @@ import { HACKATHON } from "@/lib/hackathon-events";
 type SendGateOpen = ReturnType<typeof useSendGate>["openConnect"];
 type Entry = { id: string; alias: string; title: string; pitch: string; liveUrl: string; sourceUrl: string; approvals: number; remixOf?: { name: string; creator: string | null } | null };
 
-/** D239: a remix says so, so voters and judges see it is a copy of someone else's app. */
+/** D238: a remix says so, so voters and judges see it is a copy of someone else's app. */
 function RemixNote({ remixOf }: { remixOf: Entry["remixOf"] }) {
   if (!remixOf) return null;
   return (

@@ -151,7 +151,7 @@ export function entrySlug(liveUrl: string, domain = publishedAppsDomain()): stri
   }
 }
 
-/** Entries with their approvals. A remix (D239) carries the original's name, so voters see it's a copy. */
+/** Entries with their approvals. A remix (D238) carries the original's name, so voters see it's a copy. */
 export async function listEntries(db: Db) {
   const rows = await listEntryRows(db);
   const origins = await remixOriginsBySlug(db, [...new Set(rows.map((r) => entrySlug(r.liveUrl)).filter((s): s is string => Boolean(s)))]);

@@ -5,7 +5,7 @@ import { getDb } from "@/server/db/client";
 import { mainnetAllowedFor } from "@/server/settings/mainnet-access";
 import { ShareError, remixShared } from "@/server/share";
 
-/** Copy a shared project into the signed-in person's own projects (D239). Free: no AI runs. */
+/** Copy a shared project into the signed-in person's own projects (D238). Free: no AI runs. */
 export async function POST(_request: Request, ctx: RouteContext<"/api/share/[code]/remix">) {
   try {
     const session = await requireSession();
