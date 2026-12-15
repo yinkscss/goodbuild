@@ -16,6 +16,8 @@ export interface PreviewBuild {
   /** Changes with every build, so the workspace can tell a fresh build from a stale one. */
   buildId: string;
   files: Map<string, { mime: string; bytes: Uint8Array }>;
+  /** A share link's preview (D238) serves only the uploads that existed when it was shared. Unset: all of them. */
+  assetIds?: Set<string>;
   bytes: number;
   builtAt: number;
   usedAt: number;
@@ -41,7 +43,7 @@ function evict(now: number) {
   }
 }
 
-export function putPreview(token: string, projectId: string, buildId: string, files: PublishedFile[], now = Date.now()): PreviewBuild {
+export function putPreview(token: string, projectId: string, buildId: string, files: PublishedFile[], now = Date.now(), assetIds?: string[]): PreviewBuild {
   const build: PreviewBuild = {
     projectId,
     buildId,
@@ -49,6 +51,7 @@ export function putPreview(token: string, projectId: string, buildId: string, fi
     bytes: files.reduce((sum, f) => sum + f.bytes.length, 0),
     builtAt: now,
     usedAt: now,
+    ...(assetIds ? { assetIds: new Set(assetIds) } : {}),
   };
   store.set(token, build);
   evict(now);

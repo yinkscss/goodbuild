@@ -34,7 +34,7 @@ export async function GET(request: Request, ctx: RouteContext<"/preview-app/[tok
   const assetName = /^assets\/([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(filePath)?.[1];
   if (assetName) {
     const store = dbAssetStore(await getDb());
-    const info = (await store.list(build.projectId)).find((a) => a.name === assetName && a.kind !== "reference");
+    const info = (await store.list(build.projectId)).find((a) => a.name === assetName && a.kind !== "reference" && (!build.assetIds || build.assetIds.has(a.id)));
     const asset = info ? await store.get(build.projectId, info.id) : null;
     if (asset) return new Response(new Uint8Array(asset.bytes), { headers: previewHeaders(asset.mime, asset.bytes.length, origin) });
   }

@@ -1,9 +1,9 @@
 import "server-only";
 
 import { randomBytes } from "node:crypto";
-import { and, count, desc, eq, gt, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNotNull, isNull, lte, sql } from "drizzle-orm";
 
-import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
+import { GOODDOLLAR_MAINNET, goodDollarAddress } from "@/config/gooddollar";
 import { NETWORKS } from "@/config/networks";
 import { MANIFEST_PATH } from "@/lib/deploy/manifest";
 import { withCurrentWalletHelpers } from "@/server/agent/wallet-template";
@@ -54,6 +54,14 @@ async function takenDown(db: Db, projectId: string): Promise<boolean> {
   return Boolean(row);
 }
 
+/** The shipped uploads (logo, images) that existed when the owner last shared: later uploads stay private, like later edits. */
+async function sharedAssets(db: Db, projectId: string, sharedAt: Date) {
+  return db
+    .select()
+    .from(projectAssets)
+    .where(and(eq(projectAssets.projectId, projectId), inArray(projectAssets.kind, [...SHIPPED_ASSET_KINDS]), lte(projectAssets.createdAt, sharedAt)));
+}
+
 const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
 
 /**
@@ -63,12 +71,14 @@ const ADDRESS = /0x[0-9a-fA-F]{40}(?![0-9a-fA-F])/g;
  */
 export function fixedAddressesIn(files: Record<string, string>): string[] {
   const found = new Set<string>();
+  // The G$ token on mainnet, and GoodBuild's test G$ on Celo Sepolia when one is set.
+  const tokens = new Set([GOODDOLLAR_MAINNET, goodDollarAddress(NETWORKS["celo-sepolia"].chainId)].filter((a): a is NonNullable<typeof a> => Boolean(a)).map((a) => a.toLowerCase()));
   for (const [path, content] of Object.entries(files)) {
     const contract = path.startsWith("contracts/") && path.endsWith(".sol") && !path.startsWith("contracts/goodbuild/");
     if (!contract && path !== MANIFEST_PATH) continue;
     for (const m of content.matchAll(ADDRESS)) {
       const a = m[0].toLowerCase();
-      if (a !== GOODDOLLAR_MAINNET.toLowerCase() && !/^0x0{40}$/.test(a)) found.add(m[0]);
+      if (!tokens.has(a) && !/^0x0{40}$/.test(a)) found.add(m[0]);
     }
   }
   return [...found];
@@ -189,18 +199,19 @@ export async function loadShared(db: Db, code: string, viewerId?: string | null)
 }
 
 /** The shared version's files, for the share page's preview. Null for an unknown or stopped link. */
-export async function sharedVersion(db: Db, code: string): Promise<{ project: Pick<Project, "id" | "name" | "chainId">; files: Record<string, string> } | null> {
+export async function sharedVersion(db: Db, code: string): Promise<{ project: Pick<Project, "id" | "name" | "chainId">; files: Record<string, string>; assetIds: string[] } | null> {
   if (!isShareCode(code)) return null;
   const [row] = await db
-    .select({ id: projects.id, name: projects.name, chainId: projects.chainId, files: versions.files })
+    .select({ id: projects.id, name: projects.name, chainId: projects.chainId, files: versions.files, sharedAt: projectShares.updatedAt })
     .from(projectShares)
     .innerJoin(projects, eq(projects.id, projectShares.projectId))
     .innerJoin(versions, and(eq(versions.projectId, projectShares.projectId), eq(versions.number, projectShares.versionNumber)))
     .where(and(eq(projectShares.code, code), isNull(projectShares.stoppedAt)))
     .limit(1);
   if (!row || (await takenDown(db, row.id))) return null;
-  const { files, ...project } = row;
-  return { project, files };
+  const { files, sharedAt, ...project } = row;
+  const assets = await sharedAssets(db, project.id, sharedAt);
+  return { project, files, assetIds: assets.map((a) => a.id) };
 }
 
 /**
@@ -272,10 +283,7 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
     const [upgradeable] = await t.select({ id: upgradeableProjects.projectId }).from(upgradeableProjects).where(eq(upgradeableProjects.projectId, original.id)).limit(1);
     if (upgradeable) await t.insert(upgradeableProjects).values({ projectId: copy.id });
 
-    const assets = await t
-      .select()
-      .from(projectAssets)
-      .where(and(eq(projectAssets.projectId, original.id), inArray(projectAssets.kind, [...SHIPPED_ASSET_KINDS])));
+    const assets = await sharedAssets(t, original.id, share.updatedAt);
     const copiedAssets = assets.length
       ? await t
           .insert(projectAssets)
@@ -316,7 +324,12 @@ export async function remixShared(db: Db, code: string, remixer: { id: string },
       .returning({ id: messages.id });
     if (copiedAssets.length) await t.update(projectAssets).set({ attachedAt: note.id }).where(inArray(projectAssets.id, copiedAssets.map((a) => a.id)));
 
-    await t.update(projectShares).set({ remixCount: sql`${projectShares.remixCount} + 1` }).where(eq(projectShares.code, share.code));
+    // The count is of people: a second copy by the same person doesn't add to it.
+    const [{ before }] = await t
+      .select({ before: count() })
+      .from(projects)
+      .where(and(eq(projects.ownerId, remixer.id), eq(projects.remixOfProjectId, original.id), sql`${projects.id} <> ${copy.id}`, gt(projects.createdAt, share.createdAt)));
+    if (before === 0) await t.update(projectShares).set({ remixCount: sql`${projectShares.remixCount} + 1` }).where(eq(projectShares.code, share.code));
     return { id: copy.id, name: copy.name };
   });
 }

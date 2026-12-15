@@ -20,7 +20,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/share/[code
     const db = await getDb();
     const shared = await sharedVersion(db, code);
     if (!shared) return NextResponse.json({ error: "not_found" }, { status: 404 });
-    const info = await buildSharedPreview(db, shared.project, code, shared.files, effectiveHost(request.headers), publishedAppsDomain());
+    const info = await buildSharedPreview(db, shared.project, code, shared.files, effectiveHost(request.headers), publishedAppsDomain(), { assetIds: shared.assetIds });
     return NextResponse.json({ url: info.url, origin: info.origin }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof PreviewBuildError) return NextResponse.json({ error: "build_failed" }, { status: 422 });

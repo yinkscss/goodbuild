@@ -255,4 +255,29 @@ describe("what a remix leaves behind", () => {
     await expect(remixShared(db, code, remixer)).rejects.toMatchObject({ code: "not_found" });
     await expect(shareProject(db, project.id, owner.id)).rejects.toMatchObject({ code: "not_found" });
   });
+
+  it("leaves out uploads added after sharing, and counts a person's repeat remixes once", async () => {
+    const { owner, remixer, project } = await setup();
+    const png = new Uint8Array([1, 2, 3]);
+    await db.insert(projectAssets).values({ projectId: project.id, name: "logo.png", kind: "logo", mime: "image/png", bytes: png, size: 3 });
+    const { code } = await shareProject(db, project.id, owner.id);
+    await db.insert(projectAssets).values({ projectId: project.id, name: "secret.png", kind: "image", mime: "image/png", bytes: png, size: 3, createdAt: new Date(Date.now() + 60_000) });
+    const copy = await remixShared(db, code, remixer);
+    const names = (await db.select().from(projectAssets).where(eq(projectAssets.projectId, copy.id))).map((a) => a.name);
+    expect(names).toEqual(["logo.png"]);
+    expect((await sharedVersion(db, code))?.assetIds).toHaveLength(1);
+    await remixShared(db, code, remixer);
+    expect((await loadShared(db, code))?.remixCount).toBe(1);
+  });
+
+  it("doesn't flag GoodBuild's test G$ token on Celo Sepolia as a wallet", () => {
+    const before = process.env.NEXT_PUBLIC_TEST_GD_ADDRESS;
+    process.env.NEXT_PUBLIC_TEST_GD_ADDRESS = "0x4444444444444444444444444444444444444444";
+    try {
+      expect(fixedAddressesIn({ "contracts/A.sol": "address constant GD = 0x4444444444444444444444444444444444444444;" })).toEqual([]);
+    } finally {
+      if (before === undefined) delete process.env.NEXT_PUBLIC_TEST_GD_ADDRESS;
+      else process.env.NEXT_PUBLIC_TEST_GD_ADDRESS = before;
+    }
+  });
 });
