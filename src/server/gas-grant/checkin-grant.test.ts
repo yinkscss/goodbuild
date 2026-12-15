@@ -12,7 +12,7 @@ import type { GrantChain, GrantDeps } from "./grant";
 
 // D240: verified people with no CELO never checked in, so the S5 dashboard never saw them.
 const gasAccount = privateKeyToAccount("0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d");
-const FEE = BigInt(400_000_000_000);
+const FEE = BigInt(500_000_000_000);
 const NEED = CHECKIN_GAS * FEE;
 
 let db: Db;
@@ -60,6 +60,14 @@ it("sends just enough CELO for one check-in, with a fifth of room, to the sessio
   expect(parseTransaction(f.sent[0]).to?.toLowerCase()).toBe(u.wallet.toLowerCase());
   const [row] = await db.select().from(gasGrants);
   expect(row).toMatchObject({ reason: "checkin", planKey: "checkin", status: "confirmed" });
+});
+
+it("uses the 200 gwei base fee floor even when the chain reads lower, like the browser", async () => {
+  const f = fakeChain({ fee: BigInt(50_000_000_000) });
+  const u = await newUser();
+  await sponsorCheckIn(db, u, deps(f.chain));
+  const floorNeed = CHECKIN_GAS * (BigInt(400_000_000_000) + BigInt(1_000_000_000));
+  expect(f.celo.get(u.wallet.toLowerCase())).toBe((floorNeed * BigInt(12)) / BigInt(10));
 });
 
 it("covers a person once, ever, whatever they spend afterwards", async () => {
