@@ -84,7 +84,7 @@ export const projects = pgTable(
       .defaultNow()
       .$onUpdate(() => sql`now()`),
   },
-  (t) => [index("projects_owner_idx").on(t.ownerId, t.updatedAt)],
+  (t) => [index("projects_owner_idx").on(t.ownerId, t.updatedAt), index("projects_remix_of_idx").on(t.remixOfProjectId).where(sql`${t.remixOfProjectId} IS NOT NULL`)],
 );
 
 /**
@@ -100,7 +100,10 @@ export const projectShares = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     versionNumber: integer("version_number").notNull(),
-    remixCount: integer("remix_count").notNull().default(0),
+    /** Frozen when the owner shares (or moves the link to a newer version): the network, contract mode and uploads that go with those files. */
+    chainId: integer("chain_id").notNull(),
+    upgradeable: boolean("upgradeable").notNull().default(false),
+    assetIds: jsonb("asset_ids").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     stoppedAt: timestamp("stopped_at", { withTimezone: true }),

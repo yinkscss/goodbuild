@@ -1,5 +1,5 @@
 {
-  "id": "9ae3f8b7-c779-49b9-b52c-92ea18409fd1",
+  "id": "97f237db-6885-45b5-b49f-c8c540147d93",
   "prevId": "f160ef29-ce0a-4771-83f1-1df3948808a4",
   "version": "7",
   "dialect": "postgresql",
@@ -699,12 +699,25 @@
           "primaryKey": false,
           "notNull": true
         },
-        "remix_count": {
-          "name": "remix_count",
+        "chain_id": {
+          "name": "chain_id",
           "type": "integer",
           "primaryKey": false,
+          "notNull": true
+        },
+        "upgradeable": {
+          "name": "upgradeable",
+          "type": "boolean",
+          "primaryKey": false,
           "notNull": true,
-          "default": 0
+          "default": false
+        },
+        "asset_ids": {
+          "name": "asset_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
@@ -893,6 +906,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "projects_remix_of_idx": {
+          "name": "projects_remix_of_idx",
+          "columns": [
+            {
+              "expression": "remix_of_project_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"projects\".\"remix_of_project_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
