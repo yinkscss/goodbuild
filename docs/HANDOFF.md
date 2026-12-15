@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Share and remix (15 Dec 2026, D238, branch `claude/share-remix-f157f7`)
+- Share icon in the workspace top bar (`share-modal.tsx`), public page `/s/[code]` (`src/app/s/[code]/page.tsx`, `src/components/share/share-actions.tsx`), server `src/server/share.ts`, routes `/api/projects/[id]/share` (GET/POST/DELETE), `/api/share/[code]/remix`, `/api/share/[code]/preview`. Migration `0049_share_remix` (`pnpm db:migrate`).
+- Tests: `share.test.ts` (privacy of the copy, pinned version, chain, limits, hackathon marking), `share-actions.test.tsx`, `share-modal.test.tsx`. **Not verified:** in a browser against a real build, the share-page preview on the production preview hosts, on a real phone.
+
 ## Ended sessions handled in one place; gas top-ups heal themselves (14 Dec 2026, D236, branch `claude/login-wallet-credits`)
 - Ended sessions: `src/lib/auth/session-expiry.ts` (fetch watch) + `resumeSession` in `magic-auth.tsx`; the sign-in sheet opens with "Sign in again" (`AuthApi.sessionEnded`, optional). No migration.
 - Gas: `grant.ts` re-signs stuck transfers at the same nonce (max 3), sets aside dropped ones, one retry per plan (`#2`), daily votes counted apart; `sponsorDeployFee(..., exactGas)` used by the daily build.

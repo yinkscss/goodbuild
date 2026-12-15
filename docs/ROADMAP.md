@@ -13,7 +13,7 @@ Draft. S5 Demo Day dates are UNVERIFIED.
 |---|---|
 | 1–3 | MVP live on Celo Sepolia + mainnet; credits ledger; starter credits for verified users; 5–10 tested starter templates/prompts |
 | 4 | Showcase gallery of deployed apps; first campus session; ~100 verified users (Demo Day 1, date UNVERIFIED) |
-| 5–8 | Better generation reliability (auto-fix compile errors, tests); G$ payment for generation (live from M6); share/remix projects; ambassador programme across campuses |
+| 5–8 | Better generation reliability (auto-fix compile errors, tests); G$ payment for generation (live from M6); share/remix projects (built, D238); ambassador programme across campuses |
 | 9–12 | Weekly showcase prizes voted by verified users; MiniPay exploration; on-chain metrics dashboard; 500+ returning users (Demo Days 2–3). Backend/DB support for generated apps (D3) |
 
 ## 500-user growth plan
