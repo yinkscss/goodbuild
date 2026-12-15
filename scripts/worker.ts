@@ -10,7 +10,7 @@ import { sweepRankSnapshot } from "../src/server/hackathon/ranks";
 import { enqueueTakedowns, flushRegistry } from "../src/server/registry/outbox";
 import { sweepUnverified } from "../src/server/deploy/verify-sweep";
 import { refreshAppActivity } from "../src/server/stats/app-activity";
-import { resendStuckPayouts } from "../src/server/daily-build/resend";
+import { payoutFailureAlert, resendStuckPayouts } from "../src/server/daily-build/resend";
 import { viemRewardChain } from "../src/server/daily-build/payout";
 import { sendTelegram } from "../src/server/support/ticket";
 
@@ -52,12 +52,13 @@ let payoutAlerted: number | null = null;
 const sweepPayouts = () =>
   void getDb()
     .then(async (db) => {
-      const r = await resendStuckPayouts(db, viemRewardChain());
+      const chain = viemRewardChain();
+      const r = await resendStuckPayouts(db, chain);
       if (r.checked) console.log(`[worker] payouts: ${r.checked} waiting, ${r.settled} landed, ${r.resent} re-sent, ${r.failed.length} refused`);
       const first = r.failed[0];
       if (first && first.nonce !== payoutAlerted) {
         payoutAlerted = first.nonce;
-        await sendTelegram(`Rewards payout ${first.nonce} keeps failing to send (${first.error}). Every later payout waits behind it.`, process.env, fetch);
+        await sendTelegram(await payoutFailureAlert(first, chain), process.env, fetch);
       }
       if (!first) payoutAlerted = null;
     })

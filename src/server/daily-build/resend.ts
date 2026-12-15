@@ -6,7 +6,7 @@
 // what it was signed for, once, so re-sending it can't pay twice. That is why the worker can run it without the
 // rewards key, which stays on the web server.
 import { and, asc, eq, isNotNull, lt } from "drizzle-orm";
-import { keccak256, type Hex } from "viem";
+import { formatEther, keccak256, parseTransaction, recoverTransactionAddress, type Hex } from "viem";
 
 import type { Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
@@ -19,7 +19,8 @@ export const RESEND_AFTER_MS = 2 * 60 * 1000;
 /** Broadcast errors that mean the node already has (or had) this exact transaction. */
 const ALREADY = /already known|known transaction|nonce too low|already imported/i;
 
-export type ResendResult = { checked: number; settled: number; resent: number; failed: { nonce: number | null; error: string }[] };
+export type ResendFailure = { nonce: number | null; error: string; rawTx?: Hex };
+export type ResendResult = { checked: number; settled: number; resent: number; failed: ResendFailure[] };
 
 export async function resendStuckPayouts(db: Db, chain: Pick<RewardChain, "broadcast" | "status">, opts: { now?: Date; limit?: number } = {}): Promise<ResendResult> {
   const cutoff = new Date((opts.now ?? new Date()).getTime() - RESEND_AFTER_MS);
@@ -44,7 +45,7 @@ export async function resendStuckPayouts(db: Db, chain: Pick<RewardChain, "broad
     } catch (error) {
       const message = (error as Error).message ?? String(error);
       if (!ALREADY.test(message)) {
-        result.failed.push({ nonce: row.nonce, error: message.slice(0, 200) });
+        result.failed.push({ nonce: row.nonce, error: message.slice(0, 200), rawTx: raw });
         continue;
       }
       // "nonce too low" can also mean it was mined just now. Look once more; if it still isn't ours, another
@@ -72,4 +73,28 @@ async function settle(db: Db, id: string, hash: Hex, chain: Pick<RewardChain, "s
     return true;
   }
   return false;
+}
+
+/**
+ * The owner's Telegram line for a payout the chain keeps refusing (D241). When the rewards wallet holds less CELO than
+ * the stuck transaction's own most fee (its gas × max fee, plus value), that is the cause, whatever words the node
+ * used ("Missing or invalid parameters" on forno, 15 Dec 2026): say so, with what to send. Anything else, or a
+ * balance that can't be read, keeps the node's words.
+ */
+export async function payoutFailureAlert(failure: ResendFailure, chain: Pick<RewardChain, "balances">): Promise<string> {
+  const plain = `Rewards payout ${failure.nonce} keeps failing to send (${failure.error}). Every later payout waits behind it.`;
+  if (!failure.rawTx || !chain.balances) return plain;
+  try {
+    const tx = parseTransaction(failure.rawTx);
+    const price = tx.maxFeePerGas ?? tx.gasPrice;
+    if (tx.gas === undefined || price === undefined) return plain;
+    const need = tx.gas * price + (tx.value ?? BigInt(0));
+    const wallet = await recoverTransactionAddress({ serializedTransaction: failure.rawTx as Parameters<typeof recoverTransactionAddress>[0]["serializedTransaction"] });
+    const { celoWei } = await chain.balances(wallet);
+    if (celoWei >= need) return plain;
+    const short = need - celoWei;
+    return `Rewards wallet ${wallet} is out of CELO for network fees: it has ${formatEther(celoWei)} CELO, and payout ${failure.nonce} needs ${formatEther(need)} CELO on hand. Send it at least ${formatEther(short)} CELO (1–2 CELO covers a busy day). Payout ${failure.nonce} goes out by itself within 2 minutes after, then the ones waiting behind it.`;
+  } catch {
+    return plain;
+  }
 }
