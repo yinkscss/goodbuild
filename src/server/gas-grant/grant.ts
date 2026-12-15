@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, eq, gte, or, sql } from "drizzle-orm";
 import { encodeFunctionData, erc20Abi, formatEther, keccak256, parseTransaction, type Address, type Hex, type PublicClient } from "viem";
 
+import { celoFees } from "@/lib/celo-fees";
 import { alertWalletLow, checkGasWallet } from "@/server/alerts/wallet-low";
 import type { Db } from "@/server/db/client";
 import { gasGrants, type GasGrant } from "@/server/db/gas-grant-schema";
@@ -122,12 +123,8 @@ export interface GrantDeps {
   waitMs?: number;
 }
 
-/** Celo's base fee has sat at its 200 gwei floor; doubling it plus the tip leaves room for a spike. */
-export async function celoFees(client: Pick<PublicClient, "getBlock" | "estimateMaxPriorityFeePerGas">) {
-  const [block, tip] = await Promise.all([client.getBlock({ blockTag: "latest" }), client.estimateMaxPriorityFeePerGas()]);
-  const base = block.baseFeePerGas ?? BigInt(0);
-  return { maxFeePerGas: base * BigInt(2) + tip, maxPriorityFeePerGas: tip };
-}
+/** Twice the base fee (never under Celo's 200 gwei floor) plus the tip. Shared with the browser's wallet writes (D239). */
+export { celoFees };
 
 export function viemGrantChain(client: PublicClient): GrantChain {
   return {

@@ -17,7 +17,7 @@ const REMIX_ERRORS: Record<string, string> = {
 };
 
 /**
- * Remix this app (D238). Signed out: remember the link, open sign-in, and remix as soon as they're
+ * Remix this app (D239). Signed out: remember the link, open sign-in, and remix as soon as they're
  * back, so they never tap twice. Then go straight to their own copy.
  */
 export function RemixAction({ code, ownProjectId }: { code: string; ownProjectId: string | null }) {

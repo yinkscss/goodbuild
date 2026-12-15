@@ -16,9 +16,9 @@ export interface PreviewBuild {
   /** Changes with every build, so the workspace can tell a fresh build from a stale one. */
   buildId: string;
   files: Map<string, { mime: string; bytes: Uint8Array }>;
-  /** A share link's preview (D238) serves only the uploads that were shared with it. Unset: all of them. */
+  /** A share link's preview (D239) serves only the uploads that were shared with it. Unset: all of them. */
   assetIds?: Set<string>;
-  /** A share link's preview (D238): served only while that link still works, checked on every request. */
+  /** A share link's preview (D239): served only while that link still works, checked on every request. */
   shareCode?: string;
   bytes: number;
   builtAt: number;

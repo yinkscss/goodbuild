@@ -32,7 +32,7 @@ export function previewToken(projectId: string): string {
 }
 
 /**
- * A share link's preview host token (D238): its own origin, apart from the owner's preview, so a
+ * A share link's preview host token (D239): its own origin, apart from the owner's preview, so a
  * visitor's browser never shares storage or wallet permission with the owner's workspace preview.
  */
 export function sharePreviewToken(code: string): string {
@@ -75,7 +75,7 @@ export async function buildPreview(db: Db, project: Pick<Project, "id" | "name" 
 }
 
 /**
- * Build a shared version for its share page (D238): the files the owner shared, with the original's deployed
+ * Build a shared version for its share page (D239): the files the owner shared, with the original's deployed
  * addresses, so a visitor tries the real app. Served from the share link's own preview host.
  */
 export async function buildSharedPreview(db: Db, project: Pick<Project, "id" | "name" | "chainId">, code: string, files: Record<string, string>, requestHost: string | null, domain: string, deps: { build?: typeof buildPublishedApp; assetIds?: string[] } = {}): Promise<PreviewInfo> {
