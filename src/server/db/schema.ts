@@ -73,9 +73,9 @@ export const projects = pgTable(
     turnStartedAt: timestamp("turn_started_at", { withTimezone: true }),
     /** Rolling conversation memory for the agent (src/server/agent/memory.ts). */
     memory: jsonb("memory").$type<{ summary: string; decisions: string[]; upTo: number }>(),
-    /** D239: the shared project this one was remixed from. Null once the original is deleted; the names below stay. */
+    /** D238: the shared project this one was remixed from. Null once the original is deleted; the names below stay. */
     remixOfProjectId: uuid("remix_of_project_id").references((): AnyPgColumn => projects.id, { onDelete: "set null" }),
-    /** D239: the original's name and its creator's display name when it was remixed, kept for the credit line. */
+    /** D238: the original's name and its creator's display name when it was remixed, kept for the credit line. */
     remixOfName: text("remix_of_name"),
     remixOfCreator: text("remix_of_creator"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -88,7 +88,7 @@ export const projects = pgTable(
 );
 
 /**
- * D239: a project its owner chose to share. The link code is random (never the project id), and the link
+ * D238: a project its owner chose to share. The link code is random (never the project id), and the link
  * shows and remixes only the version saved when the owner shared, so later edits stay private until they
  * share again. Stopping sharing sets `stopped_at`; sharing again makes a new code.
  */

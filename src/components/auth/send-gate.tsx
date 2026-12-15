@@ -84,7 +84,7 @@ export function SendGateProvider({ children }: { children: React.ReactNode }) {
       const pending = { prompt: s.prompt, templateId: s.templateId, network: s.network };
       if (auth.user) return deliver(pending);
       savePendingPrompt(pending);
-      // The last thing they chose wins: a Remix tapped earlier (D239) must not also run after sign-in.
+      // The last thing they chose wins: a Remix tapped earlier (D238) must not also run after sign-in.
       try {
         window.sessionStorage.removeItem(PENDING_REMIX_KEY);
       } catch {

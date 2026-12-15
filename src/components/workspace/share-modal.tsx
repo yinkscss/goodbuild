@@ -32,7 +32,7 @@ const ERRORS: Record<string, string> = {
   busy: "Your link changed in another tab. This is how it is now.",
 };
 
-/** The project's share link (D239): read when the dialog opens, made or stopped from it. */
+/** The project's share link (D238): read when the dialog opens, made or stopped from it. */
 export function useShare(projectId: string, open: boolean): Share {
   const [info, setInfo] = React.useState<ShareInfo | null>(null);
   const [loaded, setLoaded] = React.useState(false);

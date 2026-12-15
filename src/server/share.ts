@@ -15,7 +15,7 @@ import { withDeployedAddresses } from "@/server/deploy/addresses";
 import { chainIdFor, getOwnedProject } from "@/server/projects";
 
 /**
- * Share and remix (D239). An owner shares a saved version of a project behind a random link; anyone
+ * Share and remix (D238). An owner shares a saved version of a project behind a random link; anyone
  * signed in can remix it into a copy of their own. A remix copies the app's files and its logo and
  * pictures, nothing else: no chat, memory, design references, deployments, addresses, app data,
  * publication or GitHub link. It costs nothing and never runs the AI.

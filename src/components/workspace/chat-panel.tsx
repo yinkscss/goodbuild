@@ -631,7 +631,7 @@ function SentFiles({ ids, assets, assetUrls }: { ids: string[]; assets: AssetInf
   );
 }
 
-/** The first thing in a remix's chat (D239): where it came from, with a link while the original is still shared. */
+/** The first thing in a remix's chat (D238): where it came from, with a link while the original is still shared. */
 function RemixNote({ text, remixOf }: { text: string; remixOf: { name: string; creator: string | null; code: string | null } | null }) {
   return (
     <div className="rounded-block bg-tint p-4 text-sm">

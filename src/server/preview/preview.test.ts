@@ -117,7 +117,7 @@ describe("buildPreview", { timeout: 60_000 }, () => {
     await expect(buildPreview(db, project, "localhost:3000", "localhost", { build: async () => Promise.reject(new PublishBuildError("x", ["y"])) })).rejects.toBeInstanceOf(PreviewBuildError);
   });
 
-  it("builds a shared version on the link's own host, never the owner's, from the shared files (D239)", async () => {
+  it("builds a shared version on the link's own host, never the owner's, from the shared files (D238)", async () => {
     const shared = { ...starterFiles(), "src/App.tsx": "export default function App() { return <main>Shared v1</main>; }\n" };
     const info = await buildSharedPreview(db, project, "AbCdEfGh_123", shared, "localhost:3000", "localhost");
     const token = sharePreviewToken("AbCdEfGh_123");

@@ -1,4 +1,4 @@
-/** Where a share link opens (D239). */
+/** Where a share link opens (D238). */
 export function sharePath(code: string): string {
   return `/s/${code}`;
 }
