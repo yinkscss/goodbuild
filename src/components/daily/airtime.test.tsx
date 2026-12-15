@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-const mocks = vi.hoisted(() => ({ write: vi.fn(), switchChain: vi.fn(), fetch: vi.fn(), allowance: vi.fn(), receipt: vi.fn() }));
+const mocks = vi.hoisted(() => ({ write: vi.fn(), switchChain: vi.fn(), fetch: vi.fn(), allowance: vi.fn(), receipt: vi.fn(), paid: vi.fn(), txReceipt: vi.fn(), tx: vi.fn() }));
 const WALLET = "0xabcdef0000000000000000000000000000000001";
 
 vi.mock("@/lib/auth/context", () => ({
@@ -11,11 +11,17 @@ vi.mock("@/lib/auth/context", () => ({
 }));
 vi.mock("viem", async (original) => ({
   ...(await original<typeof import("viem")>()),
-  createPublicClient: () => ({ waitForTransactionReceipt: mocks.receipt, readContract: mocks.allowance }),
+  createPublicClient: () => ({
+    waitForTransactionReceipt: mocks.receipt,
+    readContract: (args: { functionName: string }) => (args.functionName === "paid" ? mocks.paid(args) : mocks.allowance(args)),
+    getTransactionReceipt: mocks.txReceipt,
+    getTransaction: mocks.tx,
+  }),
 }));
 
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, encodeAbiParameters, keccak256 } from "viem";
 import { AIRTIME_MIN, JARA_PAY_CONTRACT, detectNetwork, normalisePhone, orderRefOf } from "@/lib/airtime";
-import { AirtimeView, airtimeWalletError, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
+import { AIRTIME_DROPPED_AFTER_MS, AirtimeView, airtimeUnpaidEnd, airtimeWalletError, checkAirtimePayment, paidKeyOf, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
 
 const TX = `0x${"cd".repeat(32)}`;
 const base = { balanceGd: 52_000, ngnPerGd: 0.1535 };
@@ -164,6 +170,71 @@ const reply = (status: number, body: unknown) => new Response(JSON.stringify(bod
 const quote = (over: Record<string, unknown> = {}) => ({ id: "pa_1", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", gdWei: "3260000000000000000000", payContract: JARA_PAY_CONTRACT, orderRef: orderRefOf("pa_1"), expiresAt: new Date(Date.now() + 14 * 60_000).toISOString(), ...over });
 const orderView = (status: string) => ({ id: "pa_1", status, network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", txHash: TX });
 
+describe("a payment Celo never saw (D238)", () => {
+  const notFound = () => new TransactionNotFoundError({ hash: TX as `0x${string}` });
+  const noReceipt = () => new TransactionReceiptNotFoundError({ hash: TX as `0x${string}` });
+  const reader = (o: { paid?: unknown; receipt?: unknown; tx?: unknown }) => ({
+    readContract: vi.fn(async () => { if (o.paid instanceof Error) throw o.paid; return o.paid ?? false; }),
+    getTransactionReceipt: vi.fn(async () => { if (o.receipt instanceof Error || o.receipt === undefined) throw o.receipt ?? noReceipt(); return o.receipt as { status: "success" | "reverted" }; }),
+    getTransaction: vi.fn(async () => { if (o.tx instanceof Error || o.tx === undefined) throw o.tx ?? notFound(); return o.tx; }),
+  });
+
+  it("reads JaraPartnerPay's paid() for the order and payer, then the pay transaction", async () => {
+    const landed = reader({ paid: true });
+    expect(await checkAirtimePayment(landed, "pa_1", WALLET, TX)).toBe("landed");
+    expect(landed.readContract).toHaveBeenCalledWith(expect.objectContaining({ address: JARA_PAY_CONTRACT, functionName: "paid", args: [paidKeyOf("pa_1", WALLET)] }));
+    expect(landed.getTransactionReceipt).not.toHaveBeenCalled();
+    expect(await checkAirtimePayment(reader({ receipt: { status: "reverted" } }), "pa_1", WALLET, TX)).toBe("reverted");
+    expect(await checkAirtimePayment(reader({ receipt: { status: "success" } }), "pa_1", WALLET, TX)).toBe("landed");
+    expect(await checkAirtimePayment(reader({ tx: { hash: TX } }), "pa_1", WALLET, TX)).toBe("pending");
+    expect(await checkAirtimePayment(reader({}), "pa_1", WALLET, TX)).toBe("missing");
+    expect(await checkAirtimePayment(reader({}), "pa_1", WALLET)).toBe("missing");
+    // Without the payer, paid() can't be read: a hash Celo lacks is still missing, no hash at all is unknown.
+    expect(await checkAirtimePayment(reader({}), "pa_1", undefined, TX)).toBe("missing");
+    expect(await checkAirtimePayment(reader({}), "pa_1")).toBe("unknown");
+  });
+
+  it("keys paid() as JaraPartnerPay does: keccak256(abi.encode(orderRef, payer)), any address case", () => {
+    // Checked on Celo against real Paid events (e.g. tx 0x991c4d82…): this key read true, the orderRef alone false.
+    expect(paidKeyOf("pa_1", WALLET)).toBe(keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [orderRefOf("pa_1"), WALLET])));
+    expect(paidKeyOf("pa_1", WALLET)).not.toBe(orderRefOf("pa_1"));
+    expect(paidKeyOf("pa_1", "0x" + WALLET.slice(2).toUpperCase())).toBe(paidKeyOf("pa_1", WALLET));
+  });
+
+  it("treats any other RPC failure as unknown, never as missing", async () => {
+    expect(await checkAirtimePayment(reader({ paid: new Error("HTTP request failed") }), "pa_1", WALLET, TX)).toBe("unknown");
+    expect(await checkAirtimePayment(reader({ receipt: new Error("rate limited") }), "pa_1", WALLET, TX)).toBe("unknown");
+    expect(await checkAirtimePayment(reader({ tx: new Error("timeout") }), "pa_1", WALLET, TX)).toBe("unknown");
+  });
+
+  it("ends an order only on a revert, or a payment missed twice that expired or was dropped", () => {
+    const now = 10 * 60_000;
+    const old = now - AIRTIME_DROPPED_AFTER_MS;
+    expect(airtimeUnpaidEnd("reverted", "quoted", 0, now, now)).toBe("reverted");
+    expect(airtimeUnpaidEnd("missing", "expired", 1, old, now)).toBeNull();
+    expect(airtimeUnpaidEnd("missing", "expired", 2, now, now)).toBe("expired");
+    expect(airtimeUnpaidEnd("missing", "expired", 2, undefined, now)).toBe("expired");
+    expect(airtimeUnpaidEnd("missing", "quoted", 2, old, now)).toBe("dropped");
+    expect(airtimeUnpaidEnd("missing", "quoted", 2, old + 1, now)).toBeNull();
+    expect(airtimeUnpaidEnd("missing", "quoted", 2, undefined, now)).toBeNull();
+    for (const check of ["landed", "pending", "unknown"] as const) expect(airtimeUnpaidEnd(check, "expired", 5, old, now)).toBeNull();
+  });
+
+  it("says plainly that nothing was taken, and offers a new order", () => {
+    render(<AirtimeView state={progress({ step: "failed", ended: "dropped" })} h={H} />);
+    expect(screen.getByText("Payment didn't go through")).toBeInTheDocument();
+    expect(screen.getByText(/No G\$ was taken from your wallet. Please try again./)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Try again/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Don't send G\$ again/)).toBeNull();
+  });
+
+  it("names an expired order and offers a new one", () => {
+    render(<AirtimeView state={progress({ step: "failed", ended: "expired" })} h={H} />);
+    expect(screen.getByText("This order expired")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start a new order/ })).toBeInTheDocument();
+  });
+});
+
 describe("one tap", () => {
   beforeEach(() => {
     vi.stubGlobal("fetch", mocks.fetch);
@@ -172,6 +243,10 @@ describe("one tap", () => {
     // Most tests start with the G$ already approved (a retry), so the wallet is asked only to pay.
     mocks.allowance.mockReset().mockResolvedValue(BigInt(10) ** BigInt(30));
     mocks.receipt.mockReset().mockResolvedValue({ status: "success" });
+    // By default JaraPartnerPay already holds the payment, so no order ends as unpaid.
+    mocks.paid.mockReset().mockResolvedValue(true);
+    mocks.txReceipt.mockReset().mockRejectedValue(new TransactionReceiptNotFoundError({ hash: TX as `0x${string}` }));
+    mocks.tx.mockReset().mockRejectedValue(new TransactionNotFoundError({ hash: TX as `0x${string}` }));
     window.localStorage.clear();
   });
   afterEach(() => {
@@ -427,6 +502,100 @@ describe("one tap", () => {
     expect(await screen.findByText(/Jara hasn't confirmed the G[$] payment yet/)).toBeInTheDocument();
     expect(screen.getByLabelText(/Check the same Celo transaction again/)).toHaveValue(TX);
     expect(screen.queryByText(/going back to your wallet/i)).toBeNull();
+  });
+
+  it("ends an order whose payment never reached Celo, and lets the person start again (D238)", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.paid.mockResolvedValue(false);
+    mocks.receipt.mockRejectedValue(new Error("timed out"));
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") return reply(422, { error: "confirmation_rejected", message: "Jara hasn't matched this payment to your order yet. Don't send G$ again." });
+      return reply(200, { order: { ...orderView("quoted"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't matched this payment/)).toBeInTheDocument();
+    // Not yet: Celo gets a few minutes to see the hash.
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(screen.queryByText("Payment didn't go through")).toBeNull();
+    await act(async () => { await vi.advanceTimersByTimeAsync(AIRTIME_DROPPED_AFTER_MS); });
+    expect(await screen.findByText("Payment didn't go through")).toBeInTheDocument();
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(screen.getByText(/Buy airtime with your G\$/)).toBeInTheDocument();
+  });
+
+  it("keeps waiting while the pay transaction is still in the network", async () => {
+    await fill();
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.paid.mockResolvedValue(false);
+    mocks.receipt.mockRejectedValue(new Error("timed out"));
+    mocks.tx.mockResolvedValue({ hash: TX });
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/quote") return reply(201, { quote: quote() });
+      if (url === "/api/airtime/confirm") return reply(422, { error: "confirmation_rejected", message: "Jara hasn't matched this payment to your order yet." });
+      return reply(200, { order: { ...orderView("quoted"), txHash: null } });
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    expect(await screen.findByText(/Jara hasn't matched this payment/)).toBeInTheDocument();
+    await act(async () => { await vi.advanceTimersByTimeAsync(AIRTIME_DROPPED_AFTER_MS + 60_000); });
+    expect(screen.queryByText("Payment didn't go through")).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX });
+  });
+
+  it("after a reload, shows an expired unpaid order once and offers a new one", async () => {
+    window.localStorage.setItem("gb:airtime:pending", JSON.stringify({ id: "pa_1", txHash: TX, amountNgn: 200, phone: "0902•••279", network: "airtel", gd: "1300", at: Date.now() - 60 * 60_000 }));
+    vi.stubGlobal("fetch", mocks.fetch);
+    mocks.paid.mockResolvedValue(false);
+    mocks.fetch.mockImplementation(async () => reply(200, { order: orderView("expired") }));
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    expect(await screen.findByText("This order expired")).toBeInTheDocument();
+    expect(screen.getByText(/No G\$ was taken from your wallet/)).toBeInTheDocument();
+    expect(mocks.paid).toHaveBeenCalledWith(expect.objectContaining({ args: [paidKeyOf("pa_1", WALLET)] }));
+    expect(window.localStorage.getItem("gb:airtime:pending")).toBeNull();
+    expect(mocks.fetch.mock.calls.some((c) => c[0] === "/api/airtime/confirm")).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: "Back to cash out" }));
+    expect(screen.getByText("Cash out options ready")).toBeInTheDocument();
+    // Gone for good: opening cash out again shows nothing.
+    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    await act(async () => {});
+    expect(screen.getByText("Cash out options ready")).toBeInTheDocument();
+  });
+
+  it("never reopens an order another account started on this browser", async () => {
+    window.localStorage.setItem("gb:airtime:pending", JSON.stringify({ id: "pa_9", txHash: TX, amountNgn: 200, phone: "0902•••279", network: "airtel", gd: "1300", at: Date.now(), wallet: "0x9999999999999999999999999999999999999999" }));
+    vi.stubGlobal("fetch", mocks.fetch);
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    await act(async () => {});
+    expect(mocks.fetch).not.toHaveBeenCalled();
+    expect(screen.getByText("Cash out options ready")).toBeInTheDocument();
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_9" });
+  });
+
+  it("saves the wallet with a new order", async () => {
+    await fill();
+    mocks.fetch.mockImplementation(async (url: string) => (url === "/api/airtime/quote" ? reply(201, { quote: quote() }) : reply(200, { order: orderView("submitted") })));
+    fireEvent.click(screen.getByRole("button", { name: /Buy ₦500 airtime/ }));
+    await waitFor(() => expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX, wallet: WALLET }));
+  });
+
+  it("never offers a new order for an expired one JaraPartnerPay says was paid", async () => {
+    window.localStorage.setItem("gb:airtime:pending", JSON.stringify({ id: "pa_1", txHash: TX, amountNgn: 200, phone: "0902•••279", network: "airtel", gd: "1300", at: Date.now() - 60 * 60_000 }));
+    vi.stubGlobal("fetch", mocks.fetch);
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (url === "/api/airtime/confirm") return reply(422, { error: "quote_expired", message: "This airtime quote has expired. Jara still needs to resolve your G$ payment." });
+      return reply(200, { order: orderView("expired") });
+    });
+    render(<Harness />);
+    fireEvent.click(screen.getByRole("button", { name: "resume" }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
+    expect(screen.queryByText("This order expired")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Start a new order/ })).toBeNull();
+    expect(JSON.parse(window.localStorage.getItem("gb:airtime:pending") ?? "{}")).toMatchObject({ id: "pa_1", txHash: TX });
   });
 
   it("shows the refund when the airtime can't be bought", async () => {

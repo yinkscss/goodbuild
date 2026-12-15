@@ -1,6 +1,7 @@
 import { createPublicClient, erc20Abi, http, type Abi, type Address, type Chain, type WalletClient } from "viem";
 
 import { STABLECOINS } from "@/config/stablecoins";
+import { CELO_BASE_FEE_FLOOR, celoFees } from "@/lib/celo-fees";
 import type { ExternalWalletId, WalletState } from "./types";
 
 const MIN_FEE_BALANCE_DIVISOR = BigInt(100);
@@ -111,6 +112,27 @@ function withoutFeeHint<T extends Record<string, unknown>>(request: T): T {
   return rest;
 }
 
+const CELO_MAINNET = 42220;
+const FEE_FIELDS = ["maxFeePerGas", "maxPriorityFeePerGas", "gasPrice", "type"] as const;
+
+/**
+ * D238: a Celo write from any wallet but MiniPay carries our fee cap (twice the base fee, never under the 200 gwei
+ * floor, plus the tip), the same formula the gas grant is sized from. A wallet that guessed a cap under the base fee
+ * had its payment dropped: the hash came back but the transaction never reached Celo. A request that already sets its
+ * own fees is left alone. If the fee can't be read, the cap is still twice the floor.
+ */
+export async function withCeloFees<T extends { chain: Chain }>(request: T): Promise<T> {
+  if (request.chain.id !== CELO_MAINNET) return request;
+  const fields = request as Record<string, unknown>;
+  if (FEE_FIELDS.some((k) => fields[k] !== undefined)) return request;
+  try {
+    const read = celoFees(createPublicClient({ chain: request.chain, transport: http(undefined, { retryCount: 1, timeout: 4_000 }) }));
+    return { ...request, ...(await read) };
+  } catch {
+    return { ...request, maxFeePerGas: CELO_BASE_FEE_FLOOR * BigInt(2) };
+  }
+}
+
 /** Send a contract write with the connected wallet's safe transaction format. */
 export async function writeWalletContract(
   client: WalletClient,
@@ -119,7 +141,7 @@ export async function writeWalletContract(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  if (wallet?.externalId !== "minipay") return client.writeContract(withoutFeeHint(request) as never);
+  if (wallet?.externalId !== "minipay") return client.writeContract((await withCeloFees(withoutFeeHint(request))) as never);
   return client.writeContract(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
 }
 
@@ -131,6 +153,6 @@ export async function sendWalletTransaction(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  if (wallet?.externalId !== "minipay") return client.sendTransaction(withoutFeeHint(request) as never);
+  if (wallet?.externalId !== "minipay") return client.sendTransaction((await withCeloFees(withoutFeeHint(request))) as never);
   return client.sendTransaction(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
 }
