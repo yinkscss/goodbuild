@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, it } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createTestDb, type Db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
@@ -247,6 +247,31 @@ it("gives each verified person three approvals in total, and the fourth is refus
   for (const e of entries.slice(0, 3)) await approveEntry(db, voter, e.id, rootOf);
   await expect(approveEntry(db, voter, entries[3].id, rootOf)).rejects.toThrow(/all 3/);
   expect((await listEntries(db)).find((e) => e.id === entries[3].id)?.approvals).toBe(0);
+});
+
+it("reserves 100 total for the designated active judge, including earlier approvals", async () => {
+  const judge = await user();
+  const other = await user();
+  const entry = await liveEntry("judge-test");
+  const rootOf = rootFor(wallet(), judge.wallet);
+  try {
+    vi.stubEnv("ADMIN_WALLETS", judge.wallet);
+    vi.stubEnv("HACKATHON_JUDGE_WALLET", "");
+    expect((await voteStatus(db, judge, rootOf)).max).toBe(3);
+    vi.stubEnv("HACKATHON_JUDGE_WALLET", judge.wallet.toUpperCase());
+    vi.stubEnv("ADMIN_WALLETS", other.wallet);
+    expect((await voteStatus(db, judge, rootOf)).max).toBe(3);
+    await approveEntry(db, judge, entry.id, rootOf);
+    vi.stubEnv("ADMIN_WALLETS", [other.wallet, judge.wallet.toLowerCase()].join(","));
+    expect((await voteStatus(db, other, rootFor(wallet(), other.wallet))).max).toBe(3);
+    expect(await voteStatus(db, judge, rootOf)).toMatchObject({ used: 1, max: 100 });
+    for (let i = 1; i < 99; i++) await approveEntry(db, judge, entry.id, rootOf);
+    expect(await approveEntry(db, judge, entry.id, rootOf)).toMatchObject({ used: 100, max: 100 });
+    await expect(approveEntry(db, judge, entry.id, rootOf)).rejects.toThrow(/all 100/);
+    expect(await voteStatus(db, judge, rootOf)).toMatchObject({ used: 100, max: 100 });
+  } finally {
+    vi.unstubAllEnvs();
+  }
 });
 
 it("lets a voter assign all three approvals to the same project", async () => {

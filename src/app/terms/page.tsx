@@ -1,3 +1,4 @@
+import { APPROVAL_RULES } from "@/lib/hackathon-vote";
 import { ContactLine, LegalPage } from "@/components/legal/legal-page";
 
 export const metadata = { title: "Terms · GoodBuild", description: "The terms for using GoodBuild." };
@@ -27,6 +28,8 @@ export default function TermsPage() {
         <li>Adding one of your 28-day builds to the hackathon earns a small G$ bonus, once a day.</li>
         <li>If you send a screenshot to claim the follow bonus, an automated AI model checks it. If it can&apos;t tell, someone at GoodBuild looks at it. We delete the picture as soon as the claim is decided, or after 14 days, and never keep it otherwise.</li>
       </ul>
+      <h2>Hackathon approvals</h2>
+      <p>{APPROVAL_RULES}</p>
       <h2>Published apps</h2>
       <p>Published apps are public and made by their creators, not by GoodBuild. We can take down an app that breaks these terms. That removes its page, not its contracts.</p>
       <h2>Data your published app saves</h2>

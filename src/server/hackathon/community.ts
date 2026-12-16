@@ -12,7 +12,8 @@ import {
 } from "@/server/db/hackathon-schema";
 import { users } from "@/server/db/schema";
 import { allocateHackathonRewards } from "@/lib/hackathon-rewards";
-import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
+import { isAdminWallet } from "@/server/settings/mainnet-access";
+import { JUDGE_APPROVALS, MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
 import { HACKATHON_CLOSE } from "@/lib/hackathon-events";
 import { classifyHost, publishedAppsDomain } from "@/lib/published-host";
 import { remixOriginsBySlug } from "@/server/share";
@@ -43,6 +44,15 @@ export const participantInput = z.object({
   flowstate: z.enum(["pending", "visited", "skipped"]).optional(),
 });
 type Actor = { id: string; wallet: string };
+
+function approvalLimit(user: Actor | null) {
+  return HACKATHON_ID === "million-2027" &&
+    user !== null &&
+    user.wallet.toLowerCase() === process.env.HACKATHON_JUDGE_WALLET?.trim().toLowerCase() &&
+    isAdminWallet(user.wallet)
+    ? JUDGE_APPROVALS
+    : MAX_APPROVALS_PER_PERSON;
+}
 export class CommunityError extends Error {
   constructor(
     message: string,
@@ -187,7 +197,7 @@ async function listEntryRows(db: Db) {
 }
 /**
  * Add one approval unit to a published project. Each verified person (one GoodDollar identity) has
- * three units in total (D132), can assign several to one project, needs a confirmed FlowState vote
+ * a shared allowance across wallets, can assign several to one project, needs a confirmed FlowState vote
  * first, and can't approve their own project. The count and insert run under a per-identity lock.
  */
 export async function approveEntry(
@@ -238,9 +248,10 @@ export async function approveEntry(
       sql`select pg_advisory_xact_lock(hashtext(${`hackathon:approve:${person}`}))`,
     );
     const mine = await approvedEntryIds(tx, person);
-    if (mine.length >= MAX_APPROVALS_PER_PERSON)
+    const max = approvalLimit(user);
+    if (mine.length >= max)
       throw new CommunityError(
-        `You've used all ${MAX_APPROVALS_PER_PERSON} of your approvals.`,
+        `You've used all ${max} of your approvals.`,
         403,
       );
     await tx
@@ -250,7 +261,7 @@ export async function approveEntry(
     return {
       approved: true,
       used: mine.length,
-      max: MAX_APPROVALS_PER_PERSON,
+      max,
       entryApprovals: mine.filter((id) => id === entryId).length,
     };
   });
@@ -301,7 +312,7 @@ export async function voteStatus(
   readRoot: (wallet: Address) => Promise<Address | null>
 ): Promise<VoteStatus> {
   const empty = {
-    max: MAX_APPROVALS_PER_PERSON,
+    max: approvalLimit(user),
     used: 0,
     entryIds: [] as string[],
     signedIn: Boolean(user),
@@ -327,7 +338,7 @@ export async function voteStatus(
   const entryIds = await approvedEntryIds(db, root.toLowerCase());
   // Someone who approved in more than one of the merged hackathons (D170) can hold more than the cap;
   // they keep those approvals, add no new ones, and never see more than the cap used.
-  return { ...empty, verified: true, voted, entryIds, used: Math.min(entryIds.length, MAX_APPROVALS_PER_PERSON) };
+  return { ...empty, verified: true, voted, entryIds, used: Math.min(entryIds.length, empty.max) };
 }
 
 function csvCell(value: unknown) {
