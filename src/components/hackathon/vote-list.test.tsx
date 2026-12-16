@@ -1,6 +1,6 @@
 import * as React from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
 import { VoteList } from "./vote-list";
 
@@ -54,4 +54,22 @@ it("without a shared link, the whole list shows", async () => {
   renderList();
   expect(await screen.findByText("Other App")).toBeInTheDocument();
   expect(screen.getByText("Pay Pals")).toBeInTheDocument();
+});
+
+it.each([false, true])("lets a signed-in judge approve directly (shared link: %s)", async (shared) => {
+  if (shared) window.history.replaceState(null, "", `/hackathon/projects?vote=${id}`);
+  const request = vi.fn(async (url: string, options?: RequestInit) => {
+    const result = options?.method === "POST" ? { used: 1, max: 100, entryApprovals: 1 }
+      : url.includes("votes") ? { ...status, signedIn: true, judge: true, max: 100 } : entries;
+    return new Response(JSON.stringify(result));
+  });
+  vi.stubGlobal("fetch", request);
+  renderList();
+  await screen.findByText(/100 approvals left|0 of 100 approvals used/);
+  fireEvent.click(screen.getAllByRole("button", { name: /Add 1 approval/ })[0]);
+  expect(await screen.findByText(/Approval added/)).toBeInTheDocument();
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.queryByText("Verify with GoodDollar")).not.toBeInTheDocument();
+  expect(screen.queryByText("Support us")).not.toBeInTheDocument();
+  expect(request.mock.calls.filter(([, options]) => options?.method === "POST")).toHaveLength(1);
 });

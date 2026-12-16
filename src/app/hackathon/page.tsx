@@ -144,7 +144,7 @@ export default function HackathonPage() {
         <section id="vote" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Vote for a project</h2>
-            <p>To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then vote for GoodBuildIt and GoodCash on FlowState. Claiming credits isn’t needed to approve.</p>
+            <p>Community voters need the first three registration steps: connect your email, verify with GoodDollar, then vote for GoodBuildIt and GoodCash on FlowState. Claiming credits isn’t needed to approve.</p>
           </div>
           <VoteList />
         </section>

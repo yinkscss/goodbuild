@@ -1,5 +1,5 @@
 import "server-only";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Address } from "viem";
 import type { Db } from "@/server/db/client";
@@ -45,13 +45,23 @@ export const participantInput = z.object({
 });
 type Actor = { id: string; wallet: string };
 
-function approvalLimit(user: Actor | null) {
+function isJudge(user: Actor | null) {
   return HACKATHON_ID === "million-2027" &&
     user !== null &&
     user.wallet.toLowerCase() === process.env.HACKATHON_JUDGE_WALLET?.trim().toLowerCase() &&
-    isAdminWallet(user.wallet)
-    ? JUDGE_APPROVALS
-    : MAX_APPROVALS_PER_PERSON;
+    isAdminWallet(user.wallet);
+}
+
+// A judge seat has one ledger across verification changes. Include prior community
+// approvals from the same identity without representing a judge as GoodID verified.
+const judgeSeat = `judge:${HACKATHON_ID}`;
+async function approvalKeys(db: Db, user: Actor, root: Address | null, judge: boolean) {
+  if (!judge) return root ? [root.toLowerCase()] : [];
+  const [record] = await db.select({ root: users.goodidRoot }).from(users).where(eq(users.id, user.id));
+  const keys = new Set([judgeSeat]);
+  if (root) keys.add(root.toLowerCase());
+  if (record?.root) keys.add(record.root.toLowerCase());
+  return [...keys];
 }
 export class CommunityError extends Error {
   constructor(
@@ -209,13 +219,14 @@ export async function approveEntry(
 ) {
   if (now >= HACKATHON_CLOSE)
     throw new CommunityError("Approvals are closed.", 410);
+  const judge = isJudge(user);
   const root = await readRoot(user.wallet as Address);
-  if (!root)
+  if (!judge && !root)
     throw new CommunityError(
       "Please verify your wallet with GoodDollar before approving.",
       403,
     );
-  if (!(await hasVoted(db, user.id)))
+  if (!judge && !(await hasVoted(db, user.id)))
     throw new CommunityError(
       "Support GoodBuild on FlowState first, then you can approve projects.",
       403,
@@ -231,24 +242,25 @@ export async function approveEntry(
       ),
     );
   if (!entry) throw new CommunityError("Project not found.", 404);
+  const keys = await approvalKeys(db, user, root, judge);
   if (
     entry.entry.userId === user.id ||
-    (await readRoot(entry.ownerWallet as Address))?.toLowerCase() ===
-      root.toLowerCase()
+    (keys.some((key) => key !== judgeSeat) &&
+      keys.includes((await readRoot(entry.ownerWallet as Address))?.toLowerCase() ?? ""))
   )
     throw new CommunityError("You cannot approve your own project.", 403);
   if (!entry.entry.liveUrl)
     throw new CommunityError(
       "This builder needs to publish a live app before receiving approvals.",
     );
-  const person = root.toLowerCase();
+  const person = keys[0];
   return db.transaction(async (raw) => {
     const tx = raw as unknown as Db;
-    await tx.execute(
-      sql`select pg_advisory_xact_lock(hashtext(${`hackathon:approve:${person}`}))`,
-    );
-    const mine = await approvedEntryIds(tx, person);
-    const max = approvalLimit(user);
+    for (const key of [...keys].sort()) {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`hackathon:approve:${key}`}))`);
+    }
+    const mine = await approvedEntryIds(tx, keys);
+    const max = judge ? JUDGE_APPROVALS : MAX_APPROVALS_PER_PERSON;
     if (mine.length >= max)
       throw new CommunityError(
         `You've used all ${max} of your approvals.`,
@@ -291,14 +303,14 @@ async function hasVoted(db: Db, userId: string) {
 }
 
 /** Each approval unit assigned by one verified person in one hackathon, whichever wallet they used. */
-async function approvedEntryIds(db: Db, root: string) {
+async function approvedEntryIds(db: Db, keys: string[]) {
   const rows = await db
     .select({ entryId: hackathonApprovals.entryId })
     .from(hackathonApprovals)
     .innerJoin(hackathonEntries, eq(hackathonEntries.id, hackathonApprovals.entryId))
     .where(
       and(
-        eq(hackathonApprovals.goodidRoot, root),
+        inArray(hackathonApprovals.goodidRoot, keys),
         eq(hackathonEntries.hackathon, HACKATHON_ID),
       ),
     );
@@ -311,8 +323,10 @@ export async function voteStatus(
   user: Actor | null,
   readRoot: (wallet: Address) => Promise<Address | null>
 ): Promise<VoteStatus> {
+  const judge = isJudge(user);
   const empty = {
-    max: approvalLimit(user),
+    ...(judge && { judge: true }),
+    max: judge ? JUDGE_APPROVALS : MAX_APPROVALS_PER_PERSON,
     used: 0,
     entryIds: [] as string[],
     signedIn: Boolean(user),
@@ -334,11 +348,11 @@ export async function voteStatus(
     }
   }
   const voted = await hasVoted(db, user.id);
-  if (!root) return { ...empty, voted, ...(checkFailed ? { checkFailed } : {}) };
-  const entryIds = await approvedEntryIds(db, root.toLowerCase());
+  if (!root && !judge) return { ...empty, voted, ...(checkFailed ? { checkFailed } : {}) };
+  const entryIds = await approvedEntryIds(db, await approvalKeys(db, user, root, judge));
   // Someone who approved in more than one of the merged hackathons (D170) can hold more than the cap;
   // they keep those approvals, add no new ones, and never see more than the cap used.
-  return { ...empty, verified: true, voted, entryIds, used: Math.min(entryIds.length, empty.max) };
+  return { ...empty, verified: Boolean(root), voted, entryIds, used: Math.min(entryIds.length, empty.max) };
 }
 
 function csvCell(value: unknown) {
