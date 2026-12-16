@@ -249,6 +249,28 @@ it("gives each verified person three approvals in total, and the fourth is refus
   expect((await listEntries(db)).find((e) => e.id === entries[3].id)?.approvals).toBe(0);
 });
 
+it("allows only the signed-in judge to skip community steps and keeps usage across verification", async () => {
+  const judge = await user({ voted: false, voteRecord: false });
+  const other = await user({ voted: false, voteRecord: false });
+  const entry = await liveEntry("direct");
+  const noRoot = async () => null;
+  try {
+    vi.stubEnv("ADMIN_WALLETS", [other.wallet, judge.wallet].join(","));
+    vi.stubEnv("HACKATHON_JUDGE_WALLET", judge.wallet);
+    await expect(approveEntry(db, other, entry.id, noRoot)).rejects.toThrow(/verify/);
+    await expect(approveEntry(db, other, entry.id, rootFor(wallet(), other.wallet))).rejects.toThrow(/Support/);
+    expect(await approveEntry(db, judge, entry.id, noRoot)).toMatchObject({ used: 1, max: 100 });
+    expect(await voteStatus(db, judge, noRoot)).toMatchObject({ judge: true, verified: false, voted: false, used: 1 });
+    expect(await approveEntry(db, judge, entry.id, rootFor(wallet(), judge.wallet))).toMatchObject({ used: 2 });
+    expect((await voteStatus(db, judge, noRoot)).used).toBe(2);
+    await db.update(hackathonParticipants).set({ flowstate: "voted" }).where(eq(hackathonParticipants.userId, judge.id));
+    const own = await saveEntry(db, judge, { alias: "judge", title: "Mine", pitch: "My app", liveUrl: "https://example.com", sourceUrl: "" });
+    await expect(approveEntry(db, judge, own.id, noRoot)).rejects.toThrow(/own project/);
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 it("reserves 100 total for the designated active judge, including earlier approvals", async () => {
   const judge = await user();
   const other = await user();

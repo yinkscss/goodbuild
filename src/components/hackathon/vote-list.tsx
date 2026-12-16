@@ -55,6 +55,7 @@ export function VoteList() {
   const { openConnect } = useSendGate();
   const [entries, setEntries] = React.useState<Entry[] | null>(null);
   const [status, setStatus] = React.useState<VoteStatus>(EMPTY);
+  const [statusUser, setStatusUser] = React.useState<typeof user | undefined>(undefined);
   const [picked, setPicked] = React.useState<string | null>(null);
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
@@ -72,16 +73,23 @@ export function VoteList() {
     }
   }, []);
   const loadStatus = React.useCallback(async (): Promise<VoteStatus> => {
-    let next = EMPTY;
+    let next: VoteStatus;
     try {
       const res = await fetch("/api/hackathon/votes", { cache: "no-store" });
-      if (res.ok) next = (await res.json()) as VoteStatus;
+      if (!res.ok) throw new Error();
+      next = (await res.json()) as VoteStatus;
     } catch {
-      // keep EMPTY
+      setError("Your approval status couldn’t load. Reload to try again.");
+      return EMPTY;
+    }
+    if (next.judge) {
+      writePending(null);
+      setPicked(null);
     }
     setStatus(next);
+    setStatusUser(user);
     return next;
-  }, []);
+  }, [user]);
 
   React.useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data after mount
@@ -90,10 +98,10 @@ export function VoteList() {
   React.useEffect(() => {
     if (!ready) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data after mount
-    void loadStatus();
-    // Back from GoodDollar: bring the pop-up back on the project they picked.
-    const pending = readPending();
-    if (pending && user) setPicked(pending);
+    void loadStatus().then((next) => {
+      const pending = readPending();
+      if (pending && user && !next.judge) setPicked(pending);
+    });
   }, [ready, user, loadStatus]);
 
   React.useEffect(() => {
@@ -108,7 +116,7 @@ export function VoteList() {
 
   // Published projects first by rank, then ideas that have no live app yet (they can't be approved).
   const ladder = entries ? allocateHackathonRewards(entries).map((entry) => ({ entry })) : [];
-  const ready_ = status.signedIn && status.verified && status.voted;
+  const ready_ = status.signedIn && (status.judge || (status.verified && status.voted));
   const left = status.max - status.used;
 
   async function approve(id: string) {
@@ -149,7 +157,7 @@ export function VoteList() {
     setPicked(id);
   }
 
-  if (!entries) return <p role="status" className="text-sm text-grey-600">{error || "Loading projects…"}</p>;
+  if (!entries || !ready || (user && statusUser !== user)) return <p role="status" className="text-sm text-grey-600">{error || "Loading projects…"}</p>;
   const pickedEntry = ladder.find((r) => r.entry.id === picked)?.entry ?? null;
   const sharedEntry = sharedId ? entries.find((e) => e.id === sharedId) ?? null : null;
 
@@ -173,7 +181,7 @@ export function VoteList() {
     <div>
       <div className="rounded-block bg-tint p-4 text-sm">
         <p className="font-semibold">
-          {status.signedIn && status.verified
+          {status.signedIn && (status.judge || status.verified)
             ? `${status.used} of ${status.max} approvals used`
             : `You get ${status.max} approvals`}
         </p>
@@ -189,7 +197,7 @@ export function VoteList() {
         <ul className="m-0 mt-4 grid list-none gap-3 p-0 sm:grid-cols-2">
           {ladder.map(({ entry }) => {
             const mine = status.entryIds.filter((id) => id === entry.id).length;
-            const out = status.verified && left <= 0;
+            const out = (status.judge || status.verified) && left <= 0;
             return (
               <li key={entry.id} id={entry.id} className="flex flex-col gap-3 rounded-card bg-surface p-5 shadow-card">
                 <div className="flex items-start justify-between gap-3">
@@ -347,7 +355,7 @@ function ProjectView({
         </div>
       </div>
       <div className="mt-4 rounded-card bg-surface p-6 shadow-card sm:p-8">
-        <h3 className="text-lg font-semibold">Three quick steps to approve it</h3>
+        <h3 className="text-lg font-semibold">{status.judge ? "Approve this project" : "Three quick steps to approve it"}</h3>
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
@@ -374,7 +382,7 @@ function ApprovalSteps({
   openConnect: SendGateOpen;
   verify: ReturnType<typeof useGoodIdVerify>;
 }) {
-  const allDone = status.signedIn && status.verified && status.voted;
+  const allDone = status.signedIn && (status.judge || (status.verified && status.voted));
   const entryApprovals = entry
     ? status.entryIds.filter((id) => id === entry.id).length
     : 0;
@@ -391,7 +399,7 @@ function ApprovalSteps({
           You’ve assigned {entryApprovals} {entryApprovals === 1 ? "approval" : "approvals"} to this project so far.
         </p>
       )}
-      <ol className="m-0 mt-5 grid list-none gap-3 p-0">
+      {!status.judge && <ol className="m-0 mt-5 grid list-none gap-3 p-0">
         <Step n={1} done={status.signedIn} title="Sign in" note="With your email (we create a wallet for you) or your own wallet.">
           <div className="flex flex-wrap gap-2">
             <button type="button" className={BTN} onClick={() => openConnect("approve")}>Continue with email</button>
@@ -412,7 +420,7 @@ function ApprovalSteps({
         <Step n={3} done={status.voted} title="Support us">
           {status.signedIn && status.verified ? <FlowstateVote label="Support" onConfirmed={() => void refresh()} /> : <p className="text-xs text-grey-600">Finish the steps above first.</p>}
         </Step>
-      </ol>
+      </ol>}
       <button
         type="button"
         className="mt-5 w-full rounded-full bg-ink px-5 py-3 text-sm font-medium text-white outline-none focus-visible:shadow-focus disabled:opacity-40"
