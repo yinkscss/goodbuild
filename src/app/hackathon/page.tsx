@@ -1,3 +1,4 @@
+import { APPROVAL_RULES } from "@/lib/hackathon-vote";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, Check, Clock, CreditCard, Gamepad2, Plus, Star, Users, X, type LucideIcon } from "lucide-react";
@@ -143,7 +144,7 @@ export default function HackathonPage() {
         <section id="vote" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Vote for a project</h2>
-            <p>Each verified person gets 3 approvals. Put them all on one project or spread them around. To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then vote for GoodBuildIt and GoodCash on FlowState. Claiming credits isn’t needed to approve.</p>
+            <p>To approve, you need the first three registration steps: connect your email, verify with GoodDollar, then vote for GoodBuildIt and GoodCash on FlowState. Claiming credits isn’t needed to approve.</p>
           </div>
           <VoteList />
         </section>
@@ -228,6 +229,10 @@ export default function HackathonPage() {
               <p className={styles.eyebrow}>Who can enter</p>
               <h2 className={cn(styles.disp, styles.rulesTitle)}>The rules</h2>
               <ul className={styles.rules}>
+                <li>
+                  <i><Check size={13} strokeWidth={3} aria-label="Allowed" /></i>
+                  {APPROVAL_RULES}
+                </li>
                 {RULES.map((r) => (
                   <li key={r.text}>
                     <i>{r.ok ? <Check size={13} strokeWidth={3} aria-label="Allowed" /> : <X size={13} strokeWidth={3} aria-label="Not allowed" />}</i>

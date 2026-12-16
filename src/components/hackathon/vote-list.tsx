@@ -45,7 +45,7 @@ function writePending(id: string | null) {
 }
 
 /**
- * Projects people can approve, with the three-approvals rule (D155). Used on the public /hackathon page
+ * Projects people can approve, with the approval limits (D155). Used on the public /hackathon page
  * and in the app's Vote tab. Someone who hasn't finished the steps (email, GoodDollar, FlowState) gets
  * a small pop-up with the steps, then one click to approve. The project they picked is remembered
  * across the GoodDollar trip.
@@ -175,7 +175,7 @@ export function VoteList() {
         <p className="font-semibold">
           {status.signedIn && status.verified
             ? `${status.used} of ${status.max} approvals used`
-            : `Each verified person gets ${status.max} approvals`}
+            : `You get ${status.max} approvals`}
         </p>
         <p className="mt-1 text-grey-600">
           Add one approval at a time. You can put all {status.max} on one project or spread them around. Voting closes at the end of {HACKATHON.closesLabel}.

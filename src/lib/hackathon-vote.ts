@@ -1,5 +1,7 @@
-/** Each verified person (one GoodDollar identity, however many wallets) has this many approvals in total (D155). */
+/** Each regular voter (one GoodDollar identity, however many wallets) has this many approvals in total (D155). */
 export const MAX_APPROVALS_PER_PERSON = 3;
+export const JUDGE_APPROVALS = 100;
+export const APPROVAL_RULES = `Each verified community voter gets ${MAX_APPROVALS_PER_PERSON} approvals. The designated judge gets ${JUDGE_APPROVALS} approvals in total. Voters and the judge may use all their approvals on one project or split them across projects. Each approval counts equally toward rankings and rewards.`;
 
 export interface VoteStatus {
   max: number;
