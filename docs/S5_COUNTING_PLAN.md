@@ -1,6 +1,6 @@
 # Plan: make users' real actions count on the S5 dashboard (proposed, 15 Dec 2026)
 
-**Status:** Fix A and B1 (check-in after deploy) built as D240 on `claude/s5-checkins`. B2 parked.
+**Status:** Fix A and B1 (check-in after deploy) built as D240 on `claude/s5-checkins`. B2 parked. 17 Dec: step 0 built as `pnpm s5:uncounted`; D240 didn't move the gap (194 of 366 uncounted) because these people already had CELO but never reached a check-in. D244 adds the approval check-in, the card on the hackathon pages, and check-in reports.
 
 ## Why
 

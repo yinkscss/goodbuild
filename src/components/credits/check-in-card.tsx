@@ -8,7 +8,7 @@ import { useAuth } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 
 import type { FreeStatusJson } from "./free-credits-card";
-import { hasCheckedIn, useClaimCheckIn } from "./use-claim-checkin";
+import { hasCheckedIn, reportCheckIn, useClaimCheckIn } from "./use-claim-checkin";
 
 /** "Not now" hides the card on this device for a week. */
 const SNOOZE_KEY = "goodbuild:check-in-snoozed:";
@@ -43,7 +43,10 @@ export function CheckInCard() {
     void fetch("/api/credits/free", { cache: "no-store", credentials: "same-origin" })
       .then((r) => (r.ok ? (r.json() as Promise<FreeStatusJson>) : null))
       .then((s) => {
-        if (!stopped && s?.verified && !(s.welcomeNeedsVote && !s.welcomeDone)) setShow(true);
+        if (!stopped && s?.verified && !(s.welcomeNeedsVote && !s.welcomeDone)) {
+          setShow(true);
+          reportCheckIn("hello", "shown");
+        }
       })
       .catch(() => {});
     return () => {
@@ -68,6 +71,7 @@ export function CheckInCard() {
     } catch {
       // Private mode: it just shows again next visit.
     }
+    reportCheckIn("hello", "snoozed");
     setShow(false);
   }
 

@@ -8,6 +8,8 @@ import { allocateHackathonRewards } from "@/lib/hackathon-rewards";
 import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
 import { FlowstateVote } from "./flowstate-vote";
 import { ProjectVoteLink } from "./project-vote-link";
+import { ApprovalCheckIn } from "./approval-check-in";
+import { CheckInCard } from "@/components/credits/check-in-card";
 import { HACKATHON } from "@/lib/hackathon-events";
 
 type SendGateOpen = ReturnType<typeof useSendGate>["openConnect"];
@@ -60,6 +62,8 @@ export function VoteList() {
   const [busyId, setBusyId] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
+  /** An approval was saved this visit: offer to record it on Celo (D244). */
+  const [approvedNow, setApprovedNow] = React.useState(false);
   const shareLinkHandled = React.useRef(false);
   const [sharedId, setSharedId] = React.useState<string | null>(null);
 
@@ -136,6 +140,7 @@ export function VoteList() {
         `Approval added. You’ve used ${data.used} of ${data.max} total` +
           `; ${data.entryApprovals} on this project.`,
       );
+      setApprovedNow(true);
       await Promise.all([loadEntries(), loadStatus()]);
     } catch (e) {
       setError((e as Error).message);
@@ -172,6 +177,7 @@ export function VoteList() {
         openConnect={openConnect}
         error={error}
         notice={notice}
+        approvedNow={approvedNow}
         allHref={HACKATHON.votePage}
       />
     );
@@ -179,6 +185,12 @@ export function VoteList() {
 
   return (
     <div>
+      {/* D244: the welcome-back check-in where approvers actually are, not only on /home. Gives way to the approval prompt. */}
+      {!approvedNow && (
+        <div className="mb-4 empty:hidden">
+          <CheckInCard />
+        </div>
+      )}
       <div className="rounded-block bg-tint p-4 text-sm">
         <p className="font-semibold">
           {status.signedIn && (status.judge || status.verified)
@@ -191,6 +203,7 @@ export function VoteList() {
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
+      <ApprovalCheckIn approved={approvedNow} />
       {ladder.length === 0 ? (
         <p className="mt-4 text-sm text-grey-600">No projects yet. The first idea or app to be added shows up here.</p>
       ) : (
@@ -316,6 +329,7 @@ function ProjectView({
   openConnect,
   error,
   notice,
+  approvedNow,
   allHref,
 }: {
   entry: Entry;
@@ -326,6 +340,7 @@ function ProjectView({
   openConnect: SendGateOpen;
   error: string;
   notice: string;
+  approvedNow: boolean;
   allHref: string;
 }) {
   // Back from GoodDollar, the same address (with the shared project in it) opens again.
@@ -359,6 +374,7 @@ function ProjectView({
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
+        <ApprovalCheckIn approved={approvedNow} />
       </div>
       <a href={allHref} className="mt-4 inline-block text-sm font-medium text-violet underline-offset-4 hover:underline">See all projects →</a>
     </div>
