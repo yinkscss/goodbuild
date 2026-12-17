@@ -64,6 +64,8 @@ export function VoteList() {
   const [notice, setNotice] = React.useState("");
   /** An approval was saved this visit: offer to record it on Celo (D244). */
   const [approvedNow, setApprovedNow] = React.useState(false);
+  /** Set by the first saved approval and never cleared, so the welcome-back card doesn't return after "Not now". */
+  const [approvedThisVisit, setApprovedThisVisit] = React.useState(false);
   const shareLinkHandled = React.useRef(false);
   const [sharedId, setSharedId] = React.useState<string | null>(null);
 
@@ -141,6 +143,7 @@ export function VoteList() {
           `; ${data.entryApprovals} on this project.`,
       );
       setApprovedNow(true);
+      setApprovedThisVisit(true);
       await Promise.all([loadEntries(), loadStatus()]);
     } catch (e) {
       setError((e as Error).message);
@@ -178,6 +181,7 @@ export function VoteList() {
         error={error}
         notice={notice}
         approvedNow={approvedNow}
+        onCheckInClosed={() => setApprovedNow(false)}
         allHref={HACKATHON.votePage}
       />
     );
@@ -186,7 +190,7 @@ export function VoteList() {
   return (
     <div>
       {/* D244: the welcome-back check-in where approvers actually are, not only on /home. Gives way to the approval prompt. */}
-      {!approvedNow && (
+      {!approvedThisVisit && (
         <div className="mb-4 empty:hidden">
           <CheckInCard />
         </div>
@@ -203,7 +207,7 @@ export function VoteList() {
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
-      <ApprovalCheckIn approved={approvedNow} />
+      {!picked && <ApprovalCheckIn approved={approvedNow} onClose={() => setApprovedNow(false)} />}
       {ladder.length === 0 ? (
         <p className="mt-4 text-sm text-grey-600">No projects yet. The first idea or app to be added shows up here.</p>
       ) : (
@@ -269,6 +273,8 @@ export function VoteList() {
         busy={busyId !== null}
         refresh={loadStatus}
         onApprove={() => pickedEntry && void approve(pickedEntry.id)}
+        approvedNow={approvedNow}
+        onCheckInClosed={() => setApprovedNow(false)}
         onClose={() => {
           writePending(null);
           setPicked(null);
@@ -285,6 +291,8 @@ function StepsDialog({
   busy,
   refresh,
   onApprove,
+  approvedNow,
+  onCheckInClosed,
   onClose,
   openConnect,
 }: {
@@ -293,6 +301,8 @@ function StepsDialog({
   busy: boolean;
   refresh: () => Promise<VoteStatus | void> | void;
   onApprove: () => void;
+  approvedNow: boolean;
+  onCheckInClosed: () => void;
   onClose: () => void;
   openConnect: SendGateOpen;
 }) {
@@ -302,6 +312,8 @@ function StepsDialog({
       <DialogContent className="sm:max-w-md">
         <DialogTitle className="pr-10 text-xl font-semibold">Verify, then approve {entry?.title ?? "this project"}</DialogTitle>
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
+        {/* D244: the approval was saved behind this pop-up; ask here, where the person is looking. */}
+        <ApprovalCheckIn approved={approvedNow} onClose={onCheckInClosed} />
       </DialogContent>
     </Dialog>
   );
@@ -330,6 +342,7 @@ function ProjectView({
   error,
   notice,
   approvedNow,
+  onCheckInClosed,
   allHref,
 }: {
   entry: Entry;
@@ -341,6 +354,7 @@ function ProjectView({
   error: string;
   notice: string;
   approvedNow: boolean;
+  onCheckInClosed: () => void;
   allHref: string;
 }) {
   // Back from GoodDollar, the same address (with the shared project in it) opens again.
@@ -374,7 +388,7 @@ function ProjectView({
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
-        <ApprovalCheckIn approved={approvedNow} />
+        <ApprovalCheckIn approved={approvedNow} onClose={onCheckInClosed} />
       </div>
       <a href={allHref} className="mt-4 inline-block text-sm font-medium text-violet underline-offset-4 hover:underline">See all projects →</a>
     </div>

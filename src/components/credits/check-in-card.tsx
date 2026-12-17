@@ -81,7 +81,7 @@ export function CheckInCard() {
         <Sparkles className="size-4 shrink-0 text-violet" aria-hidden />
         Put yourself on the GoodDollar Builders board
       </p>
-      <p className="mt-1 text-sm text-grey-600">You&apos;re verified, so one tap in your wallet counts you as a GoodBuild builder on Celo. We cover the network fee.</p>
+      <p className="mt-1 text-sm text-grey-600">You&apos;re verified, so one tap in your wallet counts you as a GoodBuild builder on Celo. The network fee is tiny, and we cover it if your wallet is short.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <Button variant="primary" disabled={busy || note?.tone === "ok"} onClick={() => void confirm()}>
           {busy && <Loader2 className="animate-spin motion-reduce:animate-none" />}
