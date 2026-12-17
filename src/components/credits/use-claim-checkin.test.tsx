@@ -65,3 +65,32 @@ it("never throws when the person refuses", async () => {
   const { result } = renderHook(() => useClaimCheckIn());
   expect(await result.current("refill")).toBe(false);
 });
+
+// D244: every attempt says how it ended, so silent skips show up in the weekly report.
+function reports() {
+  const f = fetch as unknown as ReturnType<typeof vi.fn>;
+  return f.mock.calls.filter(([url]) => url === "/api/credits/checkin-event").map(([, init]) => JSON.parse((init as RequestInit).body as string));
+}
+it("reports a confirmed check-in", async () => {
+  serve(claims);
+  const { result } = renderHook(() => useClaimCheckIn());
+  expect(await result.current("approve")).toBe(true);
+  expect(reports()).toEqual([expect.objectContaining({ kind: "approve", outcome: "confirmed", step: null })]);
+});
+it("reports where a check-in stopped when the fee can't be covered", async () => {
+  serve(claims);
+  mocks.balance.mockReturnValue(BigInt(0));
+  cover.mockResolvedValueOnce({ result: "skipped" });
+  const { result } = renderHook(() => useClaimCheckIn());
+  await result.current("hello");
+  expect(reports()).toEqual([expect.objectContaining({ kind: "hello", outcome: "skipped", step: "fee_cover" })]);
+});
+it("reports a refusal apart from an error", async () => {
+  serve(claims);
+  mocks.write.mockRejectedValueOnce(Object.assign(new Error("wrapped"), { cause: { code: 4001 } }));
+  const { result } = renderHook(() => useClaimCheckIn());
+  await result.current("hello");
+  mocks.write.mockRejectedValueOnce(new Error("rpc down"));
+  await result.current("hello");
+  expect(reports()).toEqual([expect.objectContaining({ outcome: "refused", step: "send" }), expect.objectContaining({ outcome: "failed", step: "send" })]);
+});

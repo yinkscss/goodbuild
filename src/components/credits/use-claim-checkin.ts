@@ -13,7 +13,35 @@ const CHECKIN_GAS = BigInt(65_000);
 /** Celo's base fee floor: a fee cap under it is never mined. */
 const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
 
-export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello";
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve";
+export type CheckInStep = "claims" | "chain" | "fee_read" | "fee_cover" | "funding" | "send" | "receipt";
+export type CheckInOutcome = "shown" | "snoozed" | "confirmed" | "refused" | "skipped" | "failed";
+
+/**
+ * Tell GoodBuild how a check-in went (D244), so a week of skipped check-ins can never again pass unseen. Fire and forget: a
+ * lost report changes nothing for the person.
+ */
+export function reportCheckIn(kind: CheckInKind, outcome: CheckInOutcome, step?: CheckInStep) {
+  try {
+    void fetch("/api/credits/checkin-event", {
+      method: "POST",
+      credentials: "same-origin",
+      keepalive: true,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind, outcome, step: step ?? null, page: window.location.pathname }),
+    }).catch(() => {});
+  } catch {
+    // No window (tests, server): nothing to report.
+  }
+}
+
+/** The wallet said no (EIP-1193 4001, or viem's UserRejectedRequestError, possibly wrapped). */
+function refused(error: unknown): boolean {
+  for (let e = error as { code?: number; name?: string; cause?: unknown } | undefined, i = 0; e && i < 5; e = e.cause as typeof e, i++) {
+    if (e.code === 4001 || e.name === "UserRejectedRequestError") return true;
+  }
+  return false;
+}
 
 /** Set on this device once a wallet's check-in is confirmed, so the welcome-back card (D240) stops asking. */
 const CHECKED_IN_KEY = "goodbuild:checked-in:";
@@ -58,34 +86,47 @@ export function useClaimCheckIn() {
   const auth = useAuth();
   return React.useCallback(
     async (kind: CheckInKind) => {
+      let step: CheckInStep = "claims";
+      const stop = (at: CheckInStep) => {
+        reportCheckIn(kind, "skipped", at);
+        return false;
+      };
       try {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined;
         if (!wallet) return false;
         const info = (await fetch("/api/credits/onchain", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))) as { chains?: { chainId: number; live?: boolean; claims?: `0x${string}` | null }[] } | null;
         const preferred = auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
         const chainInfo = info?.chains?.find((c) => c.chainId === preferred && c.claims) ?? info?.chains?.find((c) => c.chainId === celo.id && c.claims);
-        if (!chainInfo?.claims) return false;
+        if (!chainInfo?.claims) return stop("claims");
+        step = "chain";
         if (auth.wallet?.chainId !== chainInfo.chainId) await auth.switchChain(chainInfo.chainId);
         const connectedWallet = auth.wallet ?? await auth.ensureWallet();
         const client = await auth.getWalletClient();
         const chain = chainInfo.chainId === celoSepolia.id ? celoSepolia : celo;
         const reader = createPublicClient({ chain, transport: custom(client.transport) });
+        step = "fee_read";
         const need = await checkInNeed(reader);
         if ((await reader.getBalance({ address: wallet })) < need) {
-          if (chainInfo.chainId !== celo.id || !(await coverFee())) return false;
+          step = "fee_cover";
+          if (chainInfo.chainId !== celo.id || !(await coverFee())) return stop("fee_cover");
           // The top-up is mined before the server answers, but this wallet's node can be a block behind.
+          step = "funding";
           let funded = false;
           for (let i = 0; i < 3 && !funded; i++) {
             if (i) await new Promise((t) => setTimeout(t, 2000));
             funded = (await reader.getBalance({ address: wallet })) >= need;
           }
-          if (!funded) return false;
+          if (!funded) return stop("funding");
         }
+        step = "send";
         const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
+        step = "receipt";
         await reader.waitForTransactionReceipt({ hash });
         markCheckedIn(wallet);
+        reportCheckIn(kind, "confirmed");
         return true;
-      } catch {
+      } catch (error) {
+        reportCheckIn(kind, refused(error) ? "refused" : "failed", step);
         return false;
       }
     },

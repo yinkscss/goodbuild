@@ -53,3 +53,39 @@ export const gasGrants = pgTable(
 );
 
 export type GasGrant = typeof gasGrants.$inferSelect;
+
+/** What the browser can report about one check-in (D244). */
+export const CHECKIN_EVENT_KINDS = ["refill", "welcome", "verified", "deploy", "hello", "approve"] as const;
+export type CheckInEventKind = (typeof CHECKIN_EVENT_KINDS)[number];
+/** `shown` and `snoozed` are the welcome-back card; the rest end one check-in attempt. */
+export const CHECKIN_OUTCOMES = ["shown", "snoozed", "confirmed", "refused", "skipped", "failed"] as const;
+export type CheckInOutcome = (typeof CHECKIN_OUTCOMES)[number];
+/** Where an attempt stopped: no claims contract, the chain switch, the fee read, the fee top-up, the balance after it, sending, or the receipt. */
+export const CHECKIN_STEPS = ["claims", "chain", "fee_read", "fee_cover", "funding", "send", "receipt"] as const;
+export type CheckInStep = (typeof CHECKIN_STEPS)[number];
+
+/**
+ * One row per check-in the browser saw happen or not happen (D244). D240 shipped with every failure swallowed, so for two
+ * days nobody could tell that the 194 uncounted people never reached a check-in at all. Reported by the browser, so it is
+ * evidence of what people saw, never proof of a transaction: the chain is the record of what was sent.
+ */
+export const checkinEvents = pgTable(
+  "checkin_events",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    outcome: text("outcome").notNull(),
+    step: text("step"),
+    /** The page it happened on (path only, no query). */
+    page: text("page"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("checkin_events_kind_known", sql`${t.kind} in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve')`),
+    check("checkin_events_outcome_known", sql`${t.outcome} in ('shown', 'snoozed', 'confirmed', 'refused', 'skipped', 'failed')`),
+    check("checkin_events_step_known", sql`${t.step} is null or ${t.step} in ('claims', 'chain', 'fee_read', 'fee_cover', 'funding', 'send', 'receipt')`),
+    index("checkin_events_user_created_idx").on(t.userId, t.createdAt),
+    index("checkin_events_created_idx").on(t.createdAt),
+  ],
+);
