@@ -17,6 +17,7 @@ import {
   flowstateVoteArgs,
   type FlowstateStatus,
 } from "@/lib/flowstate/config";
+import { ApprovalCheckIn } from "./approval-check-in";
 import { styles } from "./styles";
 // The dialog is also used outside /hackathon (the free-credits card, D125). Every rule here is hk- scoped.
 import "./hackathon.css";
@@ -293,6 +294,9 @@ export function FlowstateVote({
           {confirmed ? (
             <div className="space-y-4 text-center">
               <p className="text-lg font-semibold">✓ Thank you for voting!</p>
+              {/* D246: the vote goes to the FlowState council, which the S5 board doesn't count; one tap here does. */}
+              {/* The free-credits vote checks in on its own ("welcome"), so it isn't asked twice. */}
+              <ApprovalCheckIn approved={!goodBuildOnly} kind="vote" />
               {status && BigInt(status.available) > BigInt(0) ? (
                 <button
                   type="button"

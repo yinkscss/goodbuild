@@ -1,0 +1,2 @@
+ALTER TABLE "checkin_events" DROP CONSTRAINT "checkin_events_kind_known";--> statement-breakpoint
+ALTER TABLE "checkin_events" ADD CONSTRAINT "checkin_events_kind_known" CHECK ("checkin_events"."kind" in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve', 'vote'));

@@ -2903,3 +2903,9 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Apology (`streak-saved.tsx`):** while a streak is alive only because of a grace day and today isn't built, Home's streak card and the streak page say "Sorry, that was our fault. Our free fee fund ran out on 18 Dec, so you couldn't build. Your N-day streak is safe. Build today to keep it going." The card's own "Start day N" button is the action. `DailyStatus.streakSaved` drives it.
 - **Not done:** no refunds and no message outside the app (Telegram or email is for the owner to send). If the fund is still empty during day 19 Dec, set `DAILY_GRACE_DAYS=2026-12-18,2026-12-19` so that day is forgiven too.
 - **Not verified:** on production rows (tests and the 360 px previews `/dev/preview?daily=home-saved` and `?daily=saved` only).
+
+### D246. The check-in tap after a FlowState vote too (19 Dec 2026; builds on D244)
+**Decided by:** owner ("put the check-in tap inside the vote flow also").
+- **Why:** a FlowState vote goes to the FlowState council, which isn't one of project 189's registered addresses, so a person who votes for us with CELO they already hold still isn't counted on the GoodData S5 board. D244's numbers to 19 Dec: the welcome-back card reached 129 people and 29 checked in (about 1 in 4, most just ignored it); the tap shown right after an action reached 14 and 6 checked in (about 1 in 2).
+- **What:** after "Thank you for voting!" in the vote dialog, the same one tap as D244 (`claim("vote")`), reported as kind `vote` in `checkin_events` (migration 0052 widens the kind check). Shown on the hackathon, invite and register votes; not after the free-credits vote, which already checks in as `welcome`. Not shown to a wallet that has already checked in on this device.
+- **Timing:** the 20 Dec report counts activity to Sat 19 Dec UTC, so this only helps from the hour it is deployed; it mainly counts for the next report.
