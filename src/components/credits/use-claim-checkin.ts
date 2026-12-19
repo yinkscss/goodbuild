@@ -35,10 +35,10 @@ export function reportCheckIn(kind: CheckInKind, outcome: CheckInOutcome, step?:
   }
 }
 
-/** Kinds that have no card of their own to report "shown": for these the check-in reports it as it starts (D245). */
+/** Kinds that have no card of their own to report "shown": for these the check-in reports it as it starts (D246). */
 const NO_CARD: readonly CheckInKind[] = ["refill", "welcome", "verified", "deploy"];
 
-/** Longest each step before the wallet prompt may take (D245). A step that hangs now ends as "failed" at that step instead of leaving no trace. */
+/** Longest each step before the wallet prompt may take (D246). A step that hangs now ends as "failed" at that step instead of leaving no trace. */
 export const CHECKIN_STEP_MS: Record<CheckInStep, number> = { claims: 15_000, chain: 60_000, fee_read: 20_000, fee_cover: 90_000, funding: 20_000, send: 180_000, receipt: 120_000 };
 
 function within<T>(promise: Promise<T>, step: CheckInStep): Promise<T> {
@@ -100,7 +100,7 @@ async function coverFee(): Promise<boolean> {
  */
 export function useClaimCheckIn() {
   const latest = useAuth();
-  // D245: a check-in that starts after a long wait (the end of a deploy) uses the wallet as it is now, not as it was when
+  // D246: a check-in that starts after a long wait (the end of a deploy) uses the wallet as it is now, not as it was when
   // the deploy began.
   const authRef = React.useRef(latest);
   React.useEffect(() => {
@@ -127,7 +127,7 @@ export function useClaimCheckIn() {
         const connectedWallet = auth.wallet ?? (await within(auth.ensureWallet(), "chain"));
         const client = await within(auth.getWalletClient(), "chain");
         const chain = chainInfo.chainId === celoSepolia.id ? celoSepolia : celo;
-        // D245: fees and balances are read from Celo directly, not through the wallet, as the deploy does.
+        // D246: fees and balances are read from Celo directly, not through the wallet, as the deploy does.
         const reader = createPublicClient({ chain, transport: http(undefined, { retryCount: 1, timeout: 8_000 }) });
         step = "fee_read";
         const need = await within(checkInNeed(reader), "fee_read");

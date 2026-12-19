@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd } from "./rules";
+import { dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd } from "./rules";
 
 const s = dailySettings({});
 
@@ -29,6 +29,35 @@ describe("daily build rules", () => {
     expect(nextStreak({ gdDay: "2026-12-01", streak: 4 }, "2026-12-04")).toBe(1);
     expect(liveStreak({ gdDay: "2026-12-03", streak: 4 }, "2026-12-04")).toBe(4);
     expect(liveStreak({ gdDay: "2026-12-01", streak: 4 }, "2026-12-04")).toBe(0);
+  });
+
+  it("a grace day (D245, the empty gas fund on 18 Dec) doesn't break a streak", () => {
+    const grace = graceDays({});
+    const missed = { gdDay: "2026-12-17", streak: 10 };
+    const builtAnyway = { gdDay: "2026-12-18", streak: 11 };
+    // Missed 18 Dec: still alive on 19 Dec, and building then makes it 11.
+    expect(liveStreak(missed, "2026-12-19", grace)).toBe(10);
+    expect(nextStreak(missed, "2026-12-19", grace)).toBe(11);
+    expect(streakSavedByGrace(missed, "2026-12-19", grace)).toBe(true);
+    // Built on 18 Dec anyway: carries on as normal, and no apology.
+    expect(nextStreak(builtAnyway, "2026-12-19", grace)).toBe(12);
+    expect(streakSavedByGrace(builtAnyway, "2026-12-19", grace)).toBe(false);
+    // Building on the grace day itself continues as normal.
+    expect(nextStreak(missed, "2026-12-18", grace)).toBe(11);
+    // Only that one day is forgiven: missing 19 Dec too breaks it.
+    expect(liveStreak(missed, "2026-12-20", grace)).toBe(0);
+    expect(nextStreak(missed, "2026-12-20", grace)).toBe(1);
+    expect(streakSavedByGrace(missed, "2026-12-20", grace)).toBe(false);
+    // A streak already broken before the outage stays broken.
+    expect(nextStreak({ gdDay: "2026-12-16", streak: 5 }, "2026-12-19", grace)).toBe(1);
+    // Without the list, the old rule.
+    expect(nextStreak(missed, "2026-12-19")).toBe(1);
+  });
+
+  it("reads grace days from DAILY_GRACE_DAYS, empty turns them off", () => {
+    expect([...graceDays({})]).toEqual(["2026-12-18"]);
+    expect([...graceDays({ DAILY_GRACE_DAYS: "2026-12-18, 2026-12-19,junk" })]).toEqual(["2026-12-18", "2026-12-19"]);
+    expect(graceDays({ DAILY_GRACE_DAYS: "" }).size).toBe(0);
   });
 
   it("walks the 28 products in order and ends after day 28", () => {

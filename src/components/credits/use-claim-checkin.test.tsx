@@ -97,7 +97,7 @@ it("reports a refusal apart from an error", async () => {
   expect(reports()).toEqual([expect.objectContaining({ outcome: "refused", step: "send" }), expect.objectContaining({ outcome: "failed", step: "send" })]);
 });
 
-// D245: a check-in that starts says so, and one that hangs ends as "failed" at the step where it hung.
+// D246: a check-in that starts says so, and one that hangs ends as "failed" at the step where it hung.
 it("reports the start of a check-in that has no card of its own", async () => {
   serve(claims);
   const { result } = renderHook(() => useClaimCheckIn());
