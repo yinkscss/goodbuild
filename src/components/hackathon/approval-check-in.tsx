@@ -15,7 +15,19 @@ const BTN_SECONDARY = "rounded-full bg-surface px-4 py-2 text-sm font-medium tex
  * on the GoodDollar Builders board. Asked once per wallet on this device; never blocks the approval, which is already saved.
  * The fee is covered once if the wallet is short, as for every check-in (D240).
  */
-export function ApprovalCheckIn({ approved, onClose }: { approved: boolean; onClose?: () => void }) {
+const COPY = {
+  approve: {
+    title: "One more tap: record your approval",
+    body: "It counts you as a GoodBuild user on the GoodDollar Builders board. Your approval is already saved either way.",
+  },
+  vote: {
+    title: "One more tap: check in with GoodBuild",
+    body: "Your vote is in. This counts you as a GoodBuild user on the GoodDollar Builders board too.",
+  },
+} as const;
+
+/** The same one tap after a FlowState vote (D247): the vote goes to the FlowState council, which the board doesn't count. */
+export function ApprovalCheckIn({ approved, onClose, kind = "approve" }: { approved: boolean; onClose?: () => void; kind?: "approve" | "vote" }) {
   const auth = useAuth();
   const checkIn = useClaimCheckIn();
   const wallet = auth.user?.wallet.toLowerCase();
@@ -27,22 +39,22 @@ export function ApprovalCheckIn({ approved, onClose }: { approved: boolean; onCl
   React.useEffect(() => {
     if (needed && !asked.current) {
       asked.current = true;
-      reportCheckIn("approve", "shown");
+      reportCheckIn(kind, "shown");
       // People approve from a row far down the list: bring the one tap to them.
       box.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
     }
-  }, [needed]);
+  }, [needed, kind]);
 
   if (!needed && state !== "done") return null;
   if (state === "closed") return null;
 
   async function record() {
     setState("busy");
-    setState((await checkIn("approve")) ? "done" : "error");
+    setState((await checkIn(kind)) ? "done" : "error");
   }
 
   function skip() {
-    reportCheckIn("approve", "snoozed");
+    reportCheckIn(kind, "snoozed");
     setState("closed");
     onClose?.();
   }
@@ -52,9 +64,9 @@ export function ApprovalCheckIn({ approved, onClose }: { approved: boolean; onCl
   }
 
   return (
-    <div ref={box} className="mt-3 rounded-card bg-violet-soft p-4" aria-label="Record your approval">
-      <p className="text-sm font-semibold text-violet-ink">One more tap: record your approval</p>
-      <p className="mt-1 text-sm text-grey-600">It counts you as a GoodBuild user on the GoodDollar Builders board. Your approval is already saved either way. The network fee is tiny, and we cover it if your wallet is short.</p>
+    <div ref={box} className="mt-3 rounded-card bg-violet-soft p-4 text-left" aria-label={COPY[kind].title}>
+      <p className="text-sm font-semibold text-violet-ink">{COPY[kind].title}</p>
+      <p className="mt-1 text-sm text-grey-600">{COPY[kind].body} The network fee is tiny, and we cover it if your wallet is short.</p>
       <div className="mt-3 flex flex-wrap items-center gap-3">
         <button type="button" className={BTN} disabled={state === "busy"} onClick={() => void record()}>
           {state === "busy" && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />}

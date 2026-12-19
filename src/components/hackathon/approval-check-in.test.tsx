@@ -48,3 +48,12 @@ it("can be skipped, and says so when the wallet doesn't confirm", async () => {
   expect(mocks.report).toHaveBeenCalledWith("approve", "snoozed");
   expect(screen.queryByText("Record it")).toBeNull();
 });
+
+it("after a FlowState vote, asks with its own words and records kind vote", async () => {
+  render(<ApprovalCheckIn approved kind="vote" />);
+  expect(mocks.report).toHaveBeenCalledWith("vote", "shown");
+  expect(screen.getByText("One more tap: check in with GoodBuild")).toBeTruthy();
+  fireEvent.click(screen.getByText("Record it"));
+  expect(await screen.findByText(/counted as a GoodBuild user/)).toBeTruthy();
+  expect(mocks.checkIn).toHaveBeenCalledWith("vote");
+});

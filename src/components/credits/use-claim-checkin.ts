@@ -13,7 +13,7 @@ const CHECKIN_GAS = BigInt(65_000);
 /** Celo's base fee floor: a fee cap under it is never mined. */
 const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
 
-export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve";
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote";
 export type CheckInStep = "claims" | "chain" | "fee_read" | "fee_cover" | "funding" | "send" | "receipt";
 export type CheckInOutcome = "shown" | "snoozed" | "confirmed" | "refused" | "skipped" | "failed";
 

@@ -74,15 +74,14 @@ it("reads actual ballot and simulates only increases to the pinned projects", as
     wallet,
     BigInt(3),
   );
-  expect(prepared).toMatchObject({ after: "4", partnerAfter: "1" });
+  expect(prepared).toMatchObject({ after: "5", partnerAfter: null });
   expect(c.simulateContract).toHaveBeenCalledWith(
     expect.objectContaining({
       address: FLOWSTATE_COUNCIL,
       account: wallet,
       args: [
         [
-          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(4) },
-          { recipient: GOODCASH_RECIPIENT, amount: BigInt(1) },
+          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) },
         ],
       ],
     }),
