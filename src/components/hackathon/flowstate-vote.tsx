@@ -294,7 +294,7 @@ export function FlowstateVote({
           {confirmed ? (
             <div className="space-y-4 text-center">
               <p className="text-lg font-semibold">✓ Thank you for voting!</p>
-              {/* D246: the vote goes to the FlowState council, which the S5 board doesn't count; one tap here does. */}
+              {/* D247: the vote goes to the FlowState council, which the S5 board doesn't count; one tap here does. */}
               {/* The free-credits vote checks in on its own ("welcome"), so it isn't asked twice. */}
               <ApprovalCheckIn approved={!goodBuildOnly} kind="vote" />
               {status && BigInt(status.available) > BigInt(0) ? (

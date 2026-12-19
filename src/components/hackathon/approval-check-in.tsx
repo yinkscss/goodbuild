@@ -26,7 +26,7 @@ const COPY = {
   },
 } as const;
 
-/** The same one tap after a FlowState vote (D246): the vote goes to the FlowState council, which the board doesn't count. */
+/** The same one tap after a FlowState vote (D247): the vote goes to the FlowState council, which the board doesn't count. */
 export function ApprovalCheckIn({ approved, onClose, kind = "approve" }: { approved: boolean; onClose?: () => void; kind?: "approve" | "vote" }) {
   const auth = useAuth();
   const checkIn = useClaimCheckIn();
