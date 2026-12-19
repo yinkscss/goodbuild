@@ -6,7 +6,8 @@ vi.mock("viem", async (orig) => ({ ...(await orig<typeof import("viem")>()), cre
 const wallet = "0x0000000000000000000000000000000000000001";
 const claims = "0x0000000000000000000000000000000000000002";
 const auth = { user: { wallet }, wallet: { address: wallet, chainId: 42220 }, switchChain: mocks.switchChain, getWalletClient: async () => ({ transport: {}, writeContract: mocks.write }) };
-vi.mock("@/lib/auth/context", () => ({ useAuth: () => auth }));
+const current = { auth: auth as typeof auth };
+vi.mock("@/lib/auth/context", () => ({ useAuth: () => current.auth }));
 import { useClaimCheckIn } from "./use-claim-checkin";
 
 const cover = vi.fn(async () => ({ result: "granted" }));
@@ -19,6 +20,7 @@ const serve = (claimsAddress: string | null) =>
 const NEED = BigInt(65_000) * BigInt(401e9);
 beforeEach(() => {
   vi.clearAllMocks();
+  current.auth = auth;
   mocks.write.mockResolvedValue("0xhash");
   mocks.balance.mockReturnValue(BigInt(10) ** BigInt(17));
 });
@@ -93,4 +95,37 @@ it("reports a refusal apart from an error", async () => {
   mocks.write.mockRejectedValueOnce(new Error("rpc down"));
   await result.current("hello");
   expect(reports()).toEqual([expect.objectContaining({ outcome: "refused", step: "send" }), expect.objectContaining({ outcome: "failed", step: "send" })]);
+});
+
+// D246: a check-in that starts says so, and one that hangs ends as "failed" at the step where it hung.
+it("reports the start of a check-in that has no card of its own", async () => {
+  serve(claims);
+  const { result } = renderHook(() => useClaimCheckIn());
+  await result.current("deploy");
+  expect(reports()).toEqual([expect.objectContaining({ kind: "deploy", outcome: "shown" }), expect.objectContaining({ kind: "deploy", outcome: "confirmed" })]);
+});
+it("ends a hanging step as failed at that step", async () => {
+  vi.useFakeTimers();
+  try {
+    serve(claims);
+    mocks.switchChain.mockReturnValueOnce(new Promise(() => {}));
+    current.auth = { ...auth, wallet: { address: wallet, chainId: 1 } };
+    const { result } = renderHook(() => useClaimCheckIn());
+    const done = result.current("deploy");
+    await vi.advanceTimersByTimeAsync(61_000);
+    expect(await done).toBe(false);
+    expect(reports().at(-1)).toMatchObject({ kind: "deploy", outcome: "failed", step: "chain" });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+it("uses the wallet as it is when the check-in starts, not when the hook was made", async () => {
+  serve(claims);
+  current.auth = { ...auth, user: { wallet: "0x0000000000000000000000000000000000000009" }, wallet: null as unknown as typeof auth.wallet, ensureWallet: async () => ({ address: wallet, chainId: 42220 }) } as typeof auth;
+  const { result, rerender } = renderHook(() => useClaimCheckIn());
+  const check = result.current;
+  current.auth = auth;
+  rerender();
+  expect(await check("deploy")).toBe(true);
+  expect(mocks.write.mock.calls[0][0]).toMatchObject({ account: wallet });
 });

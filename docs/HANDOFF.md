@@ -2,6 +2,9 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Check-ins report their start and where they hang (19 Dec 2026, D246, branch `claude/checkin-stalls`)
+- `src/components/credits/use-claim-checkin.ts`: `shown` at start for kinds without a card, a time limit per step (`CHECKIN_STEP_MS`), fees and balance read over http, the latest auth through a ref. No migration.
+- Tests: `use-claim-checkin.test.tsx` (start report, a hanging step ends as `failed`, the latest wallet is used). **Not verified:** a real mainnet deploy followed by its check-in, with an email wallet and with MetaMask. Check `checkin_events` for `deploy` rows after the deploy.
 ## Streaks survive the empty gas fund of 18 Dec (19 Dec 2026, D245, branch `claude/outage-streak-grace`)
 - Grace days in `src/server/daily-build/rules.ts` (`DAILY_GRACE_DAYS`, default `2026-12-18`), apology card `src/components/daily/streak-saved.tsx` on Home and the streak page. No migration, no database writes.
 - Tests: `rules.test.ts` (grace day), `streak-saved.test.tsx`. Previews: `/dev/preview?daily=home-saved`, `?daily=saved`. **Not verified:** against production rows.

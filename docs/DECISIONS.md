@@ -2903,3 +2903,15 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Apology (`streak-saved.tsx`):** while a streak is alive only because of a grace day and today isn't built, Home's streak card and the streak page say "Sorry, that was our fault. Our free fee fund ran out on 18 Dec, so you couldn't build. Your N-day streak is safe. Build today to keep it going." The card's own "Start day N" button is the action. `DailyStatus.streakSaved` drives it.
 - **Not done:** no refunds and no message outside the app (Telegram or email is for the owner to send). If the fund is still empty during day 19 Dec, set `DAILY_GRACE_DAYS=2026-12-18,2026-12-19` so that day is forgiven too.
 - **Not verified:** on production rows (tests and the 360 px previews `/dev/preview?daily=home-saved` and `?daily=saved` only).
+
+### D246. A check-in that starts says so, and one that hangs says where (19 Dec 2026; decided by the owner, "Yes, fix it now"; follows D240 and D244)
+- **What production showed (19 Dec 2026, read-only):** 96 check-ins reached GoodBuildClaims since 15 Dec, from 76 wallets. On chain, `deploy` check-ins stopped after 16 Dec (3 that day), while 69 people deployed to mainnet from 17 Dec. `checkin_events` (D244) has no `deploy` row of any outcome, and no `checkin` gas grant exists. Every one of the 161 wallets in question (the 69 deployers and the home-card users who saw it and did nothing) already holds more CELO than a check-in needs (about 0.028 CELO), so the fee cover was never needed. It is not the cause.
+- **What that leaves:** every exit of `useClaimCheckIn` reports, except the early return with no wallet and an await that never ends. So the deploy check-in either never starts or hangs before it reports. Not reproduced: it needs a real mainnet deploy.
+- **What changed:**
+  - A check-in with no card of its own (`refill`, `welcome`, `verified`, `deploy`) reports `shown` as it starts, so a start with no ending is visible.
+  - The no-wallet return reports `skipped` at `chain`.
+  - Every step has a time limit (`CHECKIN_STEP_MS`): a step that hangs ends as `failed` at that step.
+  - Fees and balances are read from Celo directly (http), as the deploy does, not through the wallet's transport.
+  - The check-in uses the wallet as it is when it starts (a ref to the latest auth), not as it was when the deploy began.
+- **How to tell it worked:** in `checkin_events`, `deploy` rows appear after mainnet deploys, and each `shown` for those kinds is followed by `confirmed`, `refused`, `skipped` or `failed` with a step.
+- **UNVERIFIED:** which of the two causes it was; a real mainnet deploy with an email wallet and with MetaMask after this change.
