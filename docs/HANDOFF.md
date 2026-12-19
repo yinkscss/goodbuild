@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Check-ins report their start and where they hang (19 Dec 2026, D245, branch `claude/checkin-stalls`)
+- `src/components/credits/use-claim-checkin.ts`: `shown` at start for kinds without a card, a time limit per step (`CHECKIN_STEP_MS`), fees and balance read over http, the latest auth through a ref. No migration.
+- Tests: `use-claim-checkin.test.tsx` (start report, a hanging step ends as `failed`, the latest wallet is used). **Not verified:** a real mainnet deploy followed by its check-in, with an email wallet and with MetaMask. Check `checkin_events` for `deploy` rows after the deploy.
+
 ## Share and remix (15 Dec 2026, D238, branch `claude/share-remix-f157f7`)
 - Share icon in the workspace top bar (`share-modal.tsx`), public page `/s/[code]` (`src/app/s/[code]/page.tsx`, `src/components/share/share-actions.tsx`), server `src/server/share.ts`, routes `/api/projects/[id]/share` (GET/POST/DELETE), `/api/share/[code]/remix`, `/api/share/[code]/preview`. Migration `0049_share_remix` (`pnpm db:migrate`).
 - Tests: `share.test.ts` (privacy of the copy, pinned version, chain, limits, hackathon marking), `share-actions.test.tsx`, `share-modal.test.tsx`. **Not verified:** in a browser against a real build, the share-page preview on the production preview hosts, on a real phone.

@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { createPublicClient, custom, keccak256, toBytes } from "viem";
+import { createPublicClient, http, keccak256, toBytes } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
@@ -33,6 +33,22 @@ export function reportCheckIn(kind: CheckInKind, outcome: CheckInOutcome, step?:
   } catch {
     // No window (tests, server): nothing to report.
   }
+}
+
+/** Kinds that have no card of their own to report "shown": for these the check-in reports it as it starts (D245). */
+const NO_CARD: readonly CheckInKind[] = ["refill", "welcome", "verified", "deploy"];
+
+/** Longest each step before the wallet prompt may take (D245). A step that hangs now ends as "failed" at that step instead of leaving no trace. */
+export const CHECKIN_STEP_MS: Record<CheckInStep, number> = { claims: 15_000, chain: 60_000, fee_read: 20_000, fee_cover: 90_000, funding: 20_000, send: 180_000, receipt: 120_000 };
+
+function within<T>(promise: Promise<T>, step: CheckInStep): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`check-in timed out at ${step}`)), CHECKIN_STEP_MS[step]);
+    promise.then(
+      (value) => (clearTimeout(timer), resolve(value)),
+      (error) => (clearTimeout(timer), reject(error)),
+    );
+  });
 }
 
 /** The wallet said no (EIP-1193 4001, or viem's UserRejectedRequestError, possibly wrapped). */
@@ -83,45 +99,54 @@ async function coverFee(): Promise<boolean> {
  * the check-in was confirmed.
  */
 export function useClaimCheckIn() {
-  const auth = useAuth();
+  const latest = useAuth();
+  // D245: a check-in that starts after a long wait (the end of a deploy) uses the wallet as it is now, not as it was when
+  // the deploy began.
+  const authRef = React.useRef(latest);
+  React.useEffect(() => {
+    authRef.current = latest;
+  }, [latest]);
   return React.useCallback(
     async (kind: CheckInKind) => {
+      const auth = authRef.current;
       let step: CheckInStep = "claims";
       const stop = (at: CheckInStep) => {
         reportCheckIn(kind, "skipped", at);
         return false;
       };
+      if (NO_CARD.includes(kind)) reportCheckIn(kind, "shown");
       try {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined;
-        if (!wallet) return false;
-        const info = (await fetch("/api/credits/onchain", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null))) as { chains?: { chainId: number; live?: boolean; claims?: `0x${string}` | null }[] } | null;
+        if (!wallet) return stop("chain");
+        const info = (await within(fetch("/api/credits/onchain", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)), "claims")) as { chains?: { chainId: number; live?: boolean; claims?: `0x${string}` | null }[] } | null;
         const preferred = auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
         const chainInfo = info?.chains?.find((c) => c.chainId === preferred && c.claims) ?? info?.chains?.find((c) => c.chainId === celo.id && c.claims);
         if (!chainInfo?.claims) return stop("claims");
         step = "chain";
-        if (auth.wallet?.chainId !== chainInfo.chainId) await auth.switchChain(chainInfo.chainId);
-        const connectedWallet = auth.wallet ?? await auth.ensureWallet();
-        const client = await auth.getWalletClient();
+        if (auth.wallet?.chainId !== chainInfo.chainId) await within(auth.switchChain(chainInfo.chainId), "chain");
+        const connectedWallet = auth.wallet ?? (await within(auth.ensureWallet(), "chain"));
+        const client = await within(auth.getWalletClient(), "chain");
         const chain = chainInfo.chainId === celoSepolia.id ? celoSepolia : celo;
-        const reader = createPublicClient({ chain, transport: custom(client.transport) });
+        // D245: fees and balances are read from Celo directly, not through the wallet, as the deploy does.
+        const reader = createPublicClient({ chain, transport: http(undefined, { retryCount: 1, timeout: 8_000 }) });
         step = "fee_read";
-        const need = await checkInNeed(reader);
-        if ((await reader.getBalance({ address: wallet })) < need) {
+        const need = await within(checkInNeed(reader), "fee_read");
+        if ((await within(reader.getBalance({ address: wallet }), "fee_read")) < need) {
           step = "fee_cover";
-          if (chainInfo.chainId !== celo.id || !(await coverFee())) return stop("fee_cover");
+          if (chainInfo.chainId !== celo.id || !(await within(coverFee(), "fee_cover"))) return stop("fee_cover");
           // The top-up is mined before the server answers, but this wallet's node can be a block behind.
           step = "funding";
           let funded = false;
           for (let i = 0; i < 3 && !funded; i++) {
             if (i) await new Promise((t) => setTimeout(t, 2000));
-            funded = (await reader.getBalance({ address: wallet })) >= need;
+            funded = (await within(reader.getBalance({ address: wallet }), "funding")) >= need;
           }
           if (!funded) return stop("funding");
         }
         step = "send";
-        const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] });
+        const hash = await within(writeWalletContract(client, connectedWallet, { account: wallet, chain, address: chainInfo.claims, abi: CLAIM_ABI, functionName: "claim", args: [keccak256(toBytes(kind))] }), "send");
         step = "receipt";
-        await reader.waitForTransactionReceipt({ hash });
+        await within(reader.waitForTransactionReceipt({ hash }), "receipt");
         markCheckedIn(wallet);
         reportCheckIn(kind, "confirmed");
         return true;
@@ -130,6 +155,6 @@ export function useClaimCheckIn() {
         return false;
       }
     },
-    [auth],
+    [],
   );
 }
