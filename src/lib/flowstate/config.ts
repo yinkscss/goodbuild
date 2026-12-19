@@ -7,7 +7,7 @@ export const FLOWSTATE_COUNCIL =
 export const GOODBUILDIT_RECIPIENT =
   "0xf0449277e30cc9063147bfb9ecdf036bf9d41531" as const;
 /**
- * GoodCash, our partner (D222): every one-tap vote is split 50/50 between GoodBuildIt and GoodCash.
+ * GoodCash, our partner (D222). Since D248 no vote goes to GoodCash; its address stays for reading existing votes.
  * The address from D214, checked active on the council's `recipients` on Celo, 7 Dec 2026. The status
  * read re-checks it on every vote and falls back to GoodBuildIt only when it isn't active.
  */
@@ -60,11 +60,9 @@ export interface FlowstateStatus {
 const MAX_VOTE = BigInt(2) ** BigInt(96);
 
 /**
- * Plans a vote that adds `additional` points (D158): half to GoodCash, the rest (half plus any odd
- * point) to GoodBuildIt. Each amount is that project's new total, so other projects on the ballot keep
- * their votes. Falls back to all for GoodBuildIt when GoodCash isn't active, the ballot has room for
- * only one new project, or there is a single point to give. `goodBuildOnly` (the free-credits vote,
- * D231) gives every point to GoodBuildIt.
+ * Plans a vote that adds `additional` points, all to GoodBuildIt (D248; the 50/50 split with GoodCash
+ * from D158 is gone). The amount is GoodBuildIt's new total, so other projects on the ballot, GoodCash
+ * included, keep the votes they already have. `opts` is kept so older callers still compile; it changes nothing.
  */
 export function planFlowstateSupport(
   status: FlowstateStatus,
@@ -88,9 +86,9 @@ export function planFlowstateSupport(
     throw new Error(
       "Your ballot already supports the maximum number of projects. Manage it on FlowState to make room.",
     );
-  const split =
-    !opts.goodBuildOnly &&
-    status.partnerActive && additional >= BigInt(2) && room(gbNew + gcNew);
+  void opts;
+  void gcNew;
+  const split = false; // D248: every vote goes to GoodBuildIt only.
   const partnerShare = split ? additional / BigInt(2) : BigInt(0);
   const after = support + additional - partnerShare;
   const partnerAfter = split ? partnerSupport + partnerShare : null;

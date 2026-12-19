@@ -65,7 +65,7 @@ async function request(body?: unknown) {
 }
 /**
  * One tap (D155, D158): checks the wallet, turns voting on if it isn't yet, splits all of the person's
- * free points 50/50 between GoodBuildIt and our partner GoodCash in one transaction, and confirms it
+ * free points to GoodBuildIt in one transaction (D248; until then half went to GoodCash), and confirms it
  * on-chain. No slider, no amounts.
  */
 export function FlowstateVote({
@@ -201,7 +201,7 @@ export function FlowstateVote({
     return next;
   }
   /**
-   * Gives every available point, split between GoodBuildIt and GoodCash (D158): switch to Celo, price the vote (covering the network
+   * Gives every available point to GoodBuildIt (D248): switch to Celo, price the vote (covering the network
    * fee if the wallet is short), then the wallet's own confirmation. Pricing runs after every wallet
    * prompt that can move the ballot, so what the wallet shows is what the server just checked.
    */
@@ -264,12 +264,10 @@ export function FlowstateVote({
           }}
         >
           <DialogTitle className="pr-8 text-2xl font-bold">
-            {goodBuildOnly ? "Support GoodBuild" : "Support GoodBuild and GoodCash"}
+            Support GoodBuild
           </DialogTitle>
           <DialogDescription className="sr-only">
-            {goodBuildOnly
-              ? "Vote on FlowState with your signed-in wallet. All your votes go to GoodBuildIt."
-              : "Vote on FlowState with your signed-in wallet. Your votes are split equally between GoodBuildIt and our partner GoodCash."}
+            Vote on FlowState with your signed-in wallet. All your votes go to GoodBuildIt.
           </DialogDescription>
           {busy && (
             <p role="status" className="rounded-block bg-tint p-3 text-sm text-violet">
