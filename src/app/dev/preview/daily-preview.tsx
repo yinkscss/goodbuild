@@ -55,6 +55,8 @@ const STATES: Record<string, DailyJson> = {
   path: dataFor({}),
   /** Today is built: tomorrow teased. */
   done: dataFor({ streak: 3, nextDay: 4, doneToday: true, completed: done(3) }),
+  /** A day missed because GoodBuild failed (D245): the apology shows. */
+  saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
   deep: dataFor({ streak: 17, nextDay: 18, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
   finished: dataFor({ streak: 28, nextDay: null, doneToday: true, completed: done(28) }),
@@ -75,6 +77,10 @@ export function DailyPreview({ state: raw }: { state: string }) {
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
         <TodayBuildCard initial={STATES.path} />
         <h1 className="display mt-8 text-[36px] font-extrabold">What are we building today?</h1>
+      </div>
+    ) : state === "home-saved" ? (
+      <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
+        <TodayBuildCard initial={STATES.saved} />
       </div>
     ) : state === "home-done" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>

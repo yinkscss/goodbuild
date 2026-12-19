@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
 import { CashOutWeekCard } from "./cashout-nudge";
 import { useNameGuard } from "./name-gate";
+import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
 import { gd, naira, timeOf, useWalletGd, type DailyJson, type DailyProductJson } from "./use-daily";
 
@@ -29,6 +30,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
 
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
+      {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} className="bg-surface shadow-card" />}
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
       <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />

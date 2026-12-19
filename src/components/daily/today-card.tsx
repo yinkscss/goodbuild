@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import { CASH_OUT_HREF } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
 import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
 
@@ -25,6 +26,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
   return (
     <div className={cn("grid min-w-0 grid-cols-1 gap-3", className)}>
     <section aria-label="Your streak" className="grid min-w-0 gap-4 rounded-card bg-surface p-5 shadow-card">
+      {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} />}
       <div className="flex min-w-0 items-center gap-4">
         <p className="display shrink-0 text-[56px] leading-none text-violet">{status.streak}</p>
         <div className="min-w-0">

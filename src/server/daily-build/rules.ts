@@ -65,17 +65,46 @@ export function addDays(day: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** A completion today continues a streak that ended yesterday; anything else starts again at 1. */
-export function nextStreak(previous: { gdDay: string; streak: number } | null, today: string): number {
-  if (!previous) return 1;
-  if (previous.gdDay === today) return previous.streak;
-  return previous.gdDay === addDays(today, -1) ? previous.streak + 1 : 1;
+/**
+ * GoodDollar days that don't break a streak because GoodBuild failed, not the person (D245). On 18 Dec 2026 the gas
+ * fund ran empty and nobody could get their deploy fee covered. `DAILY_GRACE_DAYS` (comma-separated day keys) replaces
+ * the list without a release; set it to an empty string to turn the pass off.
+ */
+export const DEFAULT_GRACE_DAYS = ["2026-12-18"];
+
+export function graceDays(env: Env = process.env): Set<string> {
+  const raw = env.DAILY_GRACE_DAYS;
+  const list = raw === undefined ? DEFAULT_GRACE_DAYS : raw.split(",").map((d) => d.trim()).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d));
+  return new Set(list);
 }
 
-/** The streak to show: still alive if the last day was today or yesterday, otherwise 0. */
-export function liveStreak(previous: { gdDay: string; streak: number } | null, today: string): number {
+/** The earliest day a last build can be on and still carry the streak into `today`: yesterday, or earlier when the days in between are grace days. */
+function streakReach(today: string, grace: Set<string>): string {
+  let d = addDays(today, -1);
+  // At most a month back, so a long list can never loop for ever.
+  for (let i = 0; i < 31 && grace.has(d); i++) d = addDays(d, -1);
+  return d;
+}
+
+const carries = (gdDay: string, today: string, grace: Set<string>) => gdDay < today && gdDay >= streakReach(today, grace);
+
+/** A completion today continues a streak that ended yesterday (or before a grace day); anything else starts again at 1. */
+export function nextStreak(previous: { gdDay: string; streak: number } | null, today: string, grace: Set<string> = new Set()): number {
+  if (!previous) return 1;
+  if (previous.gdDay === today) return previous.streak;
+  return carries(previous.gdDay, today, grace) ? previous.streak + 1 : 1;
+}
+
+/** The streak to show: still alive if the last day was today or yesterday (or before a grace day), otherwise 0. */
+export function liveStreak(previous: { gdDay: string; streak: number } | null, today: string, grace: Set<string> = new Set()): number {
   if (!previous) return 0;
-  return previous.gdDay === today || previous.gdDay === addDays(today, -1) ? previous.streak : 0;
+  return previous.gdDay === today || carries(previous.gdDay, today, grace) ? previous.streak : 0;
+}
+
+/** The streak is alive today only because a grace day was skipped: the person missed a day we caused. */
+export function streakSavedByGrace(previous: { gdDay: string; streak: number } | null, today: string, grace: Set<string>): boolean {
+  if (!previous || previous.gdDay === today) return false;
+  return previous.gdDay < addDays(today, -1) && carries(previous.gdDay, today, grace);
 }
 
 /** The product for a person's next day: one after the most recent product they finished, from 1 to 28. */

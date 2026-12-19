@@ -7,6 +7,8 @@ export interface DailyStatusJson {
   verified: boolean;
   rewardsOn: boolean;
   streak: number;
+  /** The streak is alive only because of a day GoodBuild failed (D245). */
+  streakSaved?: boolean;
   nextDay: number | null;
   doneToday: boolean;
   todayNaira: number;
