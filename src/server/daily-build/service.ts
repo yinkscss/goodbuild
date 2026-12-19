@@ -36,7 +36,7 @@ import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
-import { dailyBuildEnabled, dailySettings, liveStreak, nairaFor, nextProductDay, nextStreak, topUpGd, type DailySettings } from "./rules";
+import { dailyBuildEnabled, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
  * The 28-day build (D196, D197). The chain decides: a day counts only after the person's own `GoodBuildDaily.complete`
@@ -120,6 +120,8 @@ export interface DailyStatus {
   verified: boolean;
   rewardsOn: boolean;
   streak: number;
+  /** The streak is alive only because of a day GoodBuild failed (D245): show the apology card. */
+  streakSaved: boolean;
   /** The product to build next (1-28), or null after day 28. */
   nextDay: number | null;
   doneToday: boolean;
@@ -150,7 +152,8 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const today = gdDayKey(now);
   const rows = root ? await db.select().from(dailyCompletions).where(eq(dailyCompletions.root, root)).orderBy(desc(dailyCompletions.createdAt)) : [];
   const last = rows[0] ?? null;
-  const streak = liveStreak(last, today);
+  const grace = graceDays(env);
+  const streak = liveStreak(last, today, grace);
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
   return {
@@ -158,9 +161,10 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     verified: Boolean(root),
     rewardsOn: await settingOn(db, REWARDS_SWITCH),
     streak,
+    streakSaved: streakSavedByGrace(last, today, grace),
     nextDay: nextProductDay(last ? Math.max(...rows.map((r) => r.day)) : null),
     doneToday: last?.gdDay === today,
-    todayNaira: nairaFor(nextStreak(last, today), s),
+    todayNaira: nairaFor(nextStreak(last, today, grace), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
     bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x" && k !== "referral") : [],
     followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "follow_x"), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
@@ -474,7 +478,7 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     if (used.length) throw new DailyError("tx_used", "That build was already counted.");
     const last = await lastCompletion(t, root);
     if (last?.gdDay === today) throw new DailyError("done_today", "You've built today. Come back tomorrow for the next one.");
-    const streak = nextStreak(last, today);
+    const streak = nextStreak(last, today, graceDays(env));
     const [row] = await t
       .insert(dailyCompletions)
       .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak })

@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Streaks survive the empty gas fund of 18 Dec (19 Dec 2026, D245, branch `claude/outage-streak-grace`)
+- Grace days in `src/server/daily-build/rules.ts` (`DAILY_GRACE_DAYS`, default `2026-12-18`), apology card `src/components/daily/streak-saved.tsx` on Home and the streak page. No migration, no database writes.
+- Tests: `rules.test.ts` (grace day), `streak-saved.test.tsx`. Previews: `/dev/preview?daily=home-saved`, `?daily=saved`. **Not verified:** against production rows.
+- **Owner step:** top up the gas wallet (about 40 CELO a day).
+
 ## Share and remix (15 Dec 2026, D238, branch `claude/share-remix-f157f7`)
 - Share icon in the workspace top bar (`share-modal.tsx`), public page `/s/[code]` (`src/app/s/[code]/page.tsx`, `src/components/share/share-actions.tsx`), server `src/server/share.ts`, routes `/api/projects/[id]/share` (GET/POST/DELETE), `/api/share/[code]/remix`, `/api/share/[code]/preview`. Migration `0049_share_remix` (`pnpm db:migrate`).
 - Tests: `share.test.ts` (privacy of the copy, pinned version, chain, limits, hackathon marking), `share-actions.test.tsx`, `share-modal.test.tsx`. **Not verified:** in a browser against a real build, the share-page preview on the production preview hosts, on a real phone.
