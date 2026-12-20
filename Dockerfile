@@ -18,7 +18,9 @@ ENV COREPACK_HOME=/corepack
 RUN corepack enable && mkdir -p /corepack && chown node:node /corepack
 
 WORKDIR /app
-RUN chown node:node /app
+# /models holds the community bot's search model (D249). A new named volume copies this folder's
+# owner, so the bot (running as node) can write the model into it on first start.
+RUN chown node:node /app && mkdir -p /models && chown node:node /models
 USER node
 
 # A full install, dev packages included: tsx runs the worker, drizzle-kit runs migrations, and
