@@ -112,9 +112,9 @@ describe("the Celo fee cap (D239)", () => {
   it("never reads the base fee under the 200 gwei floor", async () => {
     const actual = await vi.importActual<typeof import("@/lib/celo-fees")>("@/lib/celo-fees");
     const client = (base: bigint | null) => ({ getBlock: async () => ({ baseFeePerGas: base }), estimateMaxPriorityFeePerGas: async () => parseGwei("1") }) as never;
-    expect(await actual.celoFees(client(parseGwei("25")))).toEqual({ maxFeePerGas: parseGwei("401"), maxPriorityFeePerGas: parseGwei("1") });
-    expect(await actual.celoFees(client(null))).toEqual({ maxFeePerGas: parseGwei("401"), maxPriorityFeePerGas: parseGwei("1") });
-    expect(await actual.celoFees(client(parseGwei("300")))).toEqual({ maxFeePerGas: parseGwei("601"), maxPriorityFeePerGas: parseGwei("1") });
+    expect(await actual.celoFees(client(parseGwei("25")))).toEqual({ maxFeePerGas: parseGwei("251"), maxPriorityFeePerGas: parseGwei("1") });
+    expect(await actual.celoFees(client(null))).toEqual({ maxFeePerGas: parseGwei("251"), maxPriorityFeePerGas: parseGwei("1") });
+    expect(await actual.celoFees(client(parseGwei("300")))).toEqual({ maxFeePerGas: parseGwei("376"), maxPriorityFeePerGas: parseGwei("1") });
     expect(realCeloFees).toBe(fees.read);
   });
 
@@ -131,7 +131,7 @@ describe("the Celo fee cap (D239)", () => {
     fees.read.mockImplementationOnce(async () => { throw new Error("HTTP request failed"); });
     const writeContract = vi.fn(async (_request: unknown) => "0xhash" as const);
     await writeWalletContract({ writeContract } as unknown as WalletClient, null, { account, chain: celo, address: account, abi: [], functionName: "pay" });
-    expect(writeContract.mock.calls[0][0]).toMatchObject({ maxFeePerGas: parseGwei("400") });
+    expect(writeContract.mock.calls[0][0]).toMatchObject({ maxFeePerGas: parseGwei("255") });
   });
 
   it("leaves a request with its own fees, another chain, and MiniPay alone", async () => {

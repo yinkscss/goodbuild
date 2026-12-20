@@ -213,5 +213,15 @@ it("covers an exact gas estimate with an email wallet's margin when it is above 
   const { maxFeePerGas } = await f.chain.fees();
   const exactGas = BigInt(3_000_000);
   expect(await sponsorDeployFee(db, u, p, deps(f.chain), new Date(), exactGas)).toBe("granted");
-  expect(f.balances.get(u.wallet.toLowerCase())).toBe((exactGas * BigInt(15) * maxFeePerGas) / BigInt(10));
+  expect(f.balances.get(u.wallet.toLowerCase())).toBe((exactGas * BigInt(13) * maxFeePerGas) / BigInt(10));
+});
+
+it("D251: an exact-estimate top-up still covers what the wallet must hold to send the day (1.2x the gas at the shared cap)", async () => {
+  const f = fakeChain();
+  const u = await newUser();
+  const p = plan({ steps: [{ name: "Tiny", bytecodeBytes: 10 }] });
+  const exactGas = BigInt(1_050_000);
+  await sponsorDeployFee(db, u, p, deps(f.chain), new Date(), exactGas);
+  const walletNeeds = (exactGas * BigInt(12) * FEE) / BigInt(10);
+  expect(f.balances.get(u.wallet.toLowerCase())!).toBeGreaterThanOrEqual(walletNeeds);
 });

@@ -6,12 +6,11 @@ import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
+import { celoFeeCap } from "@/lib/celo-fees";
 
 const CLAIM_ABI = [{ type: "function", name: "claim", stateMutability: "nonpayable", inputs: [{ name: "kind", type: "bytes32" }], outputs: [] }] as const;
 /** Gas allowed for one check-in, as on the server (`CHECKIN_GAS`, checkin-grant.ts): room for the 30% email wallets add. */
 const CHECKIN_GAS = BigInt(65_000);
-/** Celo's base fee floor: a fee cap under it is never mined. */
-const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
 
 export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote";
 export type CheckInStep = "claims" | "chain" | "fee_read" | "fee_cover" | "funding" | "send" | "receipt";
@@ -76,12 +75,10 @@ function markCheckedIn(wallet: string) {
   }
 }
 
-/** The CELO one check-in needs in the wallet: the gas times the fee cap (twice the base fee, at least the floor, plus the tip). */
+/** The CELO one check-in needs in the wallet: the gas times the shared fee cap (`celoFeeCap`, D251). */
 async function checkInNeed(reader: { getBlock(args: { blockTag: "latest" }): Promise<{ baseFeePerGas: bigint | null }>; estimateMaxPriorityFeePerGas(): Promise<bigint> }) {
   const [block, tip] = await Promise.all([reader.getBlock({ blockTag: "latest" }), reader.estimateMaxPriorityFeePerGas()]);
-  const read = block.baseFeePerGas ?? BigInt(0);
-  const base = read > BASE_FEE_FLOOR ? read : BASE_FEE_FLOOR;
-  return CHECKIN_GAS * (base * BigInt(2) + tip);
+  return CHECKIN_GAS * celoFeeCap(block.baseFeePerGas, tip);
 }
 
 /** Ask GoodBuild to cover the check-in's fee (D240): once per person, mainnet only. True when the wallet now has it. */

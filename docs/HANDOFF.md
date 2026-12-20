@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Gas top-ups sized closer to the real fee (20 Dec 2026, D251, branch `claude/gas-topup-size`)
+- `src/lib/celo-fees.ts` (`celoFeeCap`: base fee x 5/4 + tip, was x 2; `CELO_FALLBACK_CAP`), used by `wallet-transactions.ts`, `checkin-grant.ts`, `use-claim-checkin.ts`. `deploy-grant.ts`: exact-estimate margin 1.3, was 1.5.
+- Tests: `wallet-transactions.test.ts`, `checkin-grant.test.ts`, `deploy-grant.test.ts` (new: top-up still covers 1.2 x gas at the cap), `use-claim-checkin.test.tsx`. **Not verified:** the 6 wallets that set their own cap above our cover (may need their own CELO); a real streak day, deploy, check-in or vote on mainnet with the new cap, from an email wallet, MetaMask or Valora; the saving on the gas wallet (check a week of its outflow after deploy).
+
 ## Approving is the on-chain tap; confirm card for old approvals (20 Dec 2026, D250, branch `claude/grow-your-app`)
 - Approve sends `claim("approve")` first, then saves with the hash (`vote-list.tsx`, `/api/hackathon/projects`, `src/server/hackathon/approval-tap.ts`). Win-back card `src/components/hackathon/confirm-approvals-card.tsx` on Home and the vote page, API `/api/hackathon/approval-taps`, `approval-winback.ts`. Fee cover per approval in `checkin-grant.ts` and `/api/credits/checkin-gas`. Migration `0053_approval_tap` (`pnpm db:migrate`).
 - Tests: `approval-tap.test.ts`, `approval-winback.test.ts`, `vote-list-tap.test.tsx`. **Not verified:** a real approval on mainnet with an email wallet, MetaMask and MiniPay; the fee cover for a second and third approval; the confirm card on a phone. After deploy, check `select count(*) filter (where tx_hash is not null), count(*) from hackathon_approvals where created_at > <deploy time>`.

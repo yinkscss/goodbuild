@@ -66,7 +66,7 @@ it("uses the 200 gwei base fee floor even when the chain reads lower, like the b
   const f = fakeChain({ fee: BigInt(50_000_000_000) });
   const u = await newUser();
   await sponsorCheckIn(db, u, deps(f.chain));
-  const floorNeed = CHECKIN_GAS * (BigInt(400_000_000_000) + BigInt(1_000_000_000));
+  const floorNeed = CHECKIN_GAS * (BigInt(250_000_000_000) + BigInt(1_000_000_000));
   expect(f.celo.get(u.wallet.toLowerCase())).toBe((floorNeed * BigInt(12)) / BigInt(10));
 });
 
