@@ -8,7 +8,8 @@ import { allocateHackathonRewards } from "@/lib/hackathon-rewards";
 import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote";
 import { FlowstateVote } from "./flowstate-vote";
 import { ProjectVoteLink } from "./project-vote-link";
-import { ApprovalCheckIn } from "./approval-check-in";
+import { useClaimTap } from "@/components/credits/use-claim-checkin";
+import { ConfirmApprovalsCard } from "./confirm-approvals-card";
 import { CheckInCard } from "@/components/credits/check-in-card";
 import { HACKATHON } from "@/lib/hackathon-events";
 
@@ -54,6 +55,7 @@ function writePending(id: string | null) {
  */
 export function VoteList() {
   const { user, ready } = useAuth();
+  const claimTap = useClaimTap();
   const { openConnect } = useSendGate();
   const [entries, setEntries] = React.useState<Entry[] | null>(null);
   const [status, setStatus] = React.useState<VoteStatus>(EMPTY);
@@ -131,21 +133,38 @@ export function VoteList() {
     setError("");
     setNotice("");
     try {
+      // D249: approving is the on-chain tap. Judges approve without one. A "no" in the wallet saves nothing; a tap that
+      // stops on GoodBuild's side (a fee we couldn't cover, a timeout) still saves the approval, and the card below asks again.
+      let txHash: string | undefined;
+      let tapped = status.judge;
+      if (!status.judge) {
+        setNotice("Confirm in your wallet to approve. The network fee is tiny, and we cover it if your wallet is short.");
+        const tap = await claimTap("approve");
+        if (tap.ok) {
+          txHash = tap.hash;
+          tapped = true;
+        } else if (tap.refused) {
+          throw new Error("Approving needs one tap in your wallet. Tap Approve again and confirm it.");
+        }
+      }
+      setNotice("Saving your approval…");
       const res = await fetch("/api/hackathon/projects", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ entryId: id }),
+        body: JSON.stringify(txHash ? { entryId: id, txHash } : { entryId: id }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.message ?? "We couldn’t save that approval. Please try again.");
       setNotice(
-        `Approval added. You’ve used ${data.used} of ${data.max} total` +
+        `Approval added${tapped ? " and recorded on Celo" : ""}. You’ve used ${data.used} of ${data.max} total` +
           `; ${data.entryApprovals} on this project.`,
       );
-      setApprovedNow(true);
+      // The old after-approval card only shows when the tap didn't go through.
+      setApprovedNow(!tapped);
       setApprovedThisVisit(true);
       await Promise.all([loadEntries(), loadStatus()]);
     } catch (e) {
+      setNotice("");
       setError((e as Error).message);
     } finally {
       setBusyId(null);
@@ -181,7 +200,6 @@ export function VoteList() {
         error={error}
         notice={notice}
         approvedNow={approvedNow}
-        onCheckInClosed={() => setApprovedNow(false)}
         allHref={HACKATHON.votePage}
       />
     );
@@ -190,6 +208,12 @@ export function VoteList() {
   return (
     <div>
       {/* D244: the welcome-back check-in where approvers actually are, not only on /home. Gives way to the approval prompt. */}
+      {/* D249: approvals saved without their on-chain tap, one tap each to record them. */}
+      {!approvedThisVisit && (
+        <div className="mb-4 empty:hidden">
+          <ConfirmApprovalsCard />
+        </div>
+      )}
       {!approvedThisVisit && (
         <div className="mb-4 empty:hidden">
           <CheckInCard />
@@ -207,7 +231,7 @@ export function VoteList() {
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
       {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
-      {!picked && <ApprovalCheckIn approved={approvedNow} onClose={() => setApprovedNow(false)} />}
+      {!picked && approvedNow && <div className="mt-3"><ConfirmApprovalsCard /></div>}
       {ladder.length === 0 ? (
         <p className="mt-4 text-sm text-grey-600">No projects yet. The first idea or app to be added shows up here.</p>
       ) : (
@@ -274,7 +298,6 @@ export function VoteList() {
         refresh={loadStatus}
         onApprove={() => pickedEntry && void approve(pickedEntry.id)}
         approvedNow={approvedNow}
-        onCheckInClosed={() => setApprovedNow(false)}
         onClose={() => {
           writePending(null);
           setPicked(null);
@@ -292,7 +315,6 @@ function StepsDialog({
   refresh,
   onApprove,
   approvedNow,
-  onCheckInClosed,
   onClose,
   openConnect,
 }: {
@@ -302,7 +324,6 @@ function StepsDialog({
   refresh: () => Promise<VoteStatus | void> | void;
   onApprove: () => void;
   approvedNow: boolean;
-  onCheckInClosed: () => void;
   onClose: () => void;
   openConnect: SendGateOpen;
 }) {
@@ -313,7 +334,7 @@ function StepsDialog({
         <DialogTitle className="pr-10 text-xl font-semibold">Verify, then approve {entry?.title ?? "this project"}</DialogTitle>
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
         {/* D244: the approval was saved behind this pop-up; ask here, where the person is looking. */}
-        <ApprovalCheckIn approved={approvedNow} onClose={onCheckInClosed} />
+        {approvedNow && <div className="mt-3"><ConfirmApprovalsCard /></div>}
       </DialogContent>
     </Dialog>
   );
@@ -342,7 +363,6 @@ function ProjectView({
   error,
   notice,
   approvedNow,
-  onCheckInClosed,
   allHref,
 }: {
   entry: Entry;
@@ -354,7 +374,6 @@ function ProjectView({
   error: string;
   notice: string;
   approvedNow: boolean;
-  onCheckInClosed: () => void;
   allHref: string;
 }) {
   // Back from GoodDollar, the same address (with the shared project in it) opens again.
@@ -388,7 +407,7 @@ function ProjectView({
         <ApprovalSteps entry={entry} status={status} busy={busy} refresh={refresh} onApprove={onApprove} openConnect={openConnect} verify={verify} />
         {error && <p role="alert" className="mt-3 text-sm text-danger">{error}</p>}
         {notice && <p role="status" className="mt-3 text-sm text-violet">{notice}</p>}
-        <ApprovalCheckIn approved={approvedNow} onClose={onCheckInClosed} />
+        {approvedNow && <div className="mt-3"><ConfirmApprovalsCard /></div>}
       </div>
       <a href={allHref} className="mt-4 inline-block text-sm font-medium text-violet underline-offset-4 hover:underline">See all projects →</a>
     </div>

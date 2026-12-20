@@ -85,8 +85,9 @@ async function checkInNeed(reader: { getBlock(args: { blockTag: "latest" }): Pro
 }
 
 /** Ask GoodBuild to cover the check-in's fee (D240): once per person, mainnet only. True when the wallet now has it. */
-async function coverFee(): Promise<boolean> {
-  const res = await fetch("/api/credits/checkin-gas", { method: "POST", credentials: "same-origin" }).catch(() => null);
+async function coverFee(kind: CheckInKind): Promise<boolean> {
+  // D249: an approval's tap says so, because each of a person's approvals may need its own fee covered.
+  const res = await fetch("/api/credits/checkin-gas", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }) }).catch(() => null);
   const body = res?.ok ? ((await res.json().catch(() => ({}))) as { result?: string }) : {};
   return body.result === "granted" || body.result === "enough";
 }
@@ -99,6 +100,18 @@ async function coverFee(): Promise<boolean> {
  * the check-in was confirmed.
  */
 export function useClaimCheckIn() {
+  const tap = useClaimTap();
+  return React.useCallback(async (kind: CheckInKind) => (await tap(kind)).ok, [tap]);
+}
+
+/**
+ * How a check-in ended, for callers that need more than yes or no (D249): the confirmed transaction's hash, or whether the
+ * person said no in their wallet (`refused`) or it stopped on GoodBuild's side (a fee we couldn't cover, a timeout).
+ */
+export type ClaimTapResult = { ok: true; hash: `0x${string}` } | { ok: false; refused: boolean; step: CheckInStep };
+
+/** The check-in itself (D192, D240, D246), returning how it ended. `useClaimCheckIn` is the yes-or-no form. */
+export function useClaimTap() {
   const latest = useAuth();
   // D246: a check-in that starts after a long wait (the end of a deploy) uses the wallet as it is now, not as it was when
   // the deploy began.
@@ -107,12 +120,12 @@ export function useClaimCheckIn() {
     authRef.current = latest;
   }, [latest]);
   return React.useCallback(
-    async (kind: CheckInKind) => {
+    async (kind: CheckInKind): Promise<ClaimTapResult> => {
       const auth = authRef.current;
       let step: CheckInStep = "claims";
-      const stop = (at: CheckInStep) => {
+      const stop = (at: CheckInStep): ClaimTapResult => {
         reportCheckIn(kind, "skipped", at);
-        return false;
+        return { ok: false, refused: false, step: at };
       };
       if (NO_CARD.includes(kind)) reportCheckIn(kind, "shown");
       try {
@@ -133,7 +146,7 @@ export function useClaimCheckIn() {
         const need = await within(checkInNeed(reader), "fee_read");
         if ((await within(reader.getBalance({ address: wallet }), "fee_read")) < need) {
           step = "fee_cover";
-          if (chainInfo.chainId !== celo.id || !(await within(coverFee(), "fee_cover"))) return stop("fee_cover");
+          if (chainInfo.chainId !== celo.id || !(await within(coverFee(kind), "fee_cover"))) return stop("fee_cover");
           // The top-up is mined before the server answers, but this wallet's node can be a block behind.
           step = "funding";
           let funded = false;
@@ -149,10 +162,11 @@ export function useClaimCheckIn() {
         await within(reader.waitForTransactionReceipt({ hash }), "receipt");
         markCheckedIn(wallet);
         reportCheckIn(kind, "confirmed");
-        return true;
+        return { ok: true, hash };
       } catch (error) {
-        reportCheckIn(kind, refused(error) ? "refused" : "failed", step);
-        return false;
+        const no = refused(error);
+        reportCheckIn(kind, no ? "refused" : "failed", step);
+        return { ok: false, refused: no, step };
       }
     },
     [],
