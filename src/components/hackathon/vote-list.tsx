@@ -9,9 +9,9 @@ import { MAX_APPROVALS_PER_PERSON, type VoteStatus } from "@/lib/hackathon-vote"
 import { FlowstateVote } from "./flowstate-vote";
 import { ProjectVoteLink } from "./project-vote-link";
 import { useClaimTap } from "@/components/credits/use-claim-checkin";
-import { ConfirmApprovalsCard } from "./confirm-approvals-card";
+import { ConfirmApprovalsCard, ConfirmOrCheckIn } from "./confirm-approvals-card";
 import { CheckInCard } from "@/components/credits/check-in-card";
-import { HACKATHON } from "@/lib/hackathon-events";
+import { HACKATHON, HACKATHON_CLOSE } from "@/lib/hackathon-events";
 
 type SendGateOpen = ReturnType<typeof useSendGate>["openConnect"];
 type Entry = { id: string; alias: string; title: string; pitch: string; liveUrl: string; sourceUrl: string; approvals: number; remixOf?: { name: string; creator: string | null } | null };
@@ -53,6 +53,9 @@ function writePending(id: string | null) {
  * a small pop-up with the steps, then one click to approve. The project they picked is remembered
  * across the GoodDollar trip.
  */
+/** Read the clock only when someone taps Approve. */
+const approvalsClosed = () => Date.now() >= HACKATHON_CLOSE.getTime();
+
 export function VoteList() {
   const { user, ready } = useAuth();
   const claimTap = useClaimTap();
@@ -135,6 +138,10 @@ export function VoteList() {
     try {
       // D249: approving is the on-chain tap. Judges approve without one. A "no" in the wallet saves nothing; a tap that
       // stops on GoodBuild's side (a fee we couldn't cover, a timeout) still saves the approval, and the card below asks again.
+      // The server's own refusals first, so nobody confirms in their wallet and then hears "you can't".
+      if (status.max - status.used <= 0) throw new Error(`You’ve used all ${status.max} of your approvals.`);
+      if (status.ownEntryId === id) throw new Error("You cannot approve your own project.");
+      if (approvalsClosed()) throw new Error("Approvals are closed.");
       let txHash: string | undefined;
       let tapped = status.judge;
       if (!status.judge) {
@@ -208,15 +215,10 @@ export function VoteList() {
   return (
     <div>
       {/* D244: the welcome-back check-in where approvers actually are, not only on /home. Gives way to the approval prompt. */}
-      {/* D249: approvals saved without their on-chain tap, one tap each to record them. */}
+      {/* D249: approvals saved without their on-chain tap first; otherwise D244's welcome-back check-in. */}
       {!approvedThisVisit && (
         <div className="mb-4 empty:hidden">
-          <ConfirmApprovalsCard />
-        </div>
-      )}
-      {!approvedThisVisit && (
-        <div className="mb-4 empty:hidden">
-          <CheckInCard />
+          <ConfirmOrCheckIn checkIn={<CheckInCard />} />
         </div>
       )}
       <div className="rounded-block bg-tint p-4 text-sm">

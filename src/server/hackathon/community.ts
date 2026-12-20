@@ -356,9 +356,14 @@ export async function voteStatus(
   const voted = await hasVoted(db, user.id);
   if (!root && !judge) return { ...empty, voted, ...(checkFailed ? { checkFailed } : {}) };
   const entryIds = await approvedEntryIds(db, await approvalKeys(db, user, root, judge));
+  const [own] = await db
+    .select({ id: hackathonEntries.id })
+    .from(hackathonEntries)
+    .where(and(eq(hackathonEntries.userId, user.id), eq(hackathonEntries.hackathon, HACKATHON_ID)))
+    .limit(1);
   // Someone who approved in more than one of the merged hackathons (D170) can hold more than the cap;
   // they keep those approvals, add no new ones, and never see more than the cap used.
-  return { ...empty, verified: Boolean(root), voted, entryIds, used: Math.min(entryIds.length, empty.max) };
+  return { ...empty, verified: Boolean(root), voted, entryIds, used: Math.min(entryIds.length, empty.max), ownEntryId: own?.id ?? null };
 }
 
 function csvCell(value: unknown) {

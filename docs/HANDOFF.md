@@ -4,7 +4,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 
 ## Approving is the on-chain tap; confirm card for old approvals (20 Dec 2026, D249, branch `claude/grow-your-app`)
 - Approve sends `claim("approve")` first, then saves with the hash (`vote-list.tsx`, `/api/hackathon/projects`, `src/server/hackathon/approval-tap.ts`). Win-back card `src/components/hackathon/confirm-approvals-card.tsx` on Home and the vote page, API `/api/hackathon/approval-taps`, `approval-winback.ts`. Fee cover per approval in `checkin-grant.ts` and `/api/credits/checkin-gas`. Migration `0053_approval_tap` (`pnpm db:migrate`).
-- Tests: `approval-tap.test.ts`, `approval-winback.test.ts`. **Not verified:** a real approval on mainnet with an email wallet, MetaMask and MiniPay; the fee cover for a second and third approval; the confirm card on a phone. After deploy, check `select count(*) filter (where tx_hash is not null), count(*) from hackathon_approvals where created_at > <deploy time>`.
+- Tests: `approval-tap.test.ts`, `approval-winback.test.ts`, `vote-list-tap.test.tsx`. **Not verified:** a real approval on mainnet with an email wallet, MetaMask and MiniPay; the fee cover for a second and third approval; the confirm card on a phone. After deploy, check `select count(*) filter (where tx_hash is not null), count(*) from hackathon_approvals where created_at > <deploy time>`.
 
 ## Check-ins report their start and where they hang (19 Dec 2026, D246, branch `claude/checkin-stalls`)
 - `src/components/credits/use-claim-checkin.ts`: `shown` at start for kinds without a card, a time limit per step (`CHECKIN_STEP_MS`), fees and balance read over http, the latest auth through a ref. No migration.

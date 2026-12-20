@@ -7,7 +7,7 @@ import { ProjectGrid, ProjectGridSkeleton, ProjectsEmpty, ProjectsError } from "
 import { InviteFriendsCard } from "@/components/referral/invite-card";
 import { TodayBuildCard } from "@/components/daily/today-card";
 import { CheckInCard } from "@/components/credits/check-in-card";
-import { ConfirmApprovalsCard } from "@/components/hackathon/confirm-approvals-card";
+import { ConfirmOrCheckIn } from "@/components/hackathon/confirm-approvals-card";
 import { FreeCreditsCard } from "@/components/credits/free-credits-card";
 import { StartCredits } from "@/components/credits/start-credits";
 import { getCredits, needsStartCredits } from "@/server/credits";
@@ -30,13 +30,9 @@ export default function HomePage() {
         <div className="mb-8 empty:hidden">
           <FreeCreditsCard welcomeOnly />
         </div>
-        {/* D249: hackathon approvals that were never recorded on Celo. */}
+        {/* D249: hackathon approvals never recorded on Celo; otherwise D240's one check-in for people never counted. */}
         <div className="mb-8 empty:hidden">
-          <ConfirmApprovalsCard />
-        </div>
-        {/* D240: verified people who were never counted on the GoodDollar Builders board, once. */}
-        <div className="mb-8 empty:hidden">
-          <CheckInCard />
+          <ConfirmOrCheckIn checkIn={<CheckInCard />} />
         </div>
         <Greeting />
         <h1 className="display mt-3 text-[36px] font-extrabold sm:text-[48px]">

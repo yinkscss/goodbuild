@@ -47,8 +47,11 @@ export async function POST(request: Request) {
       if (claims && approval.data.txHash !== undefined) {
         if (!isTxHash(approval.data.txHash)) return NextResponse.json({ message: "That wallet tap didn’t look right. Tap Approve again." }, { status: 400, headers });
         const check = await checkApprovalTap(client, approval.data.txHash, [s.user.wallet], claims);
-        if (!check.ok) return NextResponse.json({ message: "We couldn’t find your wallet tap on Celo yet. Wait a few seconds and tap Approve again." }, { status: 400, headers });
-        txHash = approval.data.txHash;
+        // A tap that isn't a claim("approve") to our contract is refused. Anything else (our node behind, a different
+        // wallet of theirs, a revert) saves the approval without the hash: our side never costs an approval, and the
+        // confirm card asks them again.
+        if (!check.ok && (check.reason === "wrong_contract" || check.reason === "wrong_call")) return NextResponse.json({ message: "That wallet tap wasn’t an approval. Tap Approve again." }, { status: 400, headers });
+        if (check.ok) txHash = approval.data.txHash;
       }
       return NextResponse.json(
         await approveEntry(
