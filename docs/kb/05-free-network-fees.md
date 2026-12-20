@@ -7,11 +7,11 @@ Often, yes. When you deploy, vote or cash out and your wallet has no CELO, GoodB
 There are a few reasons:
 - You are not verified with GoodDollar yet. Verify first (a quick face check).
 - You already used today's free fee top-ups (3 a day, or 10 if you have bought credits). They come back the next day at 1am Nigeria time (midnight UTC).
-- The free fee fund is empty or paused for everyone right now. The team gets told automatically and refills it. The bot can check this for you live.
+- The free fee fund is empty or paused for everyone right now. The team gets told automatically and refills it. Tag me or use /fees to check right now.
 If free fees are not available, you can still continue by adding a little CELO to your own wallet.
 
 ## When do free network fees come back?
-Your personal daily count resets at 1am Nigeria time (midnight UTC). If the whole fund is empty or paused, it comes back when the team refills it, usually the same day.
+Your personal daily count resets at 1am Nigeria time (midnight UTC). If the whole fund is empty or paused, it comes back when the team refills it. I post in the group as soon as it is back.
 
 ## Free network fees are off. How do I keep going?
 Add a little CELO to your wallet (about 0.1 CELO is plenty) and tap the button again. The easiest way is to buy CELO with naira through GoodCash at pay.goodcash.xyz and send it to the same wallet you use on GoodBuildIt. Your streak and your work are saved while you sort this out.

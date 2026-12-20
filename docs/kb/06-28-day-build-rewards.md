@@ -4,7 +4,7 @@
 A daily challenge on GoodBuildIt. Each day you build and put a small app on Celo in a few taps, and you earn G$ for every day of your streak. Find it on the Home page or at goodbuildit.xyz/home/daily.
 
 ## How much do I earn each day?
-Day 1 is worth about ₦250, and each day of your streak adds about ₦50, up to ₦500 a day. It is paid in G$ at today's price. Part of the day's value is your own G$ UBI claim, and GoodBuildIt sends the rest. The bot can tell you today's numbers.
+Day 1 is worth about ₦250, and each day of your streak adds about ₦50, up to ₦500 a day. It is paid in G$ at today's price. Part of the day's value is your own G$ UBI claim, and GoodBuildIt sends the rest.
 
 ## What happens if I miss a day?
 Your streak starts again from day 1. Do your build every GoodDollar day. The GoodDollar day runs from noon to noon UTC (1pm to 1pm Nigeria time).
