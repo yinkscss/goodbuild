@@ -113,11 +113,27 @@ services:
     image: goodbuild:latest
     command: ["pnpm", "community-bot"]
     restart: unless-stopped
-    env_file: .env.production
+    # Only what the bot needs, not the whole .env.production: no signer keys, no partner secrets.
     environment:
       <<: *database
       KB_DATABASE_URL: postgres://kb:${POSTGRES_PASSWORD}@kb-postgres:5432/kb
       KB_MODEL_CACHE: /models
+      COMMUNITY_BOT_TOKEN: ${COMMUNITY_BOT_TOKEN:-}
+      COMMUNITY_CHAT_IDS: ${COMMUNITY_CHAT_IDS:-}
+      COMMUNITY_DAILY_REPLY_CAP: ${COMMUNITY_DAILY_REPLY_CAP:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      JEV_MODEL: ${JEV_MODEL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_SUPPORT_CHAT_ID: ${TELEGRAM_SUPPORT_CHAT_ID:-}
+      CELO_RPC_URL: ${CELO_RPC_URL:-}
+      GAS_WALLET_ADDRESS: ${GAS_WALLET_ADDRESS:-}
+      DAILY_START_NAIRA: ${DAILY_START_NAIRA:-}
+      DAILY_STEP_NAIRA: ${DAILY_STEP_NAIRA:-}
+      DAILY_CAP_NAIRA: ${DAILY_CAP_NAIRA:-}
+      DAILY_CASHOUT_MIN_NAIRA: ${DAILY_CASHOUT_MIN_NAIRA:-}
+      DAILY_BONUS_SHARE_NAIRA: ${DAILY_BONUS_SHARE_NAIRA:-}
+      DAILY_BONUS_FOLLOW_NAIRA: ${DAILY_BONUS_FOLLOW_NAIRA:-}
     volumes:
       # The embedding model (about 120 MB) downloads once and is kept across deploys.
       - kb-models:/models

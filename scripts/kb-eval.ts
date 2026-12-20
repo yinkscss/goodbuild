@@ -28,7 +28,7 @@ async function main() {
   for (const c of cases) if (c.expect !== "none" && !known.has(c.expect)) throw new Error(`unknown note id in eval: ${c.expect}`);
 
   // Fixed live facts for the eval, so the answer check is repeatable. One fee state per run is enough.
-  const LIVE_FEES = feeFact({ state: "empty", celoLeft: null });
+  const LIVE_FEES = feeFact({ state: "empty", celoLeft: null }) ?? "";
   const LIVE_REWARDS = "LIVE: 28-day build pays ₦250 of G$ on day 1, +₦50 each next streak day, at most ₦500 a day.\nLIVE: Bonuses: post on X about your build ₦75 a day; follow on X ₦200 once. Cash out opens from ₦1000.\nLIVE: Daily reward payouts are ON.";
   const model = answers ? withoutThinking(createDeepSeek()(MODEL_IDS.cheap)) : null;
   const numbers = (s: string) => (s.replace(/,(?=\d{3})/g, "").match(/\d+(?:\.\d+)?/g) ?? []).map(Number);

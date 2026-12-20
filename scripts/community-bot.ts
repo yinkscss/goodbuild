@@ -57,6 +57,8 @@ async function main(token: string) {
     setState: (k, v) => setState(sql, k, v),
     classify: (text) => forTheBot(text),
     groups,
+    notifyOwner: (text) => sendTelegram(text, process.env, fetch),
+    dailyCap: Number(process.env.COMMUNITY_DAILY_REPLY_CAP) || 400,
   });
 
   // Every 5 minutes: has free fee sponsorship stopped or started?

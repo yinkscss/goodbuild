@@ -14,7 +14,7 @@ import { names, welcomeText } from "./welcome";
 
 const me: TgUser = { id: 99, is_bot: true, first_name: "GoodBuild Helper", username: "GoodBuildHelperBot" };
 const ada: TgUser = { id: 1, is_bot: false, first_name: "Ada" };
-const group = { id: -100, type: "supergroup" as const };
+const group = { id: -1001234, type: "supergroup" as const };
 const msg = (text: string, extra: Partial<TgMessage> = {}): TgMessage => ({ message_id: 7, chat: group, from: ada, date: 0, text, ...extra });
 const hit = (similarity: number): Hit => ({ id: "x#y", topic: "T", heading: "H", body: "B", similarity, score: 0.03 });
 
@@ -58,7 +58,11 @@ describe("safety", () => {
   it("spots seed phrases and private keys", () => {
     expect(looksLikeSeedPhrase("abandon ability able about above absent absorb abstract absurd abuse access accident")).toBe(true);
     expect(looksLikeSeedPhrase("I built my first game today and it works on my phone very well thanks")).toBe(false);
-    expect(looksLikePrivateKey(`key 0x${"a1".repeat(32)}`)).toBe(true);
+    expect(looksLikeSeedPhrase("hello please kindly assist with deploy issue since morning wallet keeps saying")).toBe(false);
+    expect(looksLikePrivateKey(`my key ${"a1".repeat(32)}`)).toBe(true);
+  });
+  it("never treats a transaction hash as a private key", () => {
+    expect(looksLikePrivateKey(`I paid, here is the hash 0x${"3f".repeat(32)} but no credits`)).toBe(false);
   });
   it("spots scam bait", () => {
     expect(looksLikeScamBait("having issues? DM me for wallet recovery")).toBe(true);
@@ -76,7 +80,7 @@ describe("free network fees", () => {
     expect(feeState({ switchOn: false, paused: false, balanceWei: BigInt(10) ** BigInt(20) })).toBe("off");
     expect(feeState({ switchOn: true, paused: true, balanceWei: BigInt(10) ** BigInt(20) })).toBe("paused");
     expect(feeState({ switchOn: true, paused: false, balanceWei: EMPTY_BELOW - BigInt(1) })).toBe("empty");
-    expect(feeState({ switchOn: true, paused: false, balanceWei: null })).toBe("on");
+    expect(feeState({ switchOn: true, paused: false, balanceWei: null })).toBe("unknown");
     expect(feeState({ switchOn: true, paused: false, balanceWei: EMPTY_BELOW })).toBe("on");
   });
   it("tells people how to get CELO when fees are off, and never the wallet balance", () => {
@@ -107,6 +111,49 @@ describe("replies", () => {
     expect(names([u("Tolu"), u("Ada"), u("Musa")])).toBe("Tolu, Ada and Musa");
     expect(names([u("A"), u("B"), u("C"), u("D"), u("E")])).toBe("A, B, C and 2 others");
     expect(welcomeText([{ ...me }])).toBeNull();
+  });
+});
+
+describe("small talk and chats", () => {
+  it("opens a private chat from the button with the help text, not a handoff", async () => {
+    const { bot, sent, deps } = fakeBot();
+    await bot.handle({ update_id: 1, message: msg("/start hi", { chat: { id: 1, type: "private" } }) });
+    expect(sent[0].text).toContain("I'm the GoodBuild Helper");
+    expect(deps.logQuestion).not.toHaveBeenCalled();
+  });
+  it("ignores thanks and works only in the community group when it is set", async () => {
+    const { bot, sent } = fakeBot({ groups: [-555] });
+    await bot.handle({ update_id: 1, message: msg("@GoodBuildHelperBot how do I buy credits?") });
+    expect(sent).toEqual([]);
+    const home = fakeBot();
+    await home.bot.handle({ update_id: 1, message: msg("thanks @GoodBuildHelperBot") });
+    expect(home.sent).toEqual([]);
+  });
+  it("tells the owner at once when it hands a question off", async () => {
+    const notifyOwner = vi.fn(async () => true);
+    const { bot } = fakeBot({ search: async () => [hit(0.5)], notifyOwner });
+    await bot.handle({ update_id: 1, message: msg("@GoodBuildHelperBot can I pay with my opay card?") });
+    expect(notifyOwner).toHaveBeenCalledWith(expect.stringContaining("https://t.me/c/"));
+  });
+  it("stops answering at the daily cap and tells the owner once", async () => {
+    const notifyOwner = vi.fn(async () => true);
+    const { bot, sent } = fakeBot({ dailyCap: 1, notifyOwner });
+    await bot.handle({ update_id: 1, message: msg("@GoodBuildHelperBot how do I buy credits?", { from: { ...ada, id: 11 } }) });
+    await bot.handle({ update_id: 2, message: msg("@GoodBuildHelperBot how do I buy credits?", { from: { ...ada, id: 12 } }) });
+    await bot.handle({ update_id: 3, message: msg("@GoodBuildHelperBot how do I buy credits?", { from: { ...ada, id: 13 } }) });
+    expect(sent).toHaveLength(1);
+    expect(notifyOwner).toHaveBeenCalledTimes(1);
+  });
+  it("never posts or claims fees are on when the state can't be read", async () => {
+    let state: "empty" | "unknown" = "empty";
+    const { bot, sent } = fakeBot({ fees: async () => ({ state, celoLeft: null }), groups: [group.id] });
+    await bot.watchFees();
+    state = "unknown";
+    await bot.watchFees();
+    state = "empty";
+    await bot.watchFees();
+    expect(sent).toEqual([]);
+    expect(feeMessage({ state: "unknown", celoLeft: null })).toContain("can't check");
   });
 });
 

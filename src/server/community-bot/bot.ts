@@ -24,8 +24,15 @@ export interface BotDeps {
   setState: (key: string, value: string) => Promise<void>;
   /** Jev: probability a group message is for the bot. */
   classify?: (text: string) => Promise<number | null>;
-  /** Group chats the bot posts fee changes in. Empty: every group it has seen a message from. */
+  /**
+   * The community groups (COMMUNITY_CHAT_IDS). Set: the bot works only there and in private chats, and posts fee
+   * changes there. Empty: every group it is in, remembered in its database so fee posts survive a restart.
+   */
   groups?: number[];
+  /** Tells the owner's private support chat at once (a question handed off, the daily cap reached). */
+  notifyOwner?: (text: string) => Promise<unknown>;
+  /** Most answers written per UTC day, over everyone (COMMUNITY_DAILY_REPLY_CAP). */
+  dailyCap?: number;
   joinWaitMs?: number;
   log?: (msg: string) => void;
 }
@@ -37,7 +44,8 @@ export class CommunityBot {
   private limit = new RateLimit();
   private joins: JoinBatcher;
   private lastScamWarning = new Map<number, number>();
-  private seenGroups = new Set<number>();
+  private day = "";
+  private repliesToday = 0;
 
   constructor(private d: BotDeps) {
     this.joins = new JoinBatcher((chatId, users) => void this.welcome(chatId, users).catch((e) => this.log(`welcome failed: ${(e as Error).message}`)), d.joinWaitMs);
@@ -50,7 +58,8 @@ export class CommunityBot {
   async handle(update: TgUpdate): Promise<void> {
     const m = update.message;
     if (!m) return;
-    if (m.chat.type === "group" || m.chat.type === "supergroup") this.seenGroups.add(m.chat.id);
+    const isGroup = m.chat.type === "group" || m.chat.type === "supergroup";
+    if (isGroup && !(await this.groupAllowed(m.chat.id))) return;
     if (m.new_chat_members?.length) {
       const people = m.new_chat_members.filter((u) => !u.is_bot);
       if (people.length) this.joins.add(m.chat.id, people);
@@ -82,25 +91,55 @@ export class CommunityBot {
     await this.reply(m, t.question, t.kind === "direct");
   }
 
+  private async groupAllowed(chatId: number): Promise<boolean> {
+    if (this.d.groups?.length) return this.d.groups.includes(chatId);
+    const known = new Set((await this.d.getState("groups"))?.split(",").map(Number).filter(Boolean) ?? []);
+    if (!known.has(chatId)) {
+      known.add(chatId);
+      await this.d.setState("groups", [...known].join(","));
+      this.log(`serving group ${chatId}; set COMMUNITY_CHAT_IDS=${chatId} to keep the bot to this group only`);
+    }
+    return true;
+  }
+
+  /** True while today's answers are under the cap; tells the owner once when it is reached. */
+  private underCap(): boolean {
+    const today = new Date().toISOString().slice(0, 10);
+    if (today !== this.day) {
+      this.day = today;
+      this.repliesToday = 0;
+    }
+    const cap = this.d.dailyCap ?? 400;
+    if (this.repliesToday === cap) void this.d.notifyOwner?.(`Community bot: reached today's cap of ${cap} answers, so it is quiet until midnight UTC. Raise COMMUNITY_DAILY_REPLY_CAP if this is real use.`).catch(() => {});
+    return this.repliesToday++ < cap;
+  }
+
   private async reply(m: TgMessage, question: string, direct: boolean) {
     const q = question.toLowerCase();
-    if (q === "/start" || q === "/help" || q === "/ask") {
-      await this.d.tg.send(m.chat.id, HELP_TEXT, { replyTo: m.chat.type === "private" ? undefined : m.message_id });
-      return;
-    }
+    const isPrivate = m.chat.type === "private";
     if (q === "/fees") {
-      const s = await this.d.fees();
+      const s = await this.d.fees().catch(() => ({ state: "unknown" as const, celoLeft: null }));
       await this.d.tg.send(m.chat.id, feeMessage(s), { replyTo: m.message_id });
       return;
     }
+    // "/start hi" from the "Ask me privately" button, and short greetings in private, get the help text.
+    if (/^\/(start|help|ask)\b/.test(q) || (isPrivate && isSmallTalk(q))) {
+      await this.d.tg.send(m.chat.id, HELP_TEXT, { replyTo: isPrivate ? undefined : m.message_id });
+      return;
+    }
+    // "thanks @bot", "ok", "lol": nothing to answer.
+    if (isSmallTalk(q)) return;
+    if (!this.underCap()) return;
     await this.d.tg.typing(m.chat.id);
     const answer = await this.answer(question, m.from?.first_name);
     await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: answer.text !== null, bestScore: answer.best });
     if (answer.text) {
       await this.d.tg.send(m.chat.id, answer.text, { replyTo: m.message_id });
     } else if (direct) {
-      // Unprompted: if we can't answer, say nothing rather than interrupt.
+      // Asked directly: say so and tell the owner now. (Unprompted: say nothing rather than interrupt.)
       await this.d.tg.send(m.chat.id, HANDOFF, { replyTo: m.message_id });
+      const who = m.from ? `${m.from.first_name}${m.from.username ? ` (@${m.from.username})` : ""}` : "Someone";
+      await this.d.notifyOwner?.(`Community bot couldn't answer ${who}:\n"${question.slice(0, 500)}"${messageLink(m) ? `\n${messageLink(m)}` : ""}`).catch(() => {});
     }
   }
 
@@ -111,7 +150,7 @@ export class CommunityBot {
     if (tooFar(hits)) return { text: null, best, hits };
     const want = needsLive(question);
     const live: string[] = [];
-    if (want.fees) live.push(feeFact(await this.d.fees().catch(() => ({ state: "on" as const, celoLeft: null }))));
+    if (want.fees) live.push(feeFact(await this.d.fees().catch(() => ({ state: "unknown" as const, celoLeft: null }))) ?? "");
     if (want.rewards) live.push(await this.d.rewards().catch(() => ""));
     const raw = await this.d.write(SYSTEM, buildPrompt(question, hits, live.filter(Boolean), name));
     return { text: cleanReply(raw), best, hits };
@@ -130,6 +169,7 @@ export class CommunityBot {
   /** Called every few minutes: tells the group once when free fees stop, and once when they're back. */
   async watchFees(): Promise<void> {
     const s = await this.d.fees();
+    if (s.state === "unknown") return; // a failed read is never news
     const before = await this.d.getState("fee_state");
     if (before === s.state) return;
     await this.d.setState("fee_state", s.state);
@@ -137,7 +177,7 @@ export class CommunityBot {
     const wasOn = before === "on";
     const isOn = s.state === "on";
     if (wasOn === isOn) return; // e.g. empty -> paused: nothing new for members
-    const groups = this.d.groups?.length ? this.d.groups : [...this.seenGroups];
+    const groups = this.d.groups?.length ? this.d.groups : ((await this.d.getState("groups"))?.split(",").map(Number).filter(Boolean) ?? []);
     for (const chat of groups) await this.d.tg.send(chat, isOn ? FEES_BACK : feeMessage(s)).catch((e) => this.log(`fee post failed: ${(e as Error).message}`));
   }
 }
@@ -145,6 +185,7 @@ export class CommunityBot {
 export const FEES_BACK = "✅ Free network fees are back on. If you were waiting to deploy or cash out, you can tap the button again now.";
 
 export function feeMessage(s: FeeStatus): string {
+  if (s.state === "unknown") return "I can't check free network fees right now. Try /fees again in a few minutes.";
   if (s.state === "on") return "✅ Free network fees are on right now. If you're verified with GoodDollar, GoodBuildIt covers your deploy fee (up to 3 times a day, 10 if you've bought credits).";
   const why =
     s.state === "off"
@@ -159,6 +200,18 @@ export function feeMessage(s: FeeStatus): string {
     "",
     "Your streak and your work are saved. I'll post here when free fees are back.",
   ].join("\n");
+}
+
+/** A few words with no question in them: greetings and thanks. */
+export function isSmallTalk(q: string): boolean {
+  const words = q.replace(/[^\p{L}\p{N}?\s]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  return !q.includes("?") && words.length < 3;
+}
+
+/** A link to a message in a public or private supergroup, for the owner. */
+export function messageLink(m: TgMessage): string | null {
+  const id = String(m.chat.id);
+  return m.chat.type === "supergroup" && id.startsWith("-100") ? `https://t.me/c/${id.slice(4)}/${m.message_id}` : null;
 }
 
 export { forTheBot };

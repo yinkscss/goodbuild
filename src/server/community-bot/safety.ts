@@ -2,18 +2,26 @@
  * Group safety (D249): spotting a pasted seed phrase, scam bait, and a per-person rate limit. Pure.
  * The bot never deletes or bans: it warns, and the owner's own admins decide.
  */
+import { english } from "viem/accounts";
 
-/** 12 or 24 lowercase words in a row, the shape of a BIP-39 seed phrase. */
+const SEED_WORDS = new Set(english);
+
+/** 12 or more words in a row that are almost all from the 2,048-word seed list: the shape of secret words. */
 export function looksLikeSeedPhrase(text: string): boolean {
-  const runs = text.toLowerCase().match(/(?:\b[a-z]{3,8}\b[\s,]+){11,23}\b[a-z]{3,8}\b/g) ?? [];
-  return runs.some((r) => {
-    const n = r.split(/[\s,]+/).filter(Boolean).length;
-    return n === 12 || n === 24;
-  });
+  const words = text.toLowerCase().split(/[^a-z]+/).filter(Boolean);
+  for (let i = 0; i + 12 <= words.length; i++) {
+    const window = words.slice(i, i + 12);
+    if (window.filter((w) => SEED_WORDS.has(w)).length >= 11) return true;
+  }
+  return false;
 }
 
+/**
+ * 64 hex characters WITHOUT "0x": how wallets export a private key. With "0x" it is almost always a transaction
+ * hash, which people are told to paste when a payment didn't show up, so that is never flagged.
+ */
 export function looksLikePrivateKey(text: string): boolean {
-  return /\b(0x)?[0-9a-fA-F]{64}\b/.test(text);
+  return /(?<![0-9a-zA-Z])[0-9a-fA-F]{64}(?![0-9a-zA-Z])/.test(text);
 }
 
 /** Bait people use in crypto groups: "DM me", "send me G$", "claim your airdrop", "recover your wallet". */

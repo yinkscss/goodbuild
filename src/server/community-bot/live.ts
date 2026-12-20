@@ -20,7 +20,8 @@ export const GAS_WALLET: Address = (process.env.GAS_WALLET_ADDRESS as Address) |
 /** One top-up (to 0.3 CELO) plus its own fee: below this, nobody can be covered. */
 export const EMPTY_BELOW = parseEther("0.35");
 
-export type FeeState = "on" | "off" | "paused" | "empty";
+/** "unknown": the balance or the database couldn't be read. Never posted, never told to members as on. */
+export type FeeState = "on" | "off" | "paused" | "empty" | "unknown";
 
 export interface FeeStatus {
   state: FeeState;
@@ -32,7 +33,8 @@ export interface FeeStatus {
 export function feeState(input: { switchOn: boolean; paused: boolean; balanceWei: bigint | null }): FeeState {
   if (!input.switchOn) return "off";
   if (input.paused) return "paused";
-  if (input.balanceWei !== null && input.balanceWei < EMPTY_BELOW) return "empty";
+  if (input.balanceWei === null) return "unknown";
+  if (input.balanceWei < EMPTY_BELOW) return "empty";
   return "on";
 }
 
@@ -61,8 +63,10 @@ export async function readFeeStatus(deps: LiveDeps): Promise<FeeStatus> {
 }
 
 /** Plain words for the model and for the group post. Never the wallet balance: that is the owner's business. */
-export function feeFact(s: FeeStatus): string {
+export function feeFact(s: FeeStatus): string | null {
   switch (s.state) {
+    case "unknown":
+      return null;
     case "on":
       return "LIVE: Free network fees are ON right now for verified people (each person up to 3 deploy top-ups a day, 10 if they have bought credits; personal counts reset at 1am Nigeria time).";
     case "off":
