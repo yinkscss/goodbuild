@@ -2,6 +2,7 @@ import "server-only";
 
 import type { Address } from "viem";
 
+import { CELO_BASE_FEE_FLOOR, celoFeeCap } from "@/lib/celo-fees";
 import type { Db } from "@/server/db/client";
 
 import { ensureGas, GasGrantError, type GrantDeps, type GrantRule } from "./grant";
@@ -32,17 +33,13 @@ export function checkInRule(needWei: bigint, planKey: string = CHECKIN_PLAN_KEY)
   return { reason: "checkin", targetWei: (needWei * BigInt(12)) / BigInt(10), planKey, dayLimit: CHECKIN_GRANTS_PER_DAY, scope: "everyone", dayBudgetWei: CHECKIN_DAY_BUDGET_WEI };
 }
 
-/** Celo's base fee floor. The browser holds the base fee at no less than this (use-claim-checkin.ts), so the server must too. */
-const BASE_FEE_FLOOR = BigInt(200) * BigInt(10) ** BigInt(9);
-
 /**
- * What one check-in can cost at today's fee cap, the same sum the browser makes: twice the base fee (never under the floor)
- * plus the tip. `fees()` gives twice the base fee plus the tip, so the base fee is recovered from it. The wallet needs the cap,
- * not the fee, in its balance.
+ * What one check-in can cost at today's fee cap, the same sum the browser makes (use-claim-checkin.ts): `celoFeeCap`,
+ * never under the floor's cap. The wallet needs the cap, not the fee, in its balance.
  */
 export async function checkInFeeWei(deps: Pick<GrantDeps, "chain">): Promise<bigint> {
   const { maxFeePerGas, maxPriorityFeePerGas } = await deps.chain.fees();
-  const floorCap = BASE_FEE_FLOOR * BigInt(2) + maxPriorityFeePerGas;
+  const floorCap = celoFeeCap(CELO_BASE_FEE_FLOOR, maxPriorityFeePerGas);
   return CHECKIN_GAS * (maxFeePerGas > floorCap ? maxFeePerGas : floorCap);
 }
 

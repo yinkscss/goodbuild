@@ -33,8 +33,11 @@ const GAS_PER_BYTE = 230;
 /** Headroom on the whole estimate. Email wallets add 30% to the gas they send (use-deploy.ts). */
 const MARGIN_NUM = BigInt(12);
 const MARGIN_DEN = BigInt(10);
-/** On an exact estimate: email wallets send 1.3 times it, plus a little room. */
-const EXACT_MARGIN_NUM = BigInt(15);
+/**
+ * On an exact estimate. D251: 873 streak days (10 to 20 Dec 2026) sent 1.0 to 1.2 times the gas used (14 wallets sent
+ * about 3 times, which no margin here would cover), so 1.3 covers the rest; 1.5 only left CELO idle.
+ */
+const EXACT_MARGIN_NUM = BigInt(13);
 const EXACT_MARGIN_DEN = BigInt(10);
 
 export interface DeployFeePlan {
@@ -140,7 +143,7 @@ function deployGas(plan: DeployFeePlan): bigint {
  */
 export async function ensureFeeCoin(db: Db, user: { id: string; wallet: string }, coin: Address, gas: bigint, planKey: string, dayLimit: number, deps: GrantDeps) {
   if (!deps.chain.gasPriceIn) throw new Error("this chain can't price fees in USDm");
-  // Doubled, like celoFees does for CELO, so a fee spike between now and the signature is still covered.
+  // Doubled, so a fee spike between now and the signature is still covered.
   const price = (await deps.chain.gasPriceIn(coin)) * BigInt(2);
   let need = (gas + FEE_COIN_EXTRA_GAS) * price;
   if (need < FEE_COIN_MIN) need = FEE_COIN_MIN;

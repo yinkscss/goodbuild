@@ -1,7 +1,7 @@
 import { createPublicClient, erc20Abi, http, type Abi, type Address, type Chain, type WalletClient } from "viem";
 
 import { STABLECOINS } from "@/config/stablecoins";
-import { CELO_BASE_FEE_FLOOR, celoFees } from "@/lib/celo-fees";
+import { CELO_FALLBACK_CAP, celoFees } from "@/lib/celo-fees";
 import type { ExternalWalletId, WalletState } from "./types";
 
 const MIN_FEE_BALANCE_DIVISOR = BigInt(100);
@@ -116,10 +116,10 @@ const CELO_MAINNET = 42220;
 const FEE_FIELDS = ["maxFeePerGas", "maxPriorityFeePerGas", "gasPrice", "type"] as const;
 
 /**
- * D239: a Celo write from any wallet but MiniPay carries our fee cap (twice the base fee, never under the 200 gwei
- * floor, plus the tip), the same formula the gas grant is sized from. A wallet that guessed a cap under the base fee
+ * D239: a Celo write from any wallet but MiniPay carries our fee cap (the base fee times 5/4, never under the 200 gwei
+ * floor, plus the tip, D251), the same formula the gas grant is sized from. A wallet that guessed a cap under the base fee
  * had its payment dropped: the hash came back but the transaction never reached Celo. A request that already sets its
- * own fees is left alone. If the fee can't be read, the cap is still twice the floor.
+ * own fees is left alone. If the fee can't be read, the cap is the floor's cap with a generous tip.
  */
 export async function withCeloFees<T extends { chain: Chain }>(request: T): Promise<T> {
   if (request.chain.id !== CELO_MAINNET) return request;
@@ -129,7 +129,7 @@ export async function withCeloFees<T extends { chain: Chain }>(request: T): Prom
     const read = celoFees(createPublicClient({ chain: request.chain, transport: http(undefined, { retryCount: 1, timeout: 4_000 }) }));
     return { ...request, ...(await read) };
   } catch {
-    return { ...request, maxFeePerGas: CELO_BASE_FEE_FLOOR * BigInt(2) };
+    return { ...request, maxFeePerGas: CELO_FALLBACK_CAP };
   }
 }
 

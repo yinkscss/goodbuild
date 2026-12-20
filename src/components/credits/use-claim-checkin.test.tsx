@@ -16,8 +16,8 @@ const serve = (claimsAddress: string | null) =>
     "fetch",
     vi.fn(async (url: string) => (url === "/api/credits/checkin-gas" ? Response.json(await cover()) : Response.json({ chains: [{ chainId: 42220, live: true, claims: claimsAddress }] }))),
   );
-/** 65,000 gas at a 401 gwei fee cap: what one check-in needs in the wallet. */
-const NEED = BigInt(65_000) * BigInt(401e9);
+/** 65,000 gas at a 251 gwei fee cap (200 x 5/4 + 1 tip, D251): what one check-in needs in the wallet. */
+const NEED = BigInt(65_000) * BigInt(251e9);
 beforeEach(() => {
   vi.clearAllMocks();
   current.auth = auth;
