@@ -1,5 +1,5 @@
 /**
- * The help notes (docs/kb/*.md) as searchable pieces (D247). Pure: no database, no model.
+ * The help notes (docs/kb/*.md) as searchable pieces (D249). Pure: no database, no model.
  * One piece per `## heading`, so every answer can point at the section it came from.
  */
 import { createHash } from "node:crypto";

@@ -1,5 +1,5 @@
 /**
- * Live facts the bot reads before answering (D247), so numbers that change are never frozen into the notes.
+ * Live facts the bot reads before answering (D249), so numbers that change are never frozen into the notes.
  * Read-only: the bot never holds a wallet key and never writes to the app's database.
  */
 import { and, eq, like } from "drizzle-orm";

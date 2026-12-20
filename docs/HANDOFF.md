@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Telegram community helper bot (20 Dec 2026, D249, branch `claude/telegram-helper-bot`)
+- Code: `src/server/community-bot/` (bot, gate, live facts, search store, safety, welcome, Telegram client), `scripts/community-bot.ts` (`pnpm community-bot`), `scripts/kb-ingest.ts` (`pnpm kb:ingest`), `scripts/kb-eval.ts` (`pnpm kb:eval [--answers]`). Help notes: `docs/kb/*.md`. New containers `kb-postgres` and `community-bot` in `deploy/docker-compose.yml`; new dependency `@huggingface/transformers`. No migration of the app's database.
+- Tests: `community-bot.test.ts` (21). Eval: see `docs/kb/eval/last-run.md`. **Not verified:** in the real group with real members, the Jev question on real chat, a live fee-state change posted to the group, the daily unanswered digest.
+- **Owner steps:** @BotFather `/newbot`, then `pbpaste | deploy/set-env.sh COMMUNITY_BOT_TOKEN --bot`, then add the bot to the group as an admin. Write the G$ to CELO steps into `docs/kb/05-free-network-fees.md` and remove `(draft)` from that heading.
+
 ## Check-ins report their start and where they hang (19 Dec 2026, D246, branch `claude/checkin-stalls`)
 - `src/components/credits/use-claim-checkin.ts`: `shown` at start for kinds without a card, a time limit per step (`CHECKIN_STEP_MS`), fees and balance read over http, the latest auth through a ref. No migration.
 - Tests: `use-claim-checkin.test.tsx` (start report, a hanging step ends as `failed`, the latest wallet is used). **Not verified:** a real mainnet deploy followed by its check-in, with an email wallet and with MetaMask. Check `checkin_events` for `deploy` rows after the deploy.

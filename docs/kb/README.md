@@ -1,6 +1,6 @@
 # Community helper bot: help notes
 
-These notes are everything the Telegram helper bot knows (D247). It answers only from them and from live checks.
+These notes are everything the Telegram helper bot knows (D249). It answers only from them and from live checks.
 
 - Plain English, short sections. Each `## heading` becomes one searchable piece, so a section must make sense on its own.
 - Facts that change (reward amounts, free fees today, wallet state) come from live checks. Numbers written here are the usual defaults and the bot is told that live numbers win.

@@ -1,4 +1,4 @@
-// The Telegram community helper bot (D247). Run with `pnpm community-bot`. Needs COMMUNITY_BOT_TOKEN (from
+// The Telegram community helper bot (D249). Run with `pnpm community-bot`. Needs COMMUNITY_BOT_TOKEN (from
 // @BotFather), KB_DATABASE_URL (the pgvector database) and DATABASE_URL (read-only use of the app's data).
 // Loads docs/kb on start, so a deploy is all it takes to update what the bot knows.
 import { join } from "node:path";

@@ -1,5 +1,5 @@
 /**
- * Sentence embeddings on our own server (D247): a small multilingual model run on the CPU by transformers.js,
+ * Sentence embeddings on our own server (D249): a small multilingual model run on the CPU by transformers.js,
  * so there is no new API key and nothing about users leaves the server for this step. The model (about 120 MB)
  * downloads once into KB_MODEL_CACHE (a volume in production).
  */

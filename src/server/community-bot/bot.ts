@@ -1,5 +1,5 @@
 /**
- * The community helper bot (D247): welcomes joiners, answers questions from the help notes and live facts,
+ * The community helper bot (D249): welcomes joiners, answers questions from the help notes and live facts,
  * warns about scams and pasted secret words, and tells the group when free network fees stop and start.
  * Everything outside is passed in, so tests run it without Telegram, a model or a database.
  */

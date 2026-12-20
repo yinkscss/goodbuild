@@ -1,4 +1,4 @@
-// Score the community bot on docs/kb/eval/questions.json (D247). `pnpm kb:eval` checks search only;
+// Score the community bot on docs/kb/eval/questions.json (D249). `pnpm kb:eval` checks search only;
 // `pnpm kb:eval --answers` also writes every answer with DeepSeek and checks that each number in it came from the
 // notes or the live facts (no made-up numbers), and that off-topic questions are handed to the team.
 // Needs KB_DATABASE_URL (and DEEPSEEK_API_KEY with --answers). Writes docs/kb/eval/last-run.md.

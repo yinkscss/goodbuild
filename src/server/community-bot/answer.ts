@@ -1,5 +1,5 @@
 /**
- * Writing a reply from the notes and live facts (D247). The model may only use what it is given; when the notes
+ * Writing a reply from the notes and live facts (D249). The model may only use what it is given; when the notes
  * don't cover a question it must say the token NO_ANSWER, and the bot hands the question to the team.
  */
 import type { Hit } from "./store";

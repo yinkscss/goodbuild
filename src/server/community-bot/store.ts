@@ -1,5 +1,5 @@
 /**
- * The bot's own small database (D247): Postgres with pgvector, in its own container (`kb-postgres`), apart from
+ * The bot's own small database (D249): Postgres with pgvector, in its own container (`kb-postgres`), apart from
  * the app's database. The app's database image (postgres:16-alpine) has no pgvector, and moving it to a glibc
  * image to get one risks its text indexes, so the app's data is never touched by this.
  *

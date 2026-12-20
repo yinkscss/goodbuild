@@ -1,5 +1,5 @@
 /**
- * Group safety (D247): spotting a pasted seed phrase, scam bait, and a per-person rate limit. Pure.
+ * Group safety (D249): spotting a pasted seed phrase, scam bait, and a per-person rate limit. Pure.
  * The bot never deletes or bans: it warns, and the owner's own admins decide.
  */
 

@@ -1,5 +1,5 @@
 /**
- * The few Telegram Bot API calls the community bot uses (D247). Long polling, so there is no public web route.
+ * The few Telegram Bot API calls the community bot uses (D249). Long polling, so there is no public web route.
  * Messages are sent as plain text (no parse_mode): nothing a member writes, and nothing the model writes, is
  * read as markup.
  */

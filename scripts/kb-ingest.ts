@@ -1,4 +1,4 @@
-// Load docs/kb into the bot's search database (D247). The bot also does this on every start.
+// Load docs/kb into the bot's search database (D249). The bot also does this on every start.
 // `pnpm kb:ingest` (needs KB_DATABASE_URL). Add `--ask "question"` to see what search returns.
 import { join } from "node:path";
 

@@ -1,5 +1,5 @@
 /**
- * When the bot speaks (D247): always in a private chat, when tagged, when someone replies to it, or on /ask.
+ * When the bot speaks (D249): always in a private chat, when tagged, when someone replies to it, or on /ask.
  * In the group it also answers a clear GoodBuildIt question nobody tagged it in, judged by Jev (TypeSafe), so it
  * stays quiet during normal chat. Without a TypeSafe key it only answers when asked directly.
  */

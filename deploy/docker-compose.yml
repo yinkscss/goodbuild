@@ -89,7 +89,7 @@ services:
         condition: service_completed_successfully
     networks: [default, checker]
 
-  # The community bot's own database (D247): Postgres with pgvector for searching the help notes, apart from the
+  # The community bot's own database (D249): Postgres with pgvector for searching the help notes, apart from the
   # app's database (whose alpine image has no pgvector and isn't swapped). Holds only the notes and bot logs.
   kb-postgres:
     image: pgvector/pgvector:pg16
@@ -107,7 +107,7 @@ services:
       retries: 20
     mem_limit: 512m
 
-  # The Telegram community helper bot (D247). Long polling: no route in from outside. Reads the app's database,
+  # The Telegram community helper bot (D249). Long polling: no route in from outside. Reads the app's database,
   # never writes to it, and holds no wallet key. Without COMMUNITY_BOT_TOKEN it idles.
   community-bot:
     image: goodbuild:latest

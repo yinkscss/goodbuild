@@ -1,5 +1,5 @@
 /**
- * Welcomes (D247): one message per wave of joins, so 30 people joining in a minute get one hello, not 30.
+ * Welcomes (D249): one message per wave of joins, so 30 people joining in a minute get one hello, not 30.
  * The previous welcome is deleted so the group doesn't fill with them.
  */
 import type { Button, TgUser } from "./telegram";
