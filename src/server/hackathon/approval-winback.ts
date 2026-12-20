@@ -8,7 +8,7 @@ import type { Db } from "@/server/db/client";
 import { hackathonApprovals } from "@/server/db/hackathon-schema";
 
 /**
- * D249 win-back: approvals saved before approving became the on-chain tap (or whose tap stopped on GoodBuild's side) never
+ * D250 win-back: approvals saved before approving became the on-chain tap (or whose tap stopped on GoodBuild's side) never
  * reached the GoodDollar Builders board. On 20 Dec 2026, 148 verified people had approved and about 45 had never touched a
  * registered GoodBuild contract any other way. Each of them sees a "Confirm your approvals" card: one `claim("approve")`
  * from their own wallet, checked on Celo by the caller, is attached to their oldest untapped approval, and the first one

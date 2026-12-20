@@ -89,6 +89,62 @@ services:
         condition: service_completed_successfully
     networks: [default, checker]
 
+  # The community bot's own database (D249): Postgres with pgvector for searching the help notes, apart from the
+  # app's database (whose alpine image has no pgvector and isn't swapped). Holds only the notes and bot logs.
+  kb-postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: kb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env.production}
+      POSTGRES_DB: kb
+    volumes:
+      - kb-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U kb -d kb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    mem_limit: 512m
+
+  # The Telegram community helper bot (D249). Long polling: no route in from outside. Reads the app's database,
+  # never writes to it, and holds no wallet key. Without COMMUNITY_BOT_TOKEN it idles.
+  community-bot:
+    image: goodbuild:latest
+    command: ["pnpm", "community-bot"]
+    restart: unless-stopped
+    # Only what the bot needs, not the whole .env.production: no signer keys, no partner secrets.
+    environment:
+      <<: *database
+      KB_DATABASE_URL: postgres://kb:${POSTGRES_PASSWORD}@kb-postgres:5432/kb
+      KB_MODEL_CACHE: /models
+      COMMUNITY_BOT_TOKEN: ${COMMUNITY_BOT_TOKEN:-}
+      COMMUNITY_CHAT_IDS: ${COMMUNITY_CHAT_IDS:-}
+      COMMUNITY_DAILY_REPLY_CAP: ${COMMUNITY_DAILY_REPLY_CAP:-}
+      DEEPSEEK_API_KEY: ${DEEPSEEK_API_KEY:-}
+      TYPESAFE_API_KEY: ${TYPESAFE_API_KEY:-}
+      JEV_MODEL: ${JEV_MODEL:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_SUPPORT_CHAT_ID: ${TELEGRAM_SUPPORT_CHAT_ID:-}
+      CELO_RPC_URL: ${CELO_RPC_URL:-}
+      GAS_WALLET_ADDRESS: ${GAS_WALLET_ADDRESS:-}
+      DAILY_START_NAIRA: ${DAILY_START_NAIRA:-}
+      DAILY_STEP_NAIRA: ${DAILY_STEP_NAIRA:-}
+      DAILY_CAP_NAIRA: ${DAILY_CAP_NAIRA:-}
+      DAILY_CASHOUT_MIN_NAIRA: ${DAILY_CASHOUT_MIN_NAIRA:-}
+      DAILY_BONUS_SHARE_NAIRA: ${DAILY_BONUS_SHARE_NAIRA:-}
+      DAILY_BONUS_FOLLOW_NAIRA: ${DAILY_BONUS_FOLLOW_NAIRA:-}
+    volumes:
+      # The embedding model (about 120 MB) downloads once and is kept across deploys.
+      - kb-models:/models
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      kb-postgres:
+        condition: service_healthy
+    mem_limit: 1g
+    cpus: 1
+
   # The run check's browser (D67). Generated apps run in it, so it gets nothing: no secrets (no
   # env_file), no database (not on the default network) and no internet (its only network is internal).
   # The worker answers every request the page makes from memory.
@@ -106,6 +162,8 @@ services:
 
 volumes:
   postgres-data:
+  kb-data:
+  kb-models:
 
 networks:
   coolify:

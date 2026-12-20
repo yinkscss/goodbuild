@@ -15,6 +15,6 @@ export interface VoteStatus {
   voted: boolean;
   /** Celo couldn't be read, so `verified: false` means "unknown", not "not verified". */
   checkFailed?: boolean;
-  /** D249: the person's own project, which they can't approve, so the Approve tap never opens the wallet for it. */
+  /** D250: the person's own project, which they can't approve, so the Approve tap never opens the wallet for it. */
   ownEntryId?: string | null;
 }

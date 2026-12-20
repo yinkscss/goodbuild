@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     if (approval.success) {
       const db = await getDb();
       const client = publicClientFor(celo.id);
-      // D249: the approval's wallet tap, checked on Celo before anything is saved. Without one (a tap that stopped on
+      // D250: the approval's wallet tap, checked on Celo before anything is saved. Without one (a tap that stopped on
       // GoodBuild's side, or no Claims contract set) the approval is still saved and the win-back card asks again later.
       let txHash: string | null = null;
       const claims = claimsContractFor(celo.id);

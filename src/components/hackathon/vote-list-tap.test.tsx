@@ -4,7 +4,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
 import { VoteList } from "./vote-list";
 
-// D249: approving is the on-chain tap. A "no" in the wallet saves nothing; a tap that stops on our side still saves the
+// D250: approving is the on-chain tap. A "no" in the wallet saves nothing; a tap that stops on our side still saves the
 // approval, without a hash; a confirmed tap is saved with its hash.
 const tap = vi.hoisted(() => vi.fn());
 vi.mock("@/components/credits/use-claim-checkin", async (original) => ({

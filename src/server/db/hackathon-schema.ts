@@ -89,8 +89,8 @@ export const hackathonApprovals = pgTable("hackathon_approvals", {
   entryId: uuid("entry_id").notNull().references(() => hackathonEntries.id, { onDelete: "cascade" }),
   goodidRoot: text("goodid_root").notNull(),
   /**
-   * D249: the approver's `claim("approve")` on GoodBuild's Claims contract, checked on Celo before it is saved. It is what
-   * makes the approval count on the GoodDollar Builders board. Null for approvals from before D249, for judges, and when
+   * D250: the approver's `claim("approve")` on GoodBuild's Claims contract, checked on Celo before it is saved. It is what
+   * makes the approval count on the GoodDollar Builders board. Null for approvals from before D250, for judges, and when
    * the tap stopped on GoodBuild's side (those people are asked again by the win-back card).
    */
   txHash: text("tx_hash"),

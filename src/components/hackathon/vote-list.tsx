@@ -136,7 +136,7 @@ export function VoteList() {
     setError("");
     setNotice("");
     try {
-      // D249: approving is the on-chain tap. Judges approve without one. A "no" in the wallet saves nothing; a tap that
+      // D250: approving is the on-chain tap. Judges approve without one. A "no" in the wallet saves nothing; a tap that
       // stops on GoodBuild's side (a fee we couldn't cover, a timeout) still saves the approval, and the card below asks again.
       // The server's own refusals first, so nobody confirms in their wallet and then hears "you can't".
       if (status.max - status.used <= 0) throw new Error(`You’ve used all ${status.max} of your approvals.`);
@@ -215,7 +215,7 @@ export function VoteList() {
   return (
     <div>
       {/* D244: the welcome-back check-in where approvers actually are, not only on /home. Gives way to the approval prompt. */}
-      {/* D249: approvals saved without their on-chain tap first; otherwise D244's welcome-back check-in. */}
+      {/* D250: approvals saved without their on-chain tap first; otherwise D244's welcome-back check-in. */}
       {!approvedThisVisit && (
         <div className="mb-4 empty:hidden">
           <ConfirmOrCheckIn checkIn={<CheckInCard />} />

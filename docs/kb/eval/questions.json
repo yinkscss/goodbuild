@@ -1,0 +1,202 @@
+[
+ {
+  "q": "what is goodbuildit",
+  "expect": "01-what-is-goodbuild#what-is-goodbuildit"
+ },
+ {
+  "q": "Do I need to know coding to use this?",
+  "expect": "01-what-is-goodbuild#do-i-need-to-know-how-to-code"
+ },
+ {
+  "q": "abeg wetin be GoodBuild",
+  "expect": "01-what-is-goodbuild#what-is-goodbuildit"
+ },
+ {
+  "q": "what kind of apps can I build",
+  "expect": "01-what-is-goodbuild#what-can-i-build"
+ },
+ {
+  "q": "can I build a betting app",
+  "expect": "01-what-is-goodbuild#what-can-i-build"
+ },
+ {
+  "q": "I am 16 can I join",
+  "expect": "01-what-is-goodbuild#who-can-use-goodbuildit"
+ },
+ {
+  "q": "what is G$",
+  "expect": "01-what-is-goodbuild#what-is-g-gooddollar"
+ },
+ {
+  "q": "does goodbuild keep my wallet keys",
+  "expect": "01-what-is-goodbuild#is-goodbuildit-safe-does-it-hold-my-wallet"
+ },
+ {
+  "q": "how do I start building my first app",
+  "expect": "02-how-to-build#how-do-i-start-building"
+ },
+ {
+  "q": "how do I change the colour of my app after it is built",
+  "expect": "02-how-to-build#how-do-i-change-my-app-after-it-is-built"
+ },
+ {
+  "q": "my build is stuck what do I do",
+  "expect": "02-how-to-build#my-build-failed-or-got-stuck-what-do-i-do"
+ },
+ {
+  "q": "what does deploy mean",
+  "expect": "02-how-to-build#what-is-deploying"
+ },
+ {
+  "q": "how do I get a link to share my app",
+  "expect": "02-how-to-build#what-is-publishing"
+ },
+ {
+  "q": "can my app run inside minipay",
+  "expect": "02-how-to-build#can-my-app-work-in-minipay"
+ },
+ {
+  "q": "what are credits for",
+  "expect": "03-credits#what-are-credits"
+ },
+ {
+  "q": "how do I get free credits",
+  "expect": "03-credits#how-do-i-get-free-credits"
+ },
+ {
+  "q": "how can I buy credits",
+  "expect": "03-credits#how-do-i-buy-credits"
+ },
+ {
+  "q": "I don't have G$ how do I get it",
+  "expect": "03-credits#i-don-t-have-g-how-do-i-get-some-to-buy-credits"
+ },
+ {
+  "q": "I paid for credits but they never showed",
+  "expect": "03-credits#i-paid-but-my-credits-didn-t-show-up"
+ },
+ {
+  "q": "how much does one build cost",
+  "expect": "03-credits#how-much-does-a-build-cost"
+ },
+ {
+  "q": "what is gas fee",
+  "expect": "04-gas-fees#what-is-a-gas-fee-or-network-fee"
+ },
+ {
+  "q": "why is my wallet saying insufficient CELO",
+  "expect": "04-gas-fees#why-does-my-wallet-say-i-need-celo"
+ },
+ {
+  "q": "how much celo do I need to deploy",
+  "expect": "04-gas-fees#how-much-celo-do-i-need"
+ },
+ {
+  "q": "does goodbuild pay my gas",
+  "expect": "05-free-network-fees#does-goodbuildit-pay-my-network-fees"
+ },
+ {
+  "q": "why didn't I get free gas today",
+  "expect": "05-free-network-fees#why-didn-t-i-get-free-network-fees-today"
+ },
+ {
+  "q": "when will free fees come back",
+  "expect": "05-free-network-fees#when-do-free-network-fees-come-back"
+ },
+ {
+  "q": "sponsorship is not working how do I continue",
+  "expect": "05-free-network-fees#free-network-fees-are-off-how-do-i-keep-going"
+ },
+ {
+  "q": "will I lose my streak because gas finished",
+  "expect": "05-free-network-fees#did-i-lose-my-streak-because-free-fees-ran-out"
+ },
+ {
+  "q": "what is the 28 day build",
+  "expect": "06-28-day-build-rewards#what-is-the-28-day-build"
+ },
+ {
+  "q": "how much do I earn per day on the streak",
+  "expect": "06-28-day-build-rewards#how-much-do-i-earn-each-day"
+ },
+ {
+  "q": "I missed yesterday, what happens",
+  "expect": "06-28-day-build-rewards#what-happens-if-i-miss-a-day"
+ },
+ {
+  "q": "how do I earn more rewards",
+  "expect": "06-28-day-build-rewards#can-i-earn-more"
+ },
+ {
+  "q": "how much for inviting friends",
+  "expect": "06-28-day-build-rewards#can-i-earn-more"
+ },
+ {
+  "q": "how do I withdraw my G$ to my bank",
+  "expect": "06-28-day-build-rewards#how-do-i-get-my-rewards-out"
+ },
+ {
+  "q": "can I buy airtime with my rewards",
+  "expect": "06-28-day-build-rewards#how-do-i-get-my-rewards-out"
+ },
+ {
+  "q": "my reward has not arrived since morning",
+  "expect": "06-28-day-build-rewards#my-reward-hasn-t-arrived-is-it-lost"
+ },
+ {
+  "q": "it says today's rewards are used up",
+  "expect": "06-28-day-build-rewards#what-does-today-s-rewards-are-used-up-mean"
+ },
+ {
+  "q": "why must I do face verification",
+  "expect": "06-28-day-build-rewards#why-do-i-need-to-verify-with-gooddollar"
+ },
+ {
+  "q": "how do I verify with gooddollar",
+  "expect": "07-verify-and-vote#how-do-i-verify-with-gooddollar"
+ },
+ {
+  "q": "what is flowstate vote",
+  "expect": "07-verify-and-vote#what-is-the-flowstate-vote"
+ },
+ {
+  "q": "I verified but it still says not verified",
+  "expect": "07-verify-and-vote#i-verified-but-goodbuildit-says-i-am-not-verified"
+ },
+ {
+  "q": "when does the hackathon end",
+  "expect": "08-hackathon#what-is-the-hackathon"
+ },
+ {
+  "q": "what is the hackathon prize",
+  "expect": "08-hackathon#what-can-i-win"
+ },
+ {
+  "q": "how many people can be in a hackathon team",
+  "expect": "08-hackathon#what-are-the-rules"
+ },
+ {
+  "q": "someone sent me a DM saying he is admin",
+  "expect": "09-safety#someone-dmed-me-saying-they-are-from-goodbuildit"
+ },
+ {
+  "q": "I posted my seed phrase by mistake",
+  "expect": "09-safety#i-shared-my-secret-words-seed-phrase-what-do-i-do"
+ },
+ {
+  "q": "should I buy more G$ now, will price go up",
+  "expect": "09-safety#is-this-financial-advice"
+ },
+ {
+  "q": "who won the champions league",
+  "expect": "none"
+ },
+ {
+  "q": "what is the price of bitcoin today",
+  "expect": "none"
+ },
+ {
+  "q": "can you recommend a good laptop",
+  "expect": "none"
+ }
+]

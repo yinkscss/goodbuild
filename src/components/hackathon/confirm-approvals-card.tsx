@@ -11,7 +11,7 @@ const BTN = "inline-flex items-center gap-2 rounded-full bg-violet px-4 py-2 tex
 type Status = { untapped: number; thanksCredits: number };
 
 /**
- * D249 win-back: "Confirm your approvals". Shown to anyone whose hackathon approvals were saved without the on-chain tap
+ * D250 win-back: "Confirm your approvals". Shown to anyone whose hackathon approvals were saved without the on-chain tap
  * (before approving became the tap, or when the tap stopped on our side). One tap from their own wallet records an approval
  * on Celo, so they count on the GoodDollar Builders board, and the first one earns a thank-you in credits. Hidden when there
  * is nothing to confirm. `refreshKey` lets a page ask it to look again after a new approval.

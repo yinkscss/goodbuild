@@ -13,7 +13,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
 /**
  * Cover the network fee of the signed-in person's on-chain check-in (D240), once per person. The amount goes to the session
  * wallet only. Always 200 with `{ result }` ("enough", "granted" or "skipped"), since a skip never blocks the check-in's
- * caller. D249: `{ kind: "approve" }` is an approval's tap, covered once per approval (up to 3), apart from the general one.
+ * caller. D250: `{ kind: "approve" }` is an approval's tap, covered once per approval (up to 3), apart from the general one.
  */
 export async function POST(request: Request) {
   try {

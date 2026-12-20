@@ -5,7 +5,7 @@ import { approveTapPlanKey } from "@/server/gas-grant/checkin-grant";
 
 import { APPROVE_KIND, CLAIM_ABI, checkApprovalTap, claimsContractFor, isTxHash, type TapReader } from "./approval-tap";
 
-// D249: an approval is saved with its tap only when the tap is really on Celo, from this wallet, to our Claims contract.
+// D250: an approval is saved with its tap only when the tap is really on Celo, from this wallet, to our Claims contract.
 const CLAIMS = "0x1111111111111111111111111111111111111111" as Address;
 const WALLET = "0xAbCdEf0000000000000000000000000000000001" as Address;
 const HASH = `0x${"ab".repeat(32)}` as Hex;

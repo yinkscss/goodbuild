@@ -1,9 +1,9 @@
 import { decodeFunctionData, keccak256, toBytes, type Address, type Hex } from "viem";
 
 /**
- * D249: approving a hackathon project is the on-chain check-in. The approver's own wallet sends `claim("approve")` to
+ * D250: approving a hackathon project is the on-chain check-in. The approver's own wallet sends `claim("approve")` to
  * GoodBuild's Claims contract (D192), so every approval is a verified person's transaction to a registered GoodBuild
- * address, which is what the GoodDollar Builders board counts. Before D249 an approval lived only in GoodBuild's database
+ * address, which is what the GoodDollar Builders board counts. Before D250 an approval lived only in GoodBuild's database
  * and the tap was an optional card after it (D244), which 7 of 21 approvers pressed.
  *
  * The server never takes the browser's word for it: the transaction must be mined and successful, from the approver's

@@ -86,7 +86,7 @@ async function checkInNeed(reader: { getBlock(args: { blockTag: "latest" }): Pro
 
 /** Ask GoodBuild to cover the check-in's fee (D240): once per person, mainnet only. True when the wallet now has it. */
 async function coverFee(kind: CheckInKind): Promise<boolean> {
-  // D249: an approval's tap says so, because each of a person's approvals may need its own fee covered.
+  // D250: an approval's tap says so, because each of a person's approvals may need its own fee covered.
   const res = await fetch("/api/credits/checkin-gas", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind }) }).catch(() => null);
   const body = res?.ok ? ((await res.json().catch(() => ({}))) as { result?: string }) : {};
   return body.result === "granted" || body.result === "enough";
@@ -105,7 +105,7 @@ export function useClaimCheckIn() {
 }
 
 /**
- * How a check-in ended, for callers that need more than yes or no (D249): the confirmed transaction's hash, or whether the
+ * How a check-in ended, for callers that need more than yes or no (D250): the confirmed transaction's hash, or whether the
  * person said no in their wallet (`refused`) or it stopped on GoodBuild's side (a fee we couldn't cover, a timeout).
  */
 export type ClaimTapResult = { ok: true; hash: `0x${string}` } | { ok: false; refused: boolean; step: CheckInStep };

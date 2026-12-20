@@ -216,7 +216,7 @@ export async function approveEntry(
   entryId: string,
   readRoot: (wallet: Address) => Promise<Address | null>,
   now = new Date(),
-  /** D249: the approver's `claim("approve")`, already checked on Celo by the caller (approval-tap.ts). */
+  /** D250: the approver's `claim("approve")`, already checked on Celo by the caller (approval-tap.ts). */
   txHash: string | null = null,
 ) {
   if (now >= HACKATHON_CLOSE)

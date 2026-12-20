@@ -30,7 +30,7 @@ export default function HomePage() {
         <div className="mb-8 empty:hidden">
           <FreeCreditsCard welcomeOnly />
         </div>
-        {/* D249: hackathon approvals never recorded on Celo; otherwise D240's one check-in for people never counted. */}
+        {/* D250: hackathon approvals never recorded on Celo; otherwise D240's one check-in for people never counted. */}
         <div className="mb-8 empty:hidden">
           <ConfirmOrCheckIn checkIn={<CheckInCard />} />
         </div>

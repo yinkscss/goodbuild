@@ -9,7 +9,7 @@ import { ledgerEntries, users } from "@/server/db/schema";
 import { attachApprovalTap, thanksKey, untappedApprovals } from "./approval-winback";
 import { approveEntry, saveEntry, saveParticipant } from "./community";
 
-// D249: approvals saved without their on-chain tap get one tap each later, and the first earns a thank-you once.
+// D250: approvals saved without their on-chain tap get one tap each later, and the first earns a thank-you once.
 let db: Db;
 beforeEach(async () => {
   db = await createTestDb();

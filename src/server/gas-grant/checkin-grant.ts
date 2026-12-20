@@ -47,7 +47,7 @@ export async function checkInFeeWei(deps: Pick<GrantDeps, "chain">): Promise<big
 }
 
 /**
- * D249: approving a hackathon project is itself a check-in, and a person has up to 3 approvals. Each one may need its own
+ * D250: approving a hackathon project is itself a check-in, and a person has up to 3 approvals. Each one may need its own
  * fee covered, so approvals get their own grants, one per approval slot (`checkin:approve:1` to `:3`), apart from the
  * person's one general check-in grant.
  */

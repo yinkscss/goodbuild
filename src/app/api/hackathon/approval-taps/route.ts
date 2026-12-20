@@ -13,7 +13,7 @@ import type { Address } from "viem";
 const headers = { "Cache-Control": "no-store" };
 
 /**
- * D249 win-back. GET: how many of the signed-in person's approvals have no on-chain tap yet, and the thank-you on offer.
+ * D250 win-back. GET: how many of the signed-in person's approvals have no on-chain tap yet, and the thank-you on offer.
  * POST `{ txHash }`: a `claim("approve")` from their wallet, checked on Celo, attached to their oldest untapped approval.
  */
 export async function GET() {
