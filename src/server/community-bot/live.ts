@@ -1,0 +1,96 @@
+/**
+ * Live facts the bot reads before answering (D247), so numbers that change are never frozen into the notes.
+ * Read-only: the bot never holds a wallet key and never writes to the app's database.
+ */
+import { and, eq, like } from "drizzle-orm";
+import { createPublicClient, formatEther, http, parseEther, type Address } from "viem";
+import { celo } from "viem/chains";
+
+import type { Db } from "@/server/db/client";
+import { gasGrants } from "@/server/db/gas-grant-schema";
+import { appSettings } from "@/server/db/settings-schema";
+import { dailySettings } from "@/server/daily-build/rules";
+import { bonusNaira } from "@/server/daily-build/bonus";
+import { GAS_DEPLOY_GRANTS_KEY } from "@/server/gas-grant/deploy-grant";
+import { grantsEnabled } from "@/server/gas-grant/grant";
+
+/** The gas wallet's public address (D157). Only its balance is read. */
+export const GAS_WALLET: Address = (process.env.GAS_WALLET_ADDRESS as Address) || "0x26B0C612e2073c368557929861D1EB665c5924CB";
+
+/** One top-up (to 0.3 CELO) plus its own fee: below this, nobody can be covered. */
+export const EMPTY_BELOW = parseEther("0.35");
+
+export type FeeState = "on" | "off" | "paused" | "empty";
+
+export interface FeeStatus {
+  state: FeeState;
+  /** Whole CELO left in the gas wallet, or null when it couldn't be read. */
+  celoLeft: number | null;
+}
+
+/** Pure: what free network fees look like for everyone right now. */
+export function feeState(input: { switchOn: boolean; paused: boolean; balanceWei: bigint | null }): FeeState {
+  if (!input.switchOn) return "off";
+  if (input.paused) return "paused";
+  if (input.balanceWei !== null && input.balanceWei < EMPTY_BELOW) return "empty";
+  return "on";
+}
+
+export interface LiveDeps {
+  db: Db;
+  balance: (address: Address) => Promise<bigint>;
+  env?: Record<string, string | undefined>;
+}
+
+export function chainBalance(rpc = process.env.CELO_RPC_URL): LiveDeps["balance"] {
+  const client = createPublicClient({ chain: celo, transport: http(rpc || undefined) });
+  return (address) => client.getBalance({ address });
+}
+
+export async function readFeeStatus(deps: LiveDeps): Promise<FeeStatus> {
+  const [switchOn, pausedRows, balanceWei] = await Promise.all([
+    grantsEnabled(deps.db, GAS_DEPLOY_GRANTS_KEY),
+    // A transfer re-sent three times without landing stops every grant until the owner looks (D236).
+    deps.db.select({ id: gasGrants.id }).from(gasGrants).where(and(eq(gasGrants.status, "signed"), like(gasGrants.error, "%paused"))).limit(1),
+    deps.balance(GAS_WALLET).catch(() => null),
+  ]);
+  return {
+    state: feeState({ switchOn, paused: pausedRows.length > 0, balanceWei }),
+    celoLeft: balanceWei === null ? null : Number(formatEther(balanceWei)),
+  };
+}
+
+/** Plain words for the model and for the group post. Never the wallet balance: that is the owner's business. */
+export function feeFact(s: FeeStatus): string {
+  switch (s.state) {
+    case "on":
+      return "LIVE: Free network fees are ON right now for verified people (each person up to 3 deploy top-ups a day, 10 if they have bought credits; personal counts reset at 1am Nigeria time).";
+    case "off":
+      return "LIVE: Free network fees are switched OFF right now for everyone. People need a little CELO in their own wallet to continue.";
+    case "paused":
+      return "LIVE: Free network fees are PAUSED right now because of a stuck transfer. The team has been told automatically. People can wait, or add a little CELO to their own wallet to continue now.";
+    case "empty":
+      return "LIVE: The free network fee fund is EMPTY right now, so free fees are not available. The team has been told and will refill it. People can wait, or add a little CELO to their own wallet to continue now.";
+  }
+}
+
+export async function rewardsFacts(deps: LiveDeps): Promise<string> {
+  const env = deps.env ?? process.env;
+  const s = dailySettings(env);
+  const [row] = await deps.db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, "daily_rewards")).limit(1);
+  const on = row ? row.value === "on" : false;
+  return [
+    `LIVE: 28-day build pays ₦${s.startNaira} of G$ on day 1, +₦${s.stepNaira} each next streak day, at most ₦${s.capNaira} a day.`,
+    `LIVE: Bonuses: post on X about your build ₦${bonusNaira("share_x", env)} a day; follow on X ₦${bonusNaira("follow_x", env)} once. Cash out opens from ₦${s.cashOutMinNaira}.`,
+    on ? "LIVE: Daily reward payouts are ON." : "LIVE: Daily reward payouts are PAUSED right now; earned rewards wait and are paid later, nothing is lost.",
+  ].join("\n");
+}
+
+/** Which live facts a question needs. Cheap word check; extra facts never hurt, missing ones do. */
+export function needsLive(question: string): { fees: boolean; rewards: boolean } {
+  const q = question.toLowerCase();
+  return {
+    fees: /\b(gas|fee|fees|celo|sponsor|free fee|network|deploy|top.?up|grant)\b/.test(q),
+    rewards: /\b(reward|streak|earn|naira|₦|cash ?out|payout|paid|bonus|28|daily|airtime|referr|invite)\b/.test(q),
+  };
+}
