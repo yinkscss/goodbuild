@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Set one value in the server's .env.production and restart web (worker too with --worker).
+# Set one value in the server's .env.production and restart web (worker too with --worker; only the community bot with --bot).
 # The value is read from stdin, so it never appears in a command line, shell history or process list, and is never printed.
 #   pbpaste | deploy/set-env.sh GOODCASH_PUBLISHABLE_KEY
 #   deploy/set-env.sh GOODCASH_SECRET_KEY          (paste at the hidden prompt, then Enter)
 # Needs DEPLOY_HOST (default root@193.181.221.210) and DEPLOY_KEY (default .data/goodbuild-deploy); known_hosts is read from the key's folder.
 set -euo pipefail
-NAME="${1:-}"; RESTART="web"; [ "${2:-}" = "--worker" ] && RESTART="web worker"
-[[ "$NAME" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "Usage: deploy/set-env.sh NAME [--worker]  (value on stdin)"; exit 1; }
+NAME="${1:-}"; RESTART="web"; [ "${2:-}" = "--worker" ] && RESTART="web worker"; [ "${2:-}" = "--bot" ] && RESTART="community-bot"
+[[ "$NAME" =~ ^[A-Z][A-Z0-9_]*$ ]] || { echo "Usage: deploy/set-env.sh NAME [--worker|--bot]  (value on stdin)"; exit 1; }
 if [ -t 0 ]; then read -r -s -p "Paste $NAME (hidden), then Enter: " VALUE; echo; else VALUE="$(cat)"; fi
 VALUE="$(printf '%s' "$VALUE" | tr -d '\r\n')"
 [[ "$VALUE" =~ ^[A-Za-z0-9_.:/+=@-]+$ ]] || { echo "That doesn't look like a plain key (empty, or it has spaces or quotes). Nothing was changed."; exit 1; }

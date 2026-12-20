@@ -9,6 +9,8 @@ node_modules
 publish-runtime/node_modules
 publish-runtime.pack.gz
 docs
+# The community bot's help notes are read at runtime (D249).
+!docs/kb
 design
 *.log
 tsconfig.tsbuildinfo
