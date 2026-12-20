@@ -28,8 +28,8 @@ export const CHECKIN_MAX_WEI = BigInt("100000000000000000"); // 0.1 CELO
 export type CheckInGasResult = "enough" | "granted" | "skipped";
 
 /** Top up a fifth above the need, so the browser's own fee read (taken a moment later) still finds enough. */
-export function checkInRule(needWei: bigint): GrantRule {
-  return { reason: "checkin", targetWei: (needWei * BigInt(12)) / BigInt(10), planKey: CHECKIN_PLAN_KEY, dayLimit: CHECKIN_GRANTS_PER_DAY, scope: "everyone", dayBudgetWei: CHECKIN_DAY_BUDGET_WEI };
+export function checkInRule(needWei: bigint, planKey: string = CHECKIN_PLAN_KEY): GrantRule {
+  return { reason: "checkin", targetWei: (needWei * BigInt(12)) / BigInt(10), planKey, dayLimit: CHECKIN_GRANTS_PER_DAY, scope: "everyone", dayBudgetWei: CHECKIN_DAY_BUDGET_WEI };
 }
 
 /** Celo's base fee floor. The browser holds the base fee at no less than this (use-claim-checkin.ts), so the server must too. */
@@ -46,12 +46,20 @@ export async function checkInFeeWei(deps: Pick<GrantDeps, "chain">): Promise<big
   return CHECKIN_GAS * (maxFeePerGas > floorCap ? maxFeePerGas : floorCap);
 }
 
-/** Make sure `user` can pay for one check-in, topping them up once from the gas wallet. Never throws. */
-export async function sponsorCheckIn(db: Db, user: { id: string; wallet: string }, deps: GrantDeps): Promise<{ result: CheckInGasResult; reason?: string }> {
+/**
+ * D250: approving a hackathon project is itself a check-in, and a person has up to 3 approvals. Each one may need its own
+ * fee covered, so approvals get their own grants, one per approval slot (`checkin:approve:1` to `:3`), apart from the
+ * person's one general check-in grant.
+ */
+export const APPROVE_TAP_GRANTS = 3;
+export const approveTapPlanKey = (slot: number) => `${CHECKIN_PLAN_KEY}:approve:${Math.min(Math.max(1, Math.floor(slot)), APPROVE_TAP_GRANTS)}`;
+
+/** Make sure `user` can pay for one check-in, topping them up once from the gas wallet (once per plan key). Never throws. */
+export async function sponsorCheckIn(db: Db, user: { id: string; wallet: string }, deps: GrantDeps, planKey: string = CHECKIN_PLAN_KEY): Promise<{ result: CheckInGasResult; reason?: string }> {
   try {
     const need = await checkInFeeWei(deps);
     if (need > CHECKIN_MAX_WEI) return { result: "skipped", reason: "too_expensive" };
-    const outcome = await ensureGas(db, { id: user.id, wallet: user.wallet as Address }, need, "checkin", { ...deps, waitMs: deps.waitMs ?? 20_000 }, checkInRule(need));
+    const outcome = await ensureGas(db, { id: user.id, wallet: user.wallet as Address }, need, "checkin", { ...deps, waitMs: deps.waitMs ?? 20_000 }, checkInRule(need, planKey));
     return { result: outcome.kind === "enough" ? "enough" : "granted" };
   } catch (error) {
     const reason = error instanceof GasGrantError ? error.code : "error";

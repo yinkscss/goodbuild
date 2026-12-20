@@ -215,7 +215,9 @@ export async function approveEntry(
   user: Actor,
   entryId: string,
   readRoot: (wallet: Address) => Promise<Address | null>,
-  now = new Date()
+  now = new Date(),
+  /** D250: the approver's `claim("approve")`, already checked on Celo by the caller (approval-tap.ts). */
+  txHash: string | null = null,
 ) {
   if (now >= HACKATHON_CLOSE)
     throw new CommunityError("Approvals are closed.", 410);
@@ -266,9 +268,13 @@ export async function approveEntry(
         `You've used all ${max} of your approvals.`,
         403,
       );
+    if (txHash) {
+      const [used] = await tx.select({ id: hackathonApprovals.id }).from(hackathonApprovals).where(eq(hackathonApprovals.txHash, txHash.toLowerCase())).limit(1);
+      if (used) throw new CommunityError("That wallet tap was already used for an approval. Tap Approve again.", 409);
+    }
     await tx
       .insert(hackathonApprovals)
-      .values({ entryId, goodidRoot: person });
+      .values({ entryId, goodidRoot: person, txHash: txHash?.toLowerCase() ?? null });
     mine.push(entryId);
     return {
       approved: true,
@@ -350,9 +356,14 @@ export async function voteStatus(
   const voted = await hasVoted(db, user.id);
   if (!root && !judge) return { ...empty, voted, ...(checkFailed ? { checkFailed } : {}) };
   const entryIds = await approvedEntryIds(db, await approvalKeys(db, user, root, judge));
+  const [own] = await db
+    .select({ id: hackathonEntries.id })
+    .from(hackathonEntries)
+    .where(and(eq(hackathonEntries.userId, user.id), eq(hackathonEntries.hackathon, HACKATHON_ID)))
+    .limit(1);
   // Someone who approved in more than one of the merged hackathons (D170) can hold more than the cap;
   // they keep those approvals, add no new ones, and never see more than the cap used.
-  return { ...empty, verified: Boolean(root), voted, entryIds, used: Math.min(entryIds.length, empty.max) };
+  return { ...empty, verified: Boolean(root), voted, entryIds, used: Math.min(entryIds.length, empty.max), ownEntryId: own?.id ?? null };
 }
 
 function csvCell(value: unknown) {

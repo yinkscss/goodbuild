@@ -14,6 +14,7 @@ import {
   saveEntry,
 } from "@/server/hackathon/community";
 import { payHackathonBonusAfterEntry } from "@/server/daily-build/runtime";
+import { checkApprovalTap, claimsContractFor, isTxHash } from "@/server/hackathon/approval-tap";
 import { withRankMoves } from "@/server/hackathon/ranks";
 const headers = { "Cache-Control": "no-store" };
 export async function GET(request: Request) {
@@ -35,16 +36,31 @@ export async function POST(request: Request) {
   try {
     const s = await requireSession();
     const body = await request.json().catch(() => null);
-    const approval = z.object({ entryId: z.uuid() }).safeParse(body);
+    const approval = z.object({ entryId: z.uuid(), txHash: z.string().optional() }).safeParse(body);
     if (approval.success) {
       const db = await getDb();
+      const client = publicClientFor(celo.id);
+      // D250: the approval's wallet tap, checked on Celo before anything is saved. Without one (a tap that stopped on
+      // GoodBuild's side, or no Claims contract set) the approval is still saved and the win-back card asks again later.
+      let txHash: string | null = null;
+      const claims = claimsContractFor(celo.id);
+      if (claims && approval.data.txHash !== undefined) {
+        if (!isTxHash(approval.data.txHash)) return NextResponse.json({ message: "That wallet tap didn’t look right. Tap Approve again." }, { status: 400, headers });
+        const check = await checkApprovalTap(client, approval.data.txHash, [s.user.wallet], claims);
+        // A tap that isn't a claim("approve") to our contract is refused. Anything else (our node behind, a different
+        // wallet of theirs, a revert) saves the approval without the hash: our side never costs an approval, and the
+        // confirm card asks them again.
+        if (!check.ok && (check.reason === "wrong_contract" || check.reason === "wrong_call")) return NextResponse.json({ message: "That wallet tap wasn’t an approval. Tap Approve again." }, { status: 400, headers });
+        if (check.ok) txHash = approval.data.txHash;
+      }
       return NextResponse.json(
         await approveEntry(
           db,
           s.user,
           approval.data.entryId,
-          recordingRootReader(db, s.user, publicClientFor(celo.id)),
+          recordingRootReader(db, s.user, client),
           new Date(),
+          txHash,
         ),
         { headers },
       );
