@@ -80,7 +80,7 @@ export async function walletReport(db: Db, wallet: string, now = new Date()): Pr
         .from(dailyCompletions)
         .leftJoin(dailyRewards, and(eq(dailyRewards.completionId, dailyCompletions.id), eq(dailyRewards.kind, "day")))
         .where(and(or(eq(dailyCompletions.wallet, w), eq(dailyCompletions.root, w)), gte(dailyCompletions.createdAt, since)))
-        .orderBy(desc(dailyCompletions.createdAt))
+        .orderBy(desc(dailyCompletions.gdDay), desc(dailyCompletions.createdAt))
         .limit(DAYS_BACK + 2),
       tx
         .select({ kind: dailyRewards.kind, gdDay: dailyRewards.gdDay, status: dailyRewards.status, error: dailyRewards.error, naira: dailyRewards.naira, txHash: dailyRewards.txHash, createdAt: dailyRewards.createdAt })
