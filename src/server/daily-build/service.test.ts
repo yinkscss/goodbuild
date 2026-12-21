@@ -20,9 +20,10 @@ import { dailyCatalogFor } from "./catalog";
 import { dailyModuleFiles } from "./contract-modules";
 import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayAllHeld, repayCapSkipped, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
+import { addDays, dailySettings, inRewardWindow } from "./rules";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
-const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
+const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY, DAILY_REWARD_WINDOW: "off" };
 const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
 const day = (n: number) => new Date(Date.UTC(2026, 11, 7 + n, 13, 0, 0)); // after GoodDollar's day starts at noon UTC
 
@@ -314,6 +315,75 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id));
       expect(rows).toHaveLength(1);
       expect(rows[0].status).toBe("confirmed");
+    });
+
+    describe("the reward window (D258)", () => {
+      const WENV = { ...ENV, DAILY_REWARD_WINDOW: "on", DAILY_REWARD_WINDOW_FROM: "2026-01-01" };
+      const topped = () => ({ ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(10) ** BigInt(24) }) });
+      const on = () => db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });
+      const at = (gdDay: string, utc: string) => new Date(`${gdDay}T${utc}Z`);
+      /** Another day for the same person, built at `finishedAt`. */
+      async function laterDay(c: { userId: string; root: string; wallet: string }, gdDay: string, finishedAt: Date) {
+        const [row] = await db.insert(dailyCompletions).values({ userId: c.userId, root: c.root, gdDay, day: 9, wallet: c.wallet, txHash: hash(), streak: 1, finishedAt }).returning();
+        return row;
+      }
+
+      it("judges by when the build landed: 1:00 to 2:30 p.m. Lagos is full, later is owed ₦100 and never swept", async () => {
+        await on();
+        const c = await counted();
+        await db.update(dailyCompletions).set({ finishedAt: at(c.gdDay, "15:00:00") }).where(eq(dailyCompletions.id, c.id));
+        expect(await payDay(db, c.id, { signer: rewardSigner, chain: topped(), price: async () => 0.153, env: WENV })).toMatchObject({ status: "skipped", reason: "outside_window" });
+        const [row] = await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id));
+        expect(row).toMatchObject({ status: "skipped", error: "outside_window", naira: 100 });
+        // The streak still counts.
+        expect((await dailyStatus(db, c.userId, at(c.gdDay, "16:00:00"), WENV))).toMatchObject({ doneToday: true, owedNaira: 100, heldBefore: 0 });
+        // A top-up never pays it in full.
+        const ch = topped();
+        await repayAllHeld(db, { signer: rewardSigner, chain: ch, price: async () => 0.153, env: WENV });
+        expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id)))[0].status).toBe("skipped");
+        // Built at 1:40 p.m. Lagos the next day: the full day plus the ₦100, with no UBI taken off the ₦100.
+        const next = await laterDay(c, addDays(c.gdDay, 1), at(addDays(c.gdDay, 1), "12:40:00"));
+        const r = await payDay(db, next.id, { signer: rewardSigner, chain: topped(), price: async () => 0.153, env: WENV });
+        expect(r).toMatchObject({ status: "confirmed", amountGd: 1508 + 654 });
+        expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id)))[0].error).toBe("stipend_paid");
+        expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, next.id)))[0].naira).toBe(350);
+      });
+
+      it("ends at 2:30 p.m. Lagos exactly, and is off before its first day", async () => {
+        const s = dailySettings(WENV);
+        expect(inRewardWindow("2026-12-22", at("2026-12-22", "12:00:00"), s)).toBe(true);
+        expect(inRewardWindow("2026-12-22", at("2026-12-22", "13:29:59"), s)).toBe(true);
+        expect(inRewardWindow("2026-12-22", at("2026-12-22", "13:30:00"), s)).toBe(false);
+        expect(inRewardWindow("2026-12-22", at("2026-12-23", "11:00:00"), s)).toBe(false);
+        expect(inRewardWindow("2026-12-20", at("2026-12-20", "20:00:00"), dailySettings({}))).toBe(true);
+        expect(inRewardWindow("2026-12-22", at("2026-12-22", "20:00:00"), dailySettings({ DAILY_REWARD_WINDOW: "off" }))).toBe(true);
+      });
+
+      it("adds ₦100 for each reward held before the window, and a held in-window day keeps them until it is paid", async () => {
+        await on();
+        const c = await counted();
+        for (const k of [1, 2]) await db.insert(dailyRewards).values({ idempotencyKey: `test:${hash()}`, userId: c.userId, root: c.root, gdDay: addDays(c.gdDay, -k), wallet: c.wallet, naira: 100, amountWei: "0", ngnPerGd: "0", status: "skipped", error: "held_stipend" });
+        // The sweep never pays them.
+        await repayAllHeld(db, { signer: rewardSigner, chain: topped(), price: async () => 0.153, env: WENV });
+        expect((await dailyStatus(db, c.userId, at(c.gdDay, "12:10:00"), WENV))).toMatchObject({ owedNaira: 200, heldBefore: 2 });
+        // In the window but the wallet is short: held in full, and the ₦200 isn't used up.
+        const short = { ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(0) }) };
+        expect(await payDay(db, c.id, { signer: rewardSigner, chain: short, price: async () => 0.153, env: WENV })).toMatchObject({ reason: "wallet_low" });
+        expect((await dailyStatus(db, c.userId, at(c.gdDay, "12:10:00"), WENV)).owedNaira).toBe(200);
+        // Paid after a top-up, hours later: still the full day (it was built in the window) plus the ₦200, once.
+        const [paid] = await repayCapSkipped(db, c.userId, { signer: rewardSigner, chain: topped(), price: async () => 0.153, env: WENV });
+        expect(paid).toMatchObject({ status: "confirmed", amountGd: 1508 + 1307 });
+        expect((await dailyStatus(db, c.userId, at(c.gdDay, "12:10:00"), WENV)).owedNaira).toBe(0);
+      });
+
+      it("carries at most the payout's owed limit, and the rest waits for the next in-window day", async () => {
+        await on();
+        const c = await counted();
+        for (const k of [1, 2, 3]) await db.insert(dailyRewards).values({ idempotencyKey: `test:${hash()}`, userId: c.userId, root: c.root, gdDay: addDays(c.gdDay, -k), wallet: c.wallet, naira: 100, amountWei: "0", ngnPerGd: "0", status: "skipped", error: "outside_window" });
+        const r = await payDay(db, c.id, { signer: rewardSigner, chain: topped(), price: async () => 0.153, env: { ...WENV, DAILY_STIPEND_MAX_NAIRA: "200" } });
+        expect(r).toMatchObject({ status: "confirmed", amountGd: 1508 + 1307 });
+        expect((await dailyStatus(db, c.userId, at(c.gdDay, "12:10:00"), WENV)).owedNaira).toBe(100);
+      });
     });
   });
 

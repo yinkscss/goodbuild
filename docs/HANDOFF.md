@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The reward window (21 Dec 2026, D258, branch `claude/reward-window`)
+- `rules.ts` (`rewardWindow`, `inRewardWindow`, window and stipend settings), `service.ts` (`payDay` judges the window and carries owed ₦100s, `OWED_REASONS`, `dailyStatus` returns `window`, `owedNaira`, `heldBefore`), migration `0056` (adds `finished_at`, converts held rewards to ₦100), `reward-window.tsx` (card and live line), bot `rewards-check.ts`/`live.ts`, `docs/kb/06`.
+- Tests: `service.test.ts` ("the reward window"). Preview: `/dev/preview?daily=home-window|window|window-closed`.
+- **Not verified:** a real in-window payout carrying owed ₦100s on mainnet.
+
 ## Contracts and apps send every tap through GoodBuildTap (21 Dec 2026, D257, branch `claude/tap-templates`)
 - `contract-templates.ts` (new `GoodBuildContext.sol`, every template inherits it and uses `_msgSender()`), the 28 products' contracts (`daily-builds/*.ts`), `checks.ts` (refuses `msg.sender` for "who is calling" in template contracts), `prompt.ts` (contract rules), `runner.ts` (every contract project gets GoodBuildContext), `wallet-template.ts` (`routed()`: `writeContract` goes through tap when the app trusts it), `kits/game-blocks.ts`. `contract-abis.json` regenerated.
 - Tests: `src/server/tap/tap-templates.test.ts` (a GoodPoll contract on a chain with Celo's id: a tap is the person, no posing as someone else, other chains trust nobody, the build refuses `msg.sender`). Daily-build, agent and deploy suites pass except `pointer.test.ts` "masters.json stays in step", which passes once the new masters are listed.

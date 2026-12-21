@@ -61,6 +61,10 @@ const STATES: Record<string, DailyJson> = {
   deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "grow", label: "Grow", line: "Grow quests open soon. Today, build this one to keep your streak.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
   finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(28) }),
   unverified: dataFor({ verified: false, streak: 0, nextDay: 1, position: 1, quest: null, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
+  /** The reward window (D258): open now, with two rewards held before it (the apology card shows +₦200). */
+  window: dataFor({ window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, stipendNaira: 100, owedNaira: 200, heldBefore: 2 }),
+  /** The reward window, closed for today, for someone with nothing held: the new-times card. */
+  "window-closed": dataFor({ window: { opensAt: new Date(Date.now() - 4 * 3600_000).toISOString(), closesAt: new Date(Date.now() - 150 * 60_000).toISOString() }, stipendNaira: 100, owedNaira: 0, heldBefore: 0 }),
   fresh: dataFor({ streak: 0, nextDay: 4, position: 1, quest: { type: "ship", label: "Ship", line: "Ship a working app on Celo.", target: null, productId: "p4" }, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
 };
 
@@ -77,6 +81,10 @@ export function DailyPreview({ state: raw }: { state: string }) {
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
         <TodayBuildCard initial={STATES.path} />
         <h1 className="display mt-8 text-[36px] font-extrabold">What are we building today?</h1>
+      </div>
+    ) : state === "home-window" ? (
+      <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
+        <TodayBuildCard initial={STATES.window} />
       </div>
     ) : state === "home-saved" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>

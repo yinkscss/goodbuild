@@ -38,7 +38,7 @@ import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterE
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
-import { dailyBuildEnabled, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
+import { dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
  * The 28-day build (D196, D197). The chain decides: a day counts only after the person's own `GoodBuildDaily.complete`
@@ -153,6 +153,15 @@ export interface DailyStatus {
   /** The live 28-day app the share post is about (the latest), or null when none is live. */
   shareApp: { name: string; url: string } | null;
   cashOutMinNaira: number;
+  /**
+   * The reward window (D258): today's window (ISO times), or null when the rule is off. A day pays in full only if the
+   * build finishes inside it; otherwise the streak counts and ₦`stipendNaira` is added to the next in-window reward.
+   */
+  window: { opensAt: string; closesAt: string } | null;
+  stipendNaira: number;
+  /** Naira waiting to be added to this person's next in-window reward, and how many of those were rewards held before D258. */
+  owedNaira: number;
+  heldBefore: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
 
@@ -174,6 +183,8 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
       })();
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
+  const owed = root ? await db.select({ naira: dailyRewards.naira, error: dailyRewards.error }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS))) : [];
+  const win = rewardWindow(today, s);
   return {
     enabled: dailyBuildEnabled(env),
     verified: Boolean(root),
@@ -196,6 +207,10 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     shareApp: root ? await latestLiveDailyApp(db, userId) : null,
     hackathonPaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:hackathon_post:${root}:${today}`)).limit(1))[0]) : false,
     cashOutMinNaira: s.cashOutMinNaira,
+    window: win ? { opensAt: win.opensAt.toISOString(), closesAt: win.closesAt.toISOString() } : null,
+    stipendNaira: s.stipendNaira,
+    owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
+    heldBefore: owed.filter((r) => r.error === "held_stipend").length,
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
   };
 }
@@ -581,7 +596,7 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     const streak = nextStreak(last, today, graceDays(env));
     const [row] = await t
       .insert(dailyCompletions)
-      .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak })
+      .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak, finishedAt: done.at })
       .returning();
     let deploymentId: string | null = null;
     if (tx.predicted && tx.plan && tx.contractName) {
@@ -703,6 +718,13 @@ export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "ch
 export const HELD_REASONS = ["day_cap", "wallet_low"];
 
 /**
+ * Skips that are owed as a small flat amount, added to the person's next in-window reward (D258): a day built outside
+ * the reward window, and a reward held before the window began (migration 0056). Never paid by the held-payout sweep.
+ * Once carried, a row's reason becomes `stipend_paid`.
+ */
+export const OWED_REASONS = ["outside_window", "held_stipend"];
+
+/**
  * True when the rewards wallet can't cover this payout: the G$ itself, or the CELO for its network fee. A payout
  * signed without the fee's CELO is refused by Celo and holds up every later one (8 Dec 2026, D225), so it waits as
  * `wallet_low` instead and is paid on a later try.
@@ -757,17 +779,39 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     // A day the old day limit skipped (D220) is paid now, in place; any other row stands.
     const retry = existing?.status === "skipped" && HELD_REASONS.includes(existing.error ?? "") ? existing : null;
     if (existing && !retry) return { row: existing, fresh: false };
-    const skip = async (reason: string, ngn = "0") => {
+    const skip = async (reason: string, ngn = "0", value = naira) => {
       // A retry that still can't pay leaves the row as it was, so the next try finds it again.
       if (retry) return { row: retry, fresh: false };
-      const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira, amountWei: "0", ngnPerGd: ngn, status: "skipped", error: reason }).returning();
+      const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: value, amountWei: "0", ngnPerGd: ngn, status: "skipped", error: reason }).returning();
       return { row, fresh: false };
     };
     if (!(await settingOn(t, REWARDS_SWITCH))) return skip("rewards_off");
     if (!deps.signer) return skip("no_rewards_key");
+    // D258: a build that finished outside the reward window still counts for the streak, and is owed a small flat
+    // amount, added to the next in-window reward. Judged by when the build landed on Celo, not when this runs.
+    if (!inRewardWindow(c.gdDay, c.finishedAt ?? c.createdAt, s)) {
+      if (retry) {
+        const [row] = await t.update(dailyRewards).set({ naira: s.stipendNaira, error: "outside_window" }).where(eq(dailyRewards.id, retry.id)).returning();
+        return { row, fresh: false };
+      }
+      return skip("outside_window", "0", s.stipendNaira);
+    }
     const price = await deps.price(s);
     if (!price) return skip("no_price");
-    const gd = topUpGd(naira, price, s);
+    // What earlier days are owed (D258), oldest first, up to the most one payout carries. No UBI comes off these.
+    const owedRows = await t
+      .select({ id: dailyRewards.id, naira: dailyRewards.naira })
+      .from(dailyRewards)
+      .where(and(eq(dailyRewards.root, c.root), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS), ne(dailyRewards.idempotencyKey, key)))
+      .orderBy(dailyRewards.createdAt);
+    const carried: string[] = [];
+    let owedNaira = 0;
+    for (const r of owedRows) {
+      if (owedNaira + r.naira > s.stipendMaxNaira) break;
+      owedNaira += r.naira;
+      carried.push(r.id);
+    }
+    const gd = topUpGd(naira, price, s) + (owedNaira > 0 ? Math.round(owedNaira / price) : 0);
     if (gd <= 0) return skip("covered_by_ubi", String(price));
     // No day limit over everyone (D220). A wallet that can't cover this waits instead of sending a transfer that
     // would fail on chain, and the owner hears about it on Telegram (checkRewardsLow).
@@ -777,7 +821,9 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
-    const values = { naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null };
+    const values = { naira: naira + owedNaira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null };
+    // Carried in this same locked transaction, only now that the payout is signed: a held retry never uses them up.
+    if (carried.length) await t.update(dailyRewards).set({ error: "stipend_paid" }).where(inArray(dailyRewards.id, carried));
     const [row] = retry
       ? await t.update(dailyRewards).set(values).where(eq(dailyRewards.id, retry.id)).returning()
       : await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, ...values }).returning();

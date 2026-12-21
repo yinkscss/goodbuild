@@ -15,7 +15,7 @@ import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
 import { claimHackathonPostBonus } from "./hackathon-bonus";
-import { dailyBuildEnabled } from "./rules";
+import { dailyBuildEnabled, dailySettings } from "./rules";
 import { DAILY_ABI, findCompletions, readCompletion } from "./contract";
 import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
@@ -180,7 +180,9 @@ export async function payAndExtras(db: Db, user: { id: string; wallet: string },
   }
   // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
   const extras = await tapExtras(db, user, done, options);
-  return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira: done.naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
+  // Outside the reward window (D258) the day is worth the small flat amount, added to the next in-window reward.
+  const naira = reward.status === "skipped" && reward.reason === "outside_window" ? dailySettings().stipendNaira : done.naira;
+  return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
 }
 
 /** Count a day that is on Celo but was never counted, then pay it (see `recoverDay`). `reply` is what the complete route sends. */

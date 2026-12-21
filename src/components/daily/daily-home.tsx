@@ -9,6 +9,7 @@ import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { ShareRow } from "./bonus-card";
 import { rewardNote } from "./reward-note";
+import { RewardWindowText } from "./reward-window";
 import { CashOutSheet } from "./cash-out";
 import { useCanCashOut } from "./cashout-nudge";
 import { NUDGE } from "@/lib/cashout/cashout-week";
@@ -112,7 +113,7 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
           )}
           {(!data.status.verified || (run.needsVerify && !renewed)) && <VerifyStep onVerified={() => (setRenewed(true), onVerified())} className="mt-6" />}
           <div className="mt-6 flex items-center justify-between text-xs text-grey-600">
-            <span>Free · earns about {naira(data.status.todayNaira)} in G$</span>
+            <span>{data.status.window ? <>Free · <RewardWindowText status={data.status} /></> : `Free · earns about ${naira(data.status.todayNaira)} in G$`}</span>
             <span>Celo</span>
           </div>
           <button

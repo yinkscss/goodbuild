@@ -6,9 +6,10 @@ import { ArrowRight } from "lucide-react";
 import { CASH_OUT_HREF } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
-import { naira, positionOf, timeOf, useDaily, type DailyJson } from "./use-daily";
+import { positionOf, timeOf, useDaily, type DailyJson } from "./use-daily";
 
 /**
  * Home's streak card (D197, D205): the first thing on Home. The streak, today's product and one button. Mount it only
@@ -26,6 +27,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
 
   return (
     <div className={cn("grid min-w-0 grid-cols-1 gap-3", className)}>
+    {status.verified && <RewardRulesCard status={status} />}
     <section aria-label="Your streak" className="grid min-w-0 gap-4 rounded-card bg-surface p-5 shadow-card">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} />}
       <div className="flex min-w-0 items-center gap-4">
@@ -35,7 +37,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
           <p className="mt-1 truncate text-sm font-semibold">
             {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${position} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${position} · ${next.name}` : `Day ${position}`}
           </p>
-          {status.verified && status.nextDay !== null && !status.doneToday && <p className="mt-0.5 truncate text-xs text-grey-600">Worth about {naira(status.todayNaira)} in G$</p>}
+          {status.verified && status.nextDay !== null && !status.doneToday && <RewardWindowLine status={status} className="mt-0.5" />}
         </div>
       </div>
       {!status.verified ? (
