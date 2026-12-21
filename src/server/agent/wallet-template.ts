@@ -1004,11 +1004,11 @@ export async function routed<T extends { address: Address; abi: Abi; functionNam
   const tap = GOODBUILD_TAP[chain.id];
   if (!tap) return args;
   const key = args.address.toLowerCase();
-  if (!trusted.has(key)) trusted.set(key, publicClient.readContract({ address: args.address, abi: TRUSTS_ABI, functionName: "isTrustedForwarder", args: [tap] }).then(Boolean).catch(() => false));
+  if (!trusted.has(key)) trusted.set(key, (publicClient.readContract({ address: args.address, abi: TRUSTS_ABI, functionName: "isTrustedForwarder", args: [tap] } as never) as Promise<unknown>).then(Boolean).catch(() => false));
   if (!(await trusted.get(key))) return args;
   const data = encodeFunctionData({ abi: args.abi, functionName: args.functionName, args: args.args } as never);
   // The app's own errors stay readable: its ABI rides along with GoodBuildTap's.
-  return { ...args, address: tap, abi: [...TAP_ABI, ...args.abi] as Abi, functionName: "tap", args: [args.address, data] };
+  return { ...args, address: tap, abi: [...TAP_ABI, ...args.abi] as Abi, functionName: "tap", args: [args.address, data] } as T;
 }
 
 export async function writeContract(input: {
