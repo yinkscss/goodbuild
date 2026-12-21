@@ -193,7 +193,7 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
     );
   if (friends.length)
     out.push(
-      `👥 ${friends.length === 1 ? "Your Grow day" : `${friends.length} Grow days`} (${friends.map((l) => l.gdDay).join(", ")}) counted for your streak. The G$ (about ₦${sum(friends)}) is paid as soon as enough verified friends join your apps. Open the 28-day build in GoodBuildIt and use "Grow your app" to share your friend link.`,
+      `👥 ${friends.length === 1 ? "Your Grow day" : `${friends.length} Grow days`} (${friends.map((l) => l.gdDay).join(", ")}) counted for your streak. Its G$ is paid as soon as enough verified friends join your apps: the full reward for a day built between 1:00 and 2:30 p.m. Nigeria time, otherwise ₦100 added to your next full reward. Open the 28-day build in GoodBuildIt and use "Grow your app" to share your friend link.`,
     );
   if (carried.length) out.push(`✔️ ₦${sum(carried)} owed from ${carried.map((l) => l.gdDay).join(", ")} was added to a later full reward.`);
   if (lateDays.length) out.push(`⌛ You built on ${lateDays.map((l) => l.gdDay).join(", ")}, but that day's reward hasn't started sending yet. That isn't normal, so I've told the team to look.`);
