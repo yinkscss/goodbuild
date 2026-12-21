@@ -42,6 +42,12 @@ export const compileClaims = () => compileFile("contracts/GoodBuildClaims.sol", 
 export const compileDaily = () => compileFile("contracts/GoodBuildDaily.sol", "GoodBuildDaily");
 /** One-tap cash out (D201): G$ to exactly the USDC Paycrest asked for, in one transaction. */
 export const compileCashout = () => compileFile("contracts/GoodBuildCashout.sol", "GoodBuildCashout");
+/** The tap router (D256): every tap in a GoodBuild app goes through it, so it counts as GoodBuild activity. */
+export const compileTap = () => compileFile("contracts/GoodBuildTap.sol", "GoodBuildTap");
+/** Its fixed address: an upgradeable proxy whose admin is the owner's wallet (D256). */
+export const compileTapProxy = () => compileFile("contracts/GoodBuildTapProxy.sol", "GoodBuildTapProxy");
+/** Test apps for the tap router: one that trusts it, one that doesn't. */
+export const compileTapTestApp = (name) => compileFile("scripts/solidity/goodbuild/TapTestApps.sol", name);
 /** Test stand-ins for the cash out's token, broker and router. */
 export const compileCashoutMock = (name) => compileFile("scripts/solidity/goodbuild/CashoutMocks.sol", name);
 /** The Sepolia stand-in for G$ (ERC-677 transferAndCall, faucet), compiled for tests and the Sepolia rehearsal. */
@@ -64,4 +70,10 @@ if (process.argv[1] === import.meta.filename) {
   const cashout = compileCashout();
   fs.writeFileSync(path.join(root, "contracts/build/GoodBuildCashout.json"), JSON.stringify(cashout));
   console.log(`GoodBuildCashout compiled: ${(cashout.bytecode.length - 2) / 2} bytes`);
+  const tap = compileTap();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildTap.json"), JSON.stringify(tap));
+  console.log(`GoodBuildTap compiled: ${(tap.bytecode.length - 2) / 2} bytes`);
+  const tapProxy = compileTapProxy();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildTapProxy.json"), JSON.stringify(tapProxy));
+  console.log(`GoodBuildTapProxy compiled: ${(tapProxy.bytecode.length - 2) / 2} bytes`);
 }

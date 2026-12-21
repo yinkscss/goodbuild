@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## GoodBuildTap: every app tap goes through a GoodBuild contract (21 Dec 2026, D256, branch `claude/tap-router`)
+- `contracts/GoodBuildTap.sol`, compiled by `scripts/compile-credits.mjs` (`compileTap`), deploy with `scripts/deploy-tap.mjs` (dry run by default; mainnet needs `CONFIRM_MAINNET=yes`). Test apps: `scripts/solidity/goodbuild/TapTestApps.sol`. No migration, nothing in the app uses it yet.
+- Tests: `src/server/tap/tap-contract.test.ts` (7, local EVM: the app sees the person, a direct call still works, no posing as someone else, CELO passes through, errors pass back, refuses apps that don't trust it, tokens, wallets and itself). **Live on Celo:** tap `0x3b13ccd124366de0320ed336c402c0ead5e145ed` (proxy; logic `0x64d6…37b8`; ProxyAdmin `0x943A…E4fa` owned by the owner's admin wallet), exact match on Sourcify (`scripts/verify-tap.mjs`). Checked on mainnet: a test app (`0x67a8e36c149657512133556d5aa2e18b50930c86`) tapped through it saw the real sender, and `Tapped` was emitted (tx `0x257dafe3d56bdbb8f9bd663d964c4f07baa40df424118dc8a45dac7aa47a0674`). **Not verified:** that S5 counts a tap sent to it. **Owner step:** register `0x3b13ccd124366de0320ed336c402c0ead5e145ed` with S5.
+
 ## Pointer masters live on Celo (21 Dec 2026, D254, branch `claude/streak-masters-live`)
 - `src/server/daily-build/masters.json` lists the 4 masters and their pot templates (all exact match on Sourcify). `scripts/daily-masters.ts`: nonce from mined transactions, reads retried at the receipt block. Run `--send` only with `gas_grants` off.
 - **Not verified:** the first real pointer app day (days 1, 7, 9, 13) on mainnet: 45-byte pointer, about 0.3M gas, counted as source-checked on /stats.
