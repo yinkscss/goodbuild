@@ -109,6 +109,17 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
       expect(await releaseGrowDays(db, builder.id, deps())).toEqual([]);
     });
 
+    it("tries a released Grow day again when its payment failed, and leaves it waiting for friends", async () => {
+      const builder = await person();
+      const c = await growDay(builder, "2026-12-28");
+      for (let i = 0; i < 3; i++) await befriend(builder, await person());
+      // Friends are in before the day is paid, but the price can't be read: the row still waits and is tried again.
+      await db.insert(dailyRewards).values({ idempotencyKey: `daily-reward:${builder.root}:2026-12-28`, completionId: c.id, userId: builder.id, root: builder.root, gdDay: "2026-12-28", wallet: builder.wallet, naira: 500, amountWei: "0", ngnPerGd: "0", status: "skipped", error: WAITING_FRIENDS });
+      expect((await releaseGrowDays(db, builder.id, { ...deps(), price: async () => null }))[0]).toMatchObject({ status: "skipped" });
+      expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id)))[0].error).toBe(WAITING_FRIENDS);
+      expect((await releaseGrowDays(db, builder.id, deps()))[0]).toMatchObject({ status: "confirmed" });
+    });
+
     it("pays Grow days before the start day, other quest types, and everything while Grow is off", async () => {
       const early = await person();
       expect((await payDay(db, (await growDay(early, "2026-12-20")).id, deps())).status).toBe("confirmed");

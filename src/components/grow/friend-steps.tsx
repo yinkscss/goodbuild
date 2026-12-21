@@ -116,7 +116,7 @@ export function FriendSteps({ slug, appName, builder }: { slug: string; appName:
           {verify.note && <p role="alert" className="mt-2 text-xs text-danger">{verify.note}</p>}
         </Step>
         <Step n={3} done={status.voted} title="Support GoodBuild" note="One tap on FlowState. It helps GoodBuild keep paying builders.">
-          {status.signedIn && status.verified ? <FlowstateVote label="Support" goodBuildOnly onConfirmed={() => void refresh()} /> : <p className="text-xs text-grey-600">Finish the steps above first.</p>}
+          {status.signedIn && status.verified ? <FlowstateVote label="Support" goodBuildOnly verifyHref={`/f/${slug}`} onConfirmed={() => void refresh()} /> : <p className="text-xs text-grey-600">Finish the steps above first.</p>}
         </Step>
       </ol>
       <button

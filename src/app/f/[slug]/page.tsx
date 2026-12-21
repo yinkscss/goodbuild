@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { connection } from "next/server";
 import { notFound } from "next/navigation";
 import { ArrowUpRight } from "lucide-react";
 
@@ -15,6 +16,7 @@ type Params = { params: Promise<{ slug: string }> };
 
 /** The WhatsApp / X / Telegram preview names the app and the builder who asked. */
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
+  await connection();
   const app = await appForFriends(await getDb(), (await params).slug).catch(() => null);
   const title = app ? `Help ${app.builderName ?? "a builder"} grow ${app.name}` : "Help a GoodBuild builder";
   const description = "Open the app, verify with GoodDollar and count as a real user. It takes two minutes.";
@@ -37,6 +39,7 @@ export default function FriendPage({ params }: Params) {
 }
 
 async function Friend({ params }: Params) {
+  await connection();
   const { slug } = await params;
   const app = await appForFriends(await getDb(), slug);
   if (!app) notFound();
@@ -44,7 +47,7 @@ async function Friend({ params }: Params) {
   const builder = app.builderName ?? "A GoodBuild builder";
   return (
     <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_420px]">
-      <section className="flex flex-col justify-between gap-6 rounded-card bg-surface p-6 shadow-card sm:p-8">
+      <section className="flex flex-col items-start gap-6 self-start rounded-card bg-surface p-6 shadow-card sm:p-8">
         <div>
           <p className="eyebrow">A friend asked for your help</p>
           <h1 className="display mt-3 text-[28px] leading-[.95] font-extrabold break-words text-violet-ink sm:text-[40px]">{app.name}</h1>
