@@ -12,7 +12,7 @@ const CLAIM_ABI = [{ type: "function", name: "claim", stateMutability: "nonpayab
 /** Gas allowed for one check-in, as on the server (`CHECKIN_GAS`, checkin-grant.ts): room for the 30% email wallets add. */
 const CHECKIN_GAS = BigInt(65_000);
 
-export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote";
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote" | "friend";
 export type CheckInStep = "claims" | "chain" | "fee_read" | "fee_cover" | "funding" | "send" | "receipt";
 export type CheckInOutcome = "shown" | "snoozed" | "confirmed" | "refused" | "skipped" | "failed";
 

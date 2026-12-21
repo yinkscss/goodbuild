@@ -31,7 +31,8 @@ export type TapCheck = { ok: true } | { ok: false; reason: "not_found" | "revert
  * Is `hash` a successful `claim("approve")` from one of `wallets` to `claims`? Never throws: a read that fails is
  * not_found. The browser has just seen it mined, but GoodBuild's node can be a block behind, so a missing one is read again.
  */
-export async function checkApprovalTap(reader: TapReader, hash: Hex, wallets: string[], claims: Address, opts: { tries?: number; waitMs?: number } = {}): Promise<TapCheck> {
+export async function checkApprovalTap(reader: TapReader, hash: Hex, wallets: string[], claims: Address, opts: { tries?: number; waitMs?: number; kind?: string } = {}): Promise<TapCheck> {
+  const kind = opts.kind ? keccak256(toBytes(opts.kind)) : APPROVE_KIND;
   const tries = opts.tries ?? 4;
   let tx: Awaited<ReturnType<TapReader["getTransaction"]>> | undefined;
   let receipt: Awaited<ReturnType<TapReader["getTransactionReceipt"]>> | undefined;
@@ -50,7 +51,7 @@ export async function checkApprovalTap(reader: TapReader, hash: Hex, wallets: st
   if (tx.to?.toLowerCase() !== claims.toLowerCase()) return { ok: false, reason: "wrong_contract" };
   try {
     const call = decodeFunctionData({ abi: CLAIM_ABI, data: tx.input });
-    if (call.functionName !== "claim" || call.args[0].toLowerCase() !== APPROVE_KIND.toLowerCase()) return { ok: false, reason: "wrong_call" };
+    if (call.functionName !== "claim" || call.args[0].toLowerCase() !== kind.toLowerCase()) return { ok: false, reason: "wrong_call" };
   } catch {
     return { ok: false, reason: "wrong_call" };
   }

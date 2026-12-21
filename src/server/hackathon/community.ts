@@ -289,7 +289,7 @@ export async function approveEntry(
  * A confirmed FlowState vote, from either record: `flowstate_voters` (D126) or a hackathon signup that
  * was marked "voted" before that table existed and was never copied over.
  */
-async function hasVoted(db: Db, userId: string) {
+export async function hasVoted(db: Db, userId: string) {
   const [row] = await db
     .select({ votedAt: flowstateVoters.votedAt })
     .from(flowstateVoters)

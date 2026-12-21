@@ -1,5 +1,6 @@
 "use client";
 
+import { GrowCard } from "@/components/grow/grow-card";
 import * as React from "react";
 import Link from "next/link";
 import { Dialog as D } from "radix-ui";
@@ -35,6 +36,9 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
       <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
+
+      {/* D258: the Grow quest's share card, once Grow is on. */}
+      <GrowCard />
 
       <BonusCards status={status} onClaimed={onReload} />
 

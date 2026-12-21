@@ -50,6 +50,9 @@ export async function checkInFeeWei(deps: Pick<GrantDeps, "chain">): Promise<big
  */
 export const APPROVE_TAP_GRANTS = 3;
 export const approveTapPlanKey = (slot: number) => `${CHECKIN_PLAN_KEY}:approve:${Math.min(Math.max(1, Math.floor(slot)), APPROVE_TAP_GRANTS)}`;
+/** D258: a friend's tap for a builder's Grow quest is covered once per builder they help, up to 3 (the most one friend counts for). */
+export const FRIEND_TAP_GRANTS = 3;
+export const friendTapPlanKey = (slot: number) => `${CHECKIN_PLAN_KEY}:friend:${Math.min(Math.max(1, Math.floor(slot)), FRIEND_TAP_GRANTS)}`;
 
 /** Make sure `user` can pay for one check-in, topping them up once from the gas wallet (once per plan key). Never throws. */
 export async function sponsorCheckIn(db: Db, user: { id: string; wallet: string }, deps: GrantDeps, planKey: string = CHECKIN_PLAN_KEY): Promise<{ result: CheckInGasResult; reason?: string }> {
