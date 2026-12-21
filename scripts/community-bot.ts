@@ -11,7 +11,9 @@ import { withoutThinking } from "../src/server/agent/vision-model";
 import { CommunityBot, forTheBot } from "../src/server/community-bot/bot";
 import { localEmbedder } from "../src/server/community-bot/embed";
 import { loadNotes } from "../src/server/community-bot/kb";
+import { interpret } from "../src/server/community-bot/interpret";
 import { chainBalance, readFeeStatus, rewardsFacts } from "../src/server/community-bot/live";
+import { payoutHealth, walletReport } from "../src/server/community-bot/rewards-check";
 import { ensureSchema, getState, kbSql, logQuestion, search, setState, syncChunks, takeUnanswered } from "../src/server/community-bot/store";
 import { Telegram } from "../src/server/community-bot/telegram";
 import { getDb } from "../src/server/db/client";
@@ -51,7 +53,10 @@ async function main(token: string) {
     search: (q) => search(sql, q, embedder),
     write: async (system, prompt) => (await generateText({ model, system, prompt, maxOutputTokens: 500, temperature: 0.2 })).text,
     fees: () => readFeeStatus({ db, balance }),
-    rewards: () => rewardsFacts({ db, balance }),
+    rewards: () => rewardsFacts({ db, balance, health: () => payoutHealth(db) }),
+    understand: (text) => interpret(text, async (system, prompt) => (await generateText({ model, system, prompt, maxOutputTokens: 60, temperature: 0 })).text),
+    health: () => payoutHealth(db),
+    wallet: (address) => walletReport(db, address),
     logQuestion: (q) => logQuestion(sql, q),
     getState: (k) => getState(sql, k),
     setState: (k, v) => setState(sql, k, v),

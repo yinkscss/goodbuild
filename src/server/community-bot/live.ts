@@ -14,6 +14,8 @@ import { bonusNaira } from "@/server/daily-build/bonus";
 import { GAS_DEPLOY_GRANTS_KEY } from "@/server/gas-grant/deploy-grant";
 import { grantsEnabled } from "@/server/gas-grant/grant";
 
+import { healthFact, type PayoutHealth } from "./rewards-check";
+
 /** The gas wallet's public address (D157). Only its balance is read. */
 export const GAS_WALLET: Address = (process.env.GAS_WALLET_ADDRESS as Address) || "0x26B0C612e2073c368557929861D1EB665c5924CB";
 
@@ -78,7 +80,7 @@ export function feeFact(s: FeeStatus): string | null {
   }
 }
 
-export async function rewardsFacts(deps: LiveDeps): Promise<string> {
+export async function rewardsFacts(deps: LiveDeps & { health?: () => Promise<PayoutHealth> }): Promise<string> {
   const env = deps.env ?? process.env;
   const s = dailySettings(env);
   const [row] = await deps.db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, "daily_rewards")).limit(1);
@@ -87,7 +89,11 @@ export async function rewardsFacts(deps: LiveDeps): Promise<string> {
     `LIVE: 28-day build pays ₦${s.startNaira} of G$ on day 1, +₦${s.stepNaira} each next streak day, at most ₦${s.capNaira} a day.`,
     `LIVE: Bonuses: post on X about your build ₦${bonusNaira("share_x", env)} a day; follow on X ₦${bonusNaira("follow_x", env)} once. Cash out opens from ₦${s.cashOutMinNaira}.`,
     on ? "LIVE: Daily reward payouts are ON." : "LIVE: Daily reward payouts are PAUSED right now; earned rewards wait and are paid later, nothing is lost.",
-  ].join("\n");
+    // The switch alone says "on" while payouts wait for a top-up (21 Dec 2026), so say how they are really going.
+    deps.health ? await deps.health().then((h) => healthFact(h)).catch(() => "") : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
 /** Which live facts a question needs. Cheap word check; extra facts never hurt, missing ones do. */
@@ -95,6 +101,6 @@ export function needsLive(question: string): { fees: boolean; rewards: boolean }
   const q = question.toLowerCase();
   return {
     fees: /\b(gas|fee|fees|celo|sponsor|free fee|network|deploy|top.?up|grant)\b/.test(q),
-    rewards: /\b(reward|streak|earn|naira|₦|cash ?out|payout|paid|bonus|28|daily|airtime|referr|invite)\b/.test(q),
+    rewards: /\b(rewards?|streak|earn(ed|ings?)?|naira|cash ?out|payouts?|paid|pay|bonus(es)?|28|daily|airtime|referr\w*|invites?|credited|g\$?|gd)\b|₦|g\$/.test(q),
   };
 }
