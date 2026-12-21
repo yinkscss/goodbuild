@@ -9,7 +9,7 @@ import { deployments, type Deployment } from "@/server/db/deploy-schema";
 import { projects, versions } from "@/server/db/schema";
 import { compileForDeploy } from "@/server/deploy/compile";
 import { publicClientFor } from "@/server/deploy/service";
-import { AFTER_DEPLOY, verifyDeployment, verifyOnSourcify, type VerifyOptions } from "@/server/deploy/verify";
+import { AFTER_DEPLOY, verifyDeployment, verifyOnSourcify, type CodeReader, type VerifyOptions } from "@/server/deploy/verify";
 
 import { DAILY_ABI } from "./contract";
 import { DAILY_TEMPLATE_PREFIX } from "./service";
@@ -30,6 +30,8 @@ export interface DailyVerifyDeps {
   verify?: Omit<VerifyOptions, "identifier">;
   /** Reads a child contract's code (verifyChildContracts). */
   getCode?: (address: Address) => Promise<Hex | undefined>;
+  /** Reads a pointer app's code (D252). */
+  pointerCode?: CodeReader;
 }
 
 export type SourcesOutcome = "saved" | "already" | "no_version" | "compile_failed" | "source_changed" | "no_contract" | "bytecode_mismatch";
@@ -71,6 +73,8 @@ export async function verifyDailyDeployment(db: Db, deploymentId: string, deps: 
   try {
     const [d] = await db.select().from(deployments).where(eq(deployments.id, deploymentId)).limit(1);
     if (!d) return null;
+    // A pointer to GoodBuild's shared master (D252): checked against the master, nothing of its own to submit.
+    if (d.master) return d.verifyStatus === "verified" ? d : await verifyDeployment(db, d, deps.fetch ?? fetch, { ...(deps.verify ?? AFTER_DEPLOY), ...(deps.pointerCode ? { code: deps.pointerCode } : {}) });
     const { outcome, row } = await saveDailySources(db, d, deps);
     if (outcome !== "saved" && outcome !== "already") {
       console.warn("[daily-build] can't verify the product contract:", deploymentId, outcome);
@@ -125,7 +129,7 @@ export async function unverifiedDailyDeployments(db: Db): Promise<Deployment[]> 
     .select({ d: deployments })
     .from(deployments)
     .innerJoin(projects, eq(projects.id, deployments.projectId))
-    .where(and(like(projects.templateId, `${DAILY_TEMPLATE_PREFIX}%`), isNull(deployments.stdJsonInput)))
+    .where(and(like(projects.templateId, `${DAILY_TEMPLATE_PREFIX}%`), isNull(deployments.stdJsonInput), isNull(deployments.master)))
     .orderBy(deployments.createdAt);
   return rows.map((r) => r.d);
 }

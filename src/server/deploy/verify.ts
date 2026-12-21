@@ -132,11 +132,54 @@ export async function verifyProxied(d: Deployment, f: Fetch = fetch, opts: Omit<
  */
 export const AFTER_DEPLOY: VerifyOptions = { bytecodeRetries: 3, retryMs: 10_000 };
 
+/** Masters already seen verified on Sourcify, so a busy day asks Sourcify about each master once. */
+const verifiedMasters = new Set<string>();
+
+/** Whether Sourcify holds a match (exact or partial) for the contract at `address`. Never throws: unknown counts as no. */
+export async function sourcifyHasMatch(chainId: number, address: string, f: Fetch = fetch): Promise<boolean> {
+  const key = `${chainId}:${address.toLowerCase()}`;
+  if (verifiedMasters.has(key)) return true;
+  try {
+    const res = await f(`${SOURCIFY_URL}/v2/contract/${chainId}/${address}`, { headers: { accept: "application/json" } });
+    if (!res.ok) return false;
+    const body = (await res.json()) as { match?: string | null };
+    const ok = body.match === "exact_match" || body.match === "match";
+    if (ok) verifiedMasters.add(key);
+    return ok;
+  } catch {
+    return false;
+  }
+}
+
+/** Reads a contract's code. Only pointer rows need it. */
+export type CodeReader = (chainId: number, address: string) => Promise<string | undefined>;
+
+const readCode: CodeReader = async (chainId, address) => {
+  const { publicClientFor } = await import("./service");
+  return publicClientFor(chainId).getCode({ address: address as `0x${string}` });
+};
+
+/**
+ * A 28-day app that is a pointer to GoodBuild's shared master copy (D252). A pointer is the standard 45-byte EIP-1167
+ * proxy, with no source of its own: what it runs is the master's code. So it counts as source-checked when its code on
+ * the chain is exactly a pointer to the master recorded on its row, and the master itself is verified on Sourcify.
+ * Nothing is submitted for the pointer.
+ */
+export async function verifyPointer(d: Pick<Deployment, "chainId" | "address" | "master">, f: Fetch = fetch, code: CodeReader = readCode): Promise<VerifyOutcome> {
+  const master = d.master!;
+  const runtime = await code(d.chainId, d.address).catch(() => undefined);
+  if (!runtime || runtime === "0x") return { status: "pending", detail: "The app isn't readable on Celo yet. We'll try again." };
+  const expected = `0x363d3d373d3d3d363d73${master.toLowerCase().replace(/^0x/, "")}5af43d82803e903d91602b57fd5bf3`;
+  if (runtime.toLowerCase() !== expected) return { status: "failed", detail: "This app's code isn't a pointer to GoodBuild's shared copy." };
+  if (!(await sourcifyHasMatch(d.chainId, master, f))) return { status: "pending", detail: "GoodBuild's shared copy isn't verified on Sourcify yet. We'll try again." };
+  return { status: "verified", detail: `A pointer to GoodBuild's shared copy ${master}, whose source is verified on Sourcify.` };
+}
+
 /** Run verification for a stored deployment and save the result. */
-export async function verifyDeployment(db: Db, d: Deployment, f: Fetch = fetch, opts: Omit<VerifyOptions, "identifier"> = {}): Promise<Deployment> {
-  const out = d.proxy ? await verifyProxied(d, f, opts) : await verifyOnSourcify(d, f, opts);
-  // Celoscan (D156, mainnet only) is extra: it never changes the Sourcify status, only the note under it.
-  const scan = await verifyOnCeloscan(d, f, { polls: 2 }).catch(() => null);
+export async function verifyDeployment(db: Db, d: Deployment, f: Fetch = fetch, opts: Omit<VerifyOptions, "identifier"> & { code?: CodeReader } = {}): Promise<Deployment> {
+  const out = d.master ? await verifyPointer(d, f, opts.code) : d.proxy ? await verifyProxied(d, f, opts) : await verifyOnSourcify(d, f, opts);
+  // Celoscan (D156, mainnet only) is extra: it never changes the Sourcify status, only the note under it. Not for a pointer.
+  const scan = d.master ? null : await verifyOnCeloscan(d, f, { polls: 2 }).catch(() => null);
   const detail = scan && scan.status !== "skipped" ? `${out.detail} ${scan.detail}` : out.detail;
   const [row] = await db
     .update(deployments)

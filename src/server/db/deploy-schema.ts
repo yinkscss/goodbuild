@@ -60,6 +60,8 @@ export const deployments = pgTable(
     verifyCheckedAt: timestamp("verify_checked_at", { withTimezone: true }),
     /** Set for a contract behind a proxy (D33). An upgrade updates this row, because the address stays. */
     proxy: jsonb("proxy").$type<ProxyRecord>(),
+    /** Set for a 28-day app that is a pointer (EIP-1167) to GoodBuild's shared master copy (D252): the master's address. */
+    master: text("master"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
