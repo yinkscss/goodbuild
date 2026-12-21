@@ -7,6 +7,11 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Tests: `service.test.ts` ("the reward window"). Preview: `/dev/preview?daily=home-window|window|window-closed`.
 - **Not verified:** a real in-window payout carrying owed ₦100s on mainnet.
 
+## The Grow quest: friends unlock Grow-day pay (21 Dec 2026, D259, branch `claude/five-friends`)
+- `src/server/daily-build/grow.ts` (settings, `growGate`, `recordFriend`, `growStatus`), the `app_friends` table (migration `0057_app_friends.sql`, also adds the `friend` check-in kind), `payDay` holds a Grow day with `waiting_friends` and `releaseGrowDays` pays it (after a new friend, and again on each streak page load). Friend page `src/app/f/[slug]/page.tsx` with `src/components/grow/friend-steps.tsx`; API `/api/friends/[slug]` (GET, POST with the tap hash) and `/api/daily/grow`. Grow card on the streak page (`src/components/grow/grow-card.tsx`). Fee cover: `{ kind: "friend" }` in `/api/credits/checkin-gas`.
+- Tests: `src/server/daily-build/grow.test.ts` (limits, hold, sweep skips it, release pays it, off and early days pay as before), `src/components/grow/grow-card.test.tsx`.
+- **To switch on:** run the migration, then set `DAILY_GROW_FROM` (e.g. `2026-12-27`, the next Grow day). **Not verified:** a real friend tap on mainnet; the page in a browser with a live account.
+
 ## Contracts and apps send every tap through GoodBuildTap (21 Dec 2026, D257, branch `claude/tap-templates`)
 - `contract-templates.ts` (new `GoodBuildContext.sol`, every template inherits it and uses `_msgSender()`), the 28 products' contracts (`daily-builds/*.ts`), `checks.ts` (refuses `msg.sender` for "who is calling" in template contracts), `prompt.ts` (contract rules), `runner.ts` (every contract project gets GoodBuildContext), `wallet-template.ts` (`routed()`: `writeContract` goes through tap when the app trusts it), `kits/game-blocks.ts`. `contract-abis.json` regenerated.
 - Tests: `src/server/tap/tap-templates.test.ts` (a GoodPoll contract on a chain with Celo's id: a tap is the person, no posing as someone else, other chains trust nobody, the build refuses `msg.sender`). Daily-build, agent and deploy suites pass except `pointer.test.ts` "masters.json stays in step", which passes once the new masters are listed.

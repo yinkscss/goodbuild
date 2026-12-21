@@ -280,3 +280,33 @@ export const dailyDraws = pgTable(
   (t) => [uniqueIndex("daily_draws_root_day").on(t.root, t.gdDay)],
 );
 export type DailyDraw = typeof dailyDraws.$inferSelect;
+
+/**
+ * `app_friends`: verified people a builder brought to their app, for the Grow quest (D259, built on D253). A friend
+ * counts once they signed in, are GoodDollar face-verified, have voted for GoodBuild on FlowState, and sent
+ * `claim("friend")` to GoodBuild's Claims contract from their own wallet (checked on Celo before it is saved).
+ *
+ * One friend counts once per builder (unique builder + root), never for the builder themself, and for at most
+ * `GROW_MAX_BUILDERS_PER_FRIEND` builders in all, so a few people can't trade "friends" between many accounts.
+ */
+export const appFriends = pgTable(
+  "app_friends",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    builderUserId: uuid("builder_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The app the friend opened, when the link named one. */
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+    friendUserId: uuid("friend_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** The friend's GoodDollar identity, lowercase. */
+    friendRoot: text("friend_root").notNull(),
+    /** Their `claim("friend")` on the Claims contract. */
+    txHash: text("tx_hash").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("app_friends_builder_root").on(t.builderUserId, t.friendRoot),
+    uniqueIndex("app_friends_tx").on(t.txHash),
+    index("app_friends_root").on(t.friendRoot),
+  ],
+);
+export type AppFriend = typeof appFriends.$inferSelect;

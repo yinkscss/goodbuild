@@ -12,7 +12,7 @@ import { naira, type DailyStatusJson } from "./use-daily";
  * person's next in-window reward. These are the words and the live line every screen uses for it.
  */
 
-type WindowStatus = Pick<DailyStatusJson, "window" | "stipendNaira" | "owedNaira" | "todayNaira" | "doneToday">;
+type WindowStatus = Pick<DailyStatusJson, "window" | "stipendNaira" | "owedNaira" | "todayNaira" | "doneToday"> & Partial<Pick<DailyStatusJson, "quest">>;
 export type WindowPhase = "off" | "before" | "open" | "closed";
 
 const lagos = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" }).replace(" AM", " a.m.").replace(" PM", " p.m.");
@@ -37,10 +37,12 @@ const minutesLeft = (iso: string, now: number) => Math.max(1, Math.ceil((Date.pa
 export function rewardLine(status: WindowStatus, now: number): string {
   const owed = status.owedNaira ? ` + ${naira(status.owedNaira)} owed` : "";
   const phase = windowPhase(status, now);
-  if (phase === "off") return `Worth about ${naira(status.todayNaira)} in G$`;
+  // D259: once Grow is on, a Grow day's reward also waits for the builder's verified friends (the quest then has a target).
+  const grow = status.quest?.type === "grow" && status.quest.target !== null ? ", paid once your friends join" : "";
+  if (phase === "off") return `Worth about ${naira(status.todayNaira)} in G$${grow}`;
   const w = status.window!;
-  if (phase === "open") return `Reward window open, ${minutesLeft(w.closesAt, now)}m left: ${naira(status.todayNaira)}${owed}`;
-  if (phase === "before") return `Full reward ${naira(status.todayNaira)}${owed} if you finish ${windowWords(w)}`;
+  if (phase === "open") return `Reward window open, ${minutesLeft(w.closesAt, now)}m left: ${naira(status.todayNaira)}${owed}${grow}`;
+  if (phase === "before") return `Full reward ${naira(status.todayNaira)}${owed} if you finish ${windowWords(w)}${grow}`;
   return `Window closed. Today adds ${naira(status.stipendNaira ?? 100)} to your next full reward`;
 }
 

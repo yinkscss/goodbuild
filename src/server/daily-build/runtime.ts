@@ -22,7 +22,7 @@ import { ngnPerGd } from "./price";
 import { runTapExtras } from "./tap-extras";
 import { prepareDailyVote, type VoteDeps } from "./vote";
 import { verifyDailyDeployment } from "./verify";
-import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, repayCapSkipped, type completeDay, type DailyTx } from "./service";
+import { CHAIN_ID, DailyError, payDay, prepareDay, recoverDay, releaseGrowDays, repayCapSkipped, type completeDay, type DailyTx } from "./service";
 
 /** The live wiring the API routes use: Celo, the turn pipeline, the gas wallet and the rewards wallet. */
 
@@ -229,6 +229,9 @@ export async function repaySkippedDays(db: Db, userId: string): Promise<void> {
   } catch (error) {
     console.error("[daily-build] repay of skipped days failed:", (error as Error).message);
   }
+  // D259: Grow days whose friends are in but whose payment failed (price, wallet, network) are tried again here.
+  // Apart from the held days above, so one failing doesn't stop the other. releaseGrowDays never throws.
+  await releaseGrowDays(db, userId, payDeps());
 }
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */

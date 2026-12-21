@@ -37,6 +37,7 @@ import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from 
 import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterEntry, type Masters } from "./pointer";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
+import { growSettings, WAITING_FRIENDS, growGate } from "./grow";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
 import { dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
@@ -226,6 +227,13 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
 /** The random quest draw (D253) is on unless DAILY_QUESTS=off, which puts back the old one-after-another order. */
 export const questsOn = (env: Env = process.env) => (env.DAILY_QUESTS ?? process.env.DAILY_QUESTS)?.trim() !== "off";
 
+/** D259: Grow pay waits for friends from `DAILY_GROW_FROM` on. */
+const growLive = (today: string) => {
+  const from = growSettings().from;
+  return !!from && today >= from;
+};
+const GROW_LINE = "Build today's app, then bring verified friends to your apps. Your G$ for today is paid once they join.";
+
 export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date }) {
   const doneDays = new Set(input.rows.map((r) => r.day));
   const daysDone = doneDays.size;
@@ -239,7 +247,10 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
   const shape = (row: { questType: string; questId: string; productId: string; position: number }) => {
     const product = dailyBuildById(row.productId);
     const type = row.questType as QuestType;
-    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: row.questId.startsWith("fallback:") ? fallbackLine(type, product) : QUEST_TYPE_LINE[type], target: row.questId.startsWith("fallback:") ? null : questTarget(type, row.position), productId: row.productId } };
+    // D259: once Grow is on, a Grow day asks for verified friends on top of the day's build, whatever product it draws.
+    const grow = type === "grow" && growLive(input.today);
+    const fallback = row.questId.startsWith("fallback:") && !grow;
+    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: fallback ? fallbackLine(type, product) : grow ? GROW_LINE : QUEST_TYPE_LINE[type], target: fallback ? null : questTarget(type, row.position), productId: row.productId } };
   };
   const read = async () => (await db.select().from(dailyDraws).where(and(eq(dailyDraws.root, root), eq(dailyDraws.gdDay, input.today))).limit(1))[0] ?? null;
   const stored = await read();
@@ -777,16 +788,23 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
     const [existing] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
     // A day the old day limit skipped (D220) is paid now, in place; any other row stands.
-    const retry = existing?.status === "skipped" && HELD_REASONS.includes(existing.error ?? "") ? existing : null;
+    const retry = existing?.status === "skipped" && (HELD_REASONS.includes(existing.error ?? "") || existing.error === WAITING_FRIENDS) ? existing : null;
     if (existing && !retry) return { row: existing, fresh: false };
     const skip = async (reason: string, ngn = "0", value = naira) => {
       // A retry that still can't pay leaves the row as it was, so the next try finds it again.
-      if (retry) return { row: retry, fresh: false };
+      if (retry) return { row: retry, fresh: false, short: reason === "wallet_low" };
       const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: value, amountWei: "0", ngnPerGd: ngn, status: "skipped", error: reason }).returning();
       return { row, fresh: false };
     };
     if (!(await settingOn(t, REWARDS_SWITCH))) return skip("rewards_off");
     if (!deps.signer) return skip("no_rewards_key");
+    // D259: a Grow day's G$ waits until the builder has brought enough verified friends. Paid by releaseGrowDays; the
+    // reward window below then decides the amount, by when the build landed.
+    if ((await growGate(t, c, env)).waits) {
+      if (retry) return { row: retry, fresh: false };
+      const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira, amountWei: "0", ngnPerGd: "0", status: "skipped", error: WAITING_FRIENDS }).returning();
+      return { row, fresh: false };
+    }
     // D258: a build that finished outside the reward window still counts for the streak, and is owed a small flat
     // amount, added to the next in-window reward. Judged by when the build landed on Celo, not when this runs.
     if (!inRewardWindow(c.gdDay, c.finishedAt ?? c.createdAt, s)) {
@@ -833,7 +851,8 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const row = prepared.row;
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
   if (row.status === "skipped") {
-    if (row.error === "wallet_low") await checkRewardsLow(db, deps);
+    // A held retry keeps its own reason (e.g. waiting_friends, D259), but a short wallet still alerts the owner.
+    if (row.error === "wallet_low" || ("short" in prepared && prepared.short)) await checkRewardsLow(db, deps);
     return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
   }
   if (row.status === "confirmed") return { status: "confirmed", amountGd, txHash: row.txHash ?? undefined };
@@ -841,6 +860,25 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const sent = await sendSigned(db, row.id, deps);
   await checkRewardsLow(db, deps);
   return sent;
+}
+
+/** D259: pay this builder's Grow days that were waiting for friends, now that they may have enough. Never throws. */
+export async function releaseGrowDays(db: Db, userId: string, deps: PayDeps): Promise<PayResult[]> {
+  const rows = await db
+    .select({ completionId: dailyRewards.completionId })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.userId, userId), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), eq(dailyRewards.error, WAITING_FRIENDS)))
+    .orderBy(dailyRewards.createdAt);
+  const results: PayResult[] = [];
+  for (const r of rows) {
+    if (!r.completionId) continue;
+    try {
+      results.push(await payDay(db, r.completionId, deps));
+    } catch (error) {
+      console.error("[daily-build] grow release failed", (error as Error).message);
+    }
+  }
+  return results;
 }
 
 /** Pay this person's days that waited on the old day limit or an empty wallet (D220). `payDay` pays the row in place. */

@@ -17,6 +17,9 @@ So many people built in the 28-day build that the rewards wallet ran low on 20 a
 ## What happened to my rewards that were held on 20 and 21 Dec?
 They are not paid in full. Each held reward became ₦100, added to your next full reward. So if two of your rewards were held, ₦200 comes with the next day you build between 1:00 and 2:30 p.m. Your app shows the amount on the 28-day page.
 
+## What is a Grow day? Why is my G$ "waiting for friends"?
+Days 6, 13, 20 and 27 of the 28-day build are Grow days. You still build that day and your streak still counts. That day's G$ is paid once enough verified friends have joined your apps: 3 friends for the first Grow day, then 5, 8 and 10, counted over the whole challenge. On the 28-day page, open "Grow your app", pick one of your apps and share its friend link (WhatsApp works best). A friend opens the link, verifies with GoodDollar, supports GoodBuild on FlowState and taps once with their own wallet; we cover the tiny fee if their wallet is short. Each person counts once for you, your own accounts don't count, and one person can help at most 3 builders. As soon as you reach the number, the waiting G$ is sent automatically. The reward window still applies: a Grow day built between 1:00 and 2:30 p.m. pays the full reward; one built outside it adds ₦100 to your next full reward.
+
 ## What happens if I miss a day?
 Your streak starts again from day 1. Do your build every GoodDollar day. The GoodDollar day runs from noon to noon UTC (1pm to 1pm Nigeria time).
 
