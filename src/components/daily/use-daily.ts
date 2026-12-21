@@ -9,7 +9,13 @@ export interface DailyStatusJson {
   streak: number;
   /** The streak is alive only because of a day GoodBuild failed (D245). */
   streakSaved?: boolean;
+  /** The catalog product today's quest builds (D253), 0 while today is done, null when all 28 days are built. */
   nextDay: number | null;
+  /** The person's own day number (1-28) for the build shown now. Older servers don't send it. */
+  position?: number | null;
+  daysDone?: number;
+  /** Today's quest (D253). */
+  quest?: { type: string; label: string; line: string; target: number | null; productId: string } | null;
   doneToday: boolean;
   todayNaira: number;
   earnedGd: number;
@@ -25,6 +31,16 @@ export interface DailyStatusJson {
   cashOutMinNaira: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
+
+/** The person's own day number for a product they built: the order they built it in (D253). */
+export function builtPosition(status: DailyStatusJson, productDay: number): number | null {
+  const order = [...status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay));
+  const i = order.findIndex((c) => c.day === productDay);
+  return i < 0 ? null : i + 1;
+}
+
+/** The day number to show for today's (or the next) build. */
+export const positionOf = (status: DailyStatusJson) => status.position ?? (status.nextDay ? status.completed.length + 1 : null);
 
 export interface DailyProductJson {
   id: string;

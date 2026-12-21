@@ -2,9 +2,14 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
-## Pointer masters live on Celo (21 Dec 2026, D253, branch `claude/streak-masters-live`)
+## Pointer masters live on Celo (21 Dec 2026, D254, branch `claude/streak-masters-live`)
 - `src/server/daily-build/masters.json` lists the 4 masters and their pot templates (all exact match on Sourcify). `scripts/daily-masters.ts`: nonce from mined transactions, reads retried at the receipt block. Run `--send` only with `gas_grants` off.
 - **Not verified:** the first real pointer app day (days 1, 7, 9, 13) on mainnet: 45-byte pointer, about 0.3M gas, counted as source-checked on /stats.
+
+## A pool of 50 quests for the 28-day build: the random draw, step 1 (21 Dec 2026, D253, branch `claude/quests-50`)
+- `src/server/daily-build/quests.ts` (types by day number, Grow/Show targets, the seeded draw), `service.ts` (`todaysQuest`, `questsOn`; `dailyStatus` now returns `position`, `daysDone`, `quest`), UI labels in `streak-view.tsx`, `today-card.tsx`, `daily-home.tsx`, `use-daily.ts`. Migration `0055_daily_draws` (`pnpm db:migrate`). Switch: `DAILY_QUESTS=off` puts back the old one-after-another order.
+- Plan for the rest (Own, Connect, Grow, Show, Move, launch day, the GoodBuild pass, the public board): `docs/QUESTS_PLAN.md`.
+- Tests: `quests.test.ts`, `service.test.ts` ("the quest draw"), `streak-view.test.tsx`. Checked: the preview screens (`/dev/preview?daily=path|done|deep|fresh`) at 360 and 390 px, no sideways scroll. **Not verified:** on production rows; a signed-in real flow; a real mainnet day built from a drawn product; someone who started a product before the deploy finishing it after. The migration runs on its own before the web container starts (`migrate` service).
 
 ## Pointer apps for the 28-day app days (21 Dec 2026, D252, branch `claude/streak-pointer-apps`)
 - `src/server/daily-build/pointer.ts` (creation code, `masterFor`, `POINTER_SETUP`), `masters.json` (empty: pointer days are off until the owner deploys the masters), `service.ts` (`prepareDay` picks a pointer, `completeDay` records `master`), `deploy/verify.ts` (`verifyPointer`, `sourcifyHasMatch`), `verify-sweep.ts`, `daily-build/verify.ts`, `scripts/daily-masters.ts` (`pnpm daily:masters`). Contracts: `app-contracts.ts` (pool), `crowdfund.ts`, `savings-circle.ts`. Migration `0054_daily_pointer_master` (`pnpm db:migrate`).

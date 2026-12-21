@@ -44,7 +44,7 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
 
 const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: "2026-12-03", deployed: null }));
 const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = {}): DailyJson => ({
-  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 3, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
+  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17" }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
   products: PRODUCTS,
   earnedNaira: 1_480,
   nextOpensAt: "2026-12-05T12:00:00.000Z",
@@ -54,14 +54,14 @@ const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> =
 const STATES: Record<string, DailyJson> = {
   path: dataFor({}),
   /** Today is built: tomorrow teased. */
-  done: dataFor({ streak: 3, nextDay: 4, doneToday: true, completed: done(3) }),
+  done: dataFor({ streak: 3, nextDay: 0, position: 4, quest: null, doneToday: true, completed: done(3) }),
   /** A day missed because GoodBuild failed (D245): the apology shows. */
-  saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, doneToday: false, completed: done(10) }),
+  saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
-  deep: dataFor({ streak: 17, nextDay: 18, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
-  finished: dataFor({ streak: 28, nextDay: null, doneToday: true, completed: done(28) }),
-  unverified: dataFor({ verified: false, streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
-  fresh: dataFor({ streak: 0, nextDay: 1, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
+  deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "grow", label: "Grow", line: "Grow quests open soon. Today, build this one to keep your streak.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
+  finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(28) }),
+  unverified: dataFor({ verified: false, streak: 0, nextDay: 1, position: 1, quest: null, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
+  fresh: dataFor({ streak: 0, nextDay: 4, position: 1, quest: { type: "ship", label: "Ship", line: "Ship a working app on Celo.", target: null, productId: "p4" }, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
 };
 
 /** D197, D205: the 28-day build screens for design review, with example data and no database. */

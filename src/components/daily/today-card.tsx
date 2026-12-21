@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import { CashOutWeekCard } from "./cashout-nudge";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
-import { naira, timeOf, useDaily, type DailyJson } from "./use-daily";
+import { naira, positionOf, timeOf, useDaily, type DailyJson } from "./use-daily";
 
 /**
  * Home's streak card (D197, D205): the first thing on Home. The streak, today's product and one button. Mount it only
@@ -21,7 +21,8 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
   if (!data) return error ? null : <div className={cn("skeleton h-[176px] rounded-card motion-reduce:animate-none", className)} />;
   if (!data.status.enabled) return null;
   const { status, products } = data;
-  const next = products.find((p) => p.day === status.nextDay) ?? null;
+  const next = status.doneToday ? null : (products.find((p) => p.day === status.nextDay) ?? null);
+  const position = positionOf(status);
 
   return (
     <div className={cn("grid min-w-0 grid-cols-1 gap-3", className)}>
@@ -32,7 +33,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
         <div className="min-w-0">
           <p className="eyebrow">Day streak</p>
           <p className="mt-1 truncate text-sm font-semibold">
-            {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${status.nextDay} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${status.nextDay} · ${next.name}` : `Day ${status.nextDay}`}
+            {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${position} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${position} · ${next.name}` : `Day ${position}`}
           </p>
           {status.verified && status.nextDay !== null && !status.doneToday && <p className="mt-0.5 truncate text-xs text-grey-600">Worth about {naira(status.todayNaira)} in G$</p>}
         </div>
@@ -44,7 +45,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
         href="/home/daily"
         className="inline-flex min-h-12 w-full items-center justify-between rounded-full bg-violet py-1.5 pr-1.5 pl-6 text-[15px] font-semibold text-white outline-none focus-visible:shadow-focus"
       >
-        {status.nextDay !== null && !status.doneToday ? `Start day ${status.nextDay}` : "Open your streak"}
+        {status.nextDay !== null && !status.doneToday ? `Start day ${position}` : "Open your streak"}
         <span className="grid size-10 place-items-center rounded-full bg-pink text-violet-ink" aria-hidden>
           <ArrowRight className="size-4" />
         </span>

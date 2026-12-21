@@ -11,7 +11,7 @@ import { CashOutWeekCard } from "./cashout-nudge";
 import { useNameGuard } from "./name-gate";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
-import { gd, naira, timeOf, useWalletGd, type DailyJson, type DailyProductJson } from "./use-daily";
+import { gd, naira, positionOf, timeOf, useWalletGd, type DailyJson, type DailyProductJson } from "./use-daily";
 
 /**
  * The 28-day build's main page (D205): the streak and earnings, one big card for today, and a small strip of days.
@@ -21,27 +21,29 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
   const { status, products } = data;
   const [all, setAll] = React.useState(false);
   const byDay = (day: number | null) => (day ? products.find((p) => p.day === day) : undefined);
-  const doneDays = status.completed.map((c) => c.day).sort((a, b) => a - b);
-  const lastDone = doneDays.length ? doneDays[doneDays.length - 1] : null;
+  // In the order they were built: chip n is the person's day n, whichever product it was (D253).
+  const built = [...status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay));
+  const doneDays = built.map((c) => c.day);
+  const lastDone = built.length || null;
   const today = status.doneToday ? null : status.nextDay;
-  // The upcoming strip starts after the day being built now (or after the one just teased when today is done).
-  const upcomingFrom = (status.nextDay ?? 29) + 1;
-  const upcoming = [upcomingFrom, upcomingFrom + 1, upcomingFrom + 2].filter((d) => d <= 28);
+  // Each day is a quest drawn on the day, so the days ahead aren't known yet.
+  const upcoming: number[] = [];
 
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} className="bg-surface shadow-card" />}
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
-      <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
+      <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
 
       <BonusCards status={status} onClaimed={onReload} />
 
       <section aria-label="Your days" className="min-w-0 rounded-card bg-surface p-4 shadow-card">
         {doneDays.length > 0 && (
           <ul className="flex flex-wrap gap-2">
-            {doneDays.map((day) => {
-              const projectId = status.completed.find((c) => c.day === day)?.projectId;
+            {doneDays.map((product, i) => {
+              const day = i + 1;
+              const projectId = status.completed.find((c) => c.day === product)?.projectId;
               const chip = "grid size-11 place-items-center rounded-full bg-violet font-display text-sm text-white outline-none focus-visible:shadow-focus";
               return (
                 <li key={day}>
@@ -73,7 +75,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
           </ul>
         )}
         <button type="button" onClick={() => setAll(true)} className="mt-1 min-h-11 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
-          See all 28
+          See your days
         </button>
       </section>
 
@@ -111,7 +113,7 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
         </p>
       )}
       <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <p className="min-w-0 text-sm text-grey-600">{status.nextDay ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}` : "All 28 days built"}</p>
+        <p className="min-w-0 text-sm text-grey-600">{status.nextDay !== null ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}` : "All 28 days built"}</p>
         <button type="button" onClick={onCashOut} className="min-h-11 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus">
           Cash out
         </button>
@@ -144,6 +146,7 @@ export function StartDayButton({ day, onStart, disabled }: { day: number; onStar
 
 function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJson; onVerified: () => unknown; lastDone: number | null; next: DailyProductJson | undefined; onStart: () => void }) {
   const { status } = data;
+  const position = positionOf(status);
   if (status.nextDay === null)
     return (
       <section className="min-w-0 rounded-card bg-surface p-5 shadow-card">
@@ -155,10 +158,10 @@ function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJ
     return (
       <section className="min-w-0 rounded-card bg-surface p-5 shadow-card">
         <h2 className="display flex items-center gap-2 text-[26px] leading-[.95] font-extrabold text-violet-ink">
-          Day {lastDone ?? status.nextDay - 1} done <Check className="size-6 shrink-0 text-success" aria-hidden />
+          Day {lastDone ?? (position ?? 1) - 1} done <Check className="size-6 shrink-0 text-success" aria-hidden />
         </h2>
         <p className="mt-2 text-sm text-grey-600">
-          Day {status.nextDay} opens at {timeOf(data.nextOpensAt)}.
+          Day {position} opens at {timeOf(data.nextOpensAt)}. Your quest is drawn then.
         </p>
         {next && (
           <p className="mt-4 min-w-0 rounded-[16px] bg-canvas p-3 text-sm">
@@ -170,12 +173,15 @@ function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJ
     );
   return (
     <section aria-label="Today's build" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
-      <p className="eyebrow">Day {status.nextDay} of 28</p>
+      <p className="eyebrow">
+        Day {position} of 28{status.quest ? ` · ${status.quest.label} quest` : ""}
+      </p>
       <h2 className="display mt-2 text-[28px] leading-[.95] font-extrabold break-words text-violet-ink">{next ? next.name : "Coming soon"}</h2>
       <p className="mt-2 line-clamp-2 text-sm text-grey-600">{next ? next.tagline : "This day's product isn't ready yet."}</p>
+      {status.quest && <p className="mt-3 rounded-[14px] bg-canvas px-3.5 py-2.5 text-sm">{status.quest.line} Picked at random for you today.</p>}
       {!status.verified && <VerifyStep onVerified={onVerified} className="mt-4" />}
       <div className={status.verified ? "mt-5" : "mt-3"}>
-        <StartDayButton day={status.nextDay} onStart={onStart} disabled={!next || !status.verified} />
+        <StartDayButton day={position ?? status.nextDay} onStart={onStart} disabled={!next || !status.verified} />
       </div>
     </section>
   );
@@ -192,16 +198,17 @@ function AllDays({ open, onOpenChange, data, today, onOpenDay }: { open: boolean
           className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[85dvh] max-w-[480px] overflow-x-hidden overflow-y-auto rounded-t-[28px] bg-canvas px-4 pt-3 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-pop outline-none data-[state=open]:animate-[gb-slide-up_.26s_cubic-bezier(.2,.8,.2,1)] sm:bottom-6 sm:rounded-[28px]"
         >
           <div className="flex items-center justify-between">
-            <D.Title className="eyebrow px-1">All 28 days</D.Title>
+            <D.Title className="eyebrow px-1">Your days</D.Title>
             <D.Close aria-label="Close" className="grid size-11 place-items-center rounded-full outline-none focus-visible:shadow-focus">
               <X className="size-5" />
             </D.Close>
           </div>
           <ol className="mt-1 grid grid-cols-1 gap-1">
-            {Array.from({ length: 28 }, (_, i) => i + 1).map((day) => {
+            {[...[...data.status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay)).map((c) => c.day), ...(today ? [today] : [])].map((day, i) => {
               const p = data.products.find((x) => x.day === day);
               const isDone = done.has(day);
               const open = isDone || day === today;
+              const n = i + 1;
               return (
                 <li key={day} className="min-w-0">
                   <button
@@ -210,7 +217,7 @@ function AllDays({ open, onOpenChange, data, today, onOpenDay }: { open: boolean
                     onClick={() => onOpenDay(day)}
                     className={cn("flex min-h-12 w-full min-w-0 items-center gap-3 rounded-[14px] px-2 text-left outline-none focus-visible:shadow-focus", day === today && "bg-surface shadow-card")}
                   >
-                    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full font-display text-xs", isDone ? "bg-violet text-white" : "bg-tint text-violet")}>{isDone ? <Check className="size-4" /> : day}</span>
+                    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full font-display text-xs", isDone ? "bg-violet text-white" : "bg-tint text-violet")}>{isDone ? <Check className="size-4" /> : n}</span>
                     <span className={cn("min-w-0 flex-1 truncate text-sm", open ? "font-semibold" : "text-grey-600")}>{p?.name ?? "Coming soon"}</span>
                     {!open && <Lock className="size-4 shrink-0 text-grey-400" aria-hidden />}
                   </button>
