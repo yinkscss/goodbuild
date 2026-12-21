@@ -792,7 +792,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     if (existing && !retry) return { row: existing, fresh: false };
     const skip = async (reason: string, ngn = "0", value = naira) => {
       // A retry that still can't pay leaves the row as it was, so the next try finds it again.
-      if (retry) return { row: retry, fresh: false };
+      if (retry) return { row: retry, fresh: false, short: reason === "wallet_low" };
       const [row] = await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: value, amountWei: "0", ngnPerGd: ngn, status: "skipped", error: reason }).returning();
       return { row, fresh: false };
     };
@@ -851,7 +851,8 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const row = prepared.row;
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
   if (row.status === "skipped") {
-    if (row.error === "wallet_low") await checkRewardsLow(db, deps);
+    // A held retry keeps its own reason (e.g. waiting_friends, D259), but a short wallet still alerts the owner.
+    if (row.error === "wallet_low" || ("short" in prepared && prepared.short)) await checkRewardsLow(db, deps);
     return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
   }
   if (row.status === "confirmed") return { status: "confirmed", amountGd, txHash: row.txHash ?? undefined };

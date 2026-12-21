@@ -129,7 +129,8 @@ export function useClaimTap() {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined;
         if (!wallet) return stop("chain");
         const info = (await within(fetch("/api/credits/onchain", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)), "claims")) as { chains?: { chainId: number; live?: boolean; claims?: `0x${string}` | null }[] } | null;
-        const preferred = auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
+        // D259: a friend's tap only counts on Celo mainnet, where the server checks it.
+        const preferred = kind !== "friend" && auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
         const chainInfo = info?.chains?.find((c) => c.chainId === preferred && c.claims) ?? info?.chains?.find((c) => c.chainId === celo.id && c.claims);
         if (!chainInfo?.claims) return stop("claims");
         step = "chain";

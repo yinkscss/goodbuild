@@ -29,16 +29,27 @@ export function FriendSteps({ slug, appName, builder }: { slug: string; appName:
   const [info, setInfo] = React.useState<FriendInfo | null>(null);
   const [state, setState] = React.useState<"idle" | "busy" | "done">("idle");
   const [error, setError] = React.useState("");
+  // A tap that landed on Celo but wasn't saved yet: sent again instead of asking for a new tap. Per wallet and app.
+  const savedTap = React.useRef<{ scope: string; hash: string } | null>(null);
+  const scope = `${user?.id ?? ""}:${slug}`;
+  const scopeRef = React.useRef(scope);
+  // Declared before the loading effect, so a load after a sign-in already sees the new visitor.
+  React.useEffect(() => {
+    scopeRef.current = scope;
+  }, [scope]);
 
   const refresh = React.useCallback(async (): Promise<VoteStatus> => {
+    const asked = scopeRef.current;
     try {
       const [votes, friend] = await Promise.all([
         fetch("/api/hackathon/votes", { cache: "no-store" }).then((r) => (r.ok ? r.json() : EMPTY)),
         fetch(`/api/friends/${slug}`, { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)),
       ]);
+      // A reply for someone who has since signed out or switched accounts is dropped.
+      if (asked !== scopeRef.current) return votes as VoteStatus;
       setStatus(votes as VoteStatus);
       setInfo(friend as FriendInfo | null);
-      if ((friend as FriendInfo | null)?.counted) setState("done");
+      setState((now) => ((friend as FriendInfo | null)?.counted ? "done" : now === "done" ? "idle" : now));
       return votes as VoteStatus;
     } catch {
       setError("This page couldn’t load. Reload to try again.");
@@ -65,23 +76,31 @@ export function FriendSteps({ slug, appName, builder }: { slug: string; appName:
   async function sayHi() {
     setState("busy");
     setError("");
-    const result = await tap("friend");
-    if (!result.ok) {
-      setState("idle");
-      setError(result.refused ? "Your wallet said no. Tap again and confirm it." : "That didn’t go through. Please try again in a minute.");
-      return;
+    let hash = savedTap.current?.scope === scope ? savedTap.current.hash : null;
+    if (!hash) {
+      const result = await tap("friend");
+      if (!result.ok) {
+        setState("idle");
+        setError(result.refused ? "Your wallet said no. Tap again and confirm it." : "That didn’t go through. Please try again in a minute.");
+        return;
+      }
+      hash = result.hash;
+      savedTap.current = { scope, hash };
     }
     const res = await fetch(`/api/friends/${slug}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ txHash: result.hash }),
+      body: JSON.stringify({ txHash: hash }),
     }).catch(() => null);
     const data = (await res?.json().catch(() => ({}))) as { message?: string } | undefined;
     if (!res?.ok) {
+      // A refusal (not verified, already helped 3 builders) won't change with the same tap; anything else is retried with it.
+      if (res && res.status !== 400 && res.status < 500) savedTap.current = null;
       setState("idle");
       setError(data?.message ?? "We couldn’t save that. Please try again.");
       return;
     }
+    savedTap.current = null;
     setState("done");
   }
 

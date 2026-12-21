@@ -65,7 +65,7 @@ export async function growGate(db: Db, c: { userId: string; root: string; gdDay:
 
 export class GrowError extends Error {
   constructor(
-    readonly code: "self" | "too_many_builders" | "tap_used",
+    readonly code: "self" | "builder_unverified" | "too_many_builders" | "tap_used",
     message: string,
   ) {
     super(message);
@@ -84,9 +84,11 @@ export async function recordFriend(
   env: Env = process.env,
 ): Promise<FriendResult> {
   const root = input.friendRoot.toLowerCase();
-  if (input.builderUserId === input.friendUserId || (input.builderRoot && input.builderRoot.toLowerCase() === root)) {
+  if (input.builderUserId === input.friendUserId || input.builderRoot?.toLowerCase() === root) {
     throw new GrowError("self", "You can't be a friend of your own app. Share the link with someone else.");
   }
+  // Without the builder's GoodDollar identity we can't tell their second account from a real friend: count nobody.
+  if (!input.builderRoot) throw new GrowError("builder_unverified", "This app's builder hasn't verified with GoodDollar yet, so friends can't count for them.");
   const s = growSettings(env);
   return db.transaction(async (raw) => {
     const t = raw as unknown as Db;

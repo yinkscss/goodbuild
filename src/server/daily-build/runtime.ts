@@ -226,11 +226,12 @@ export const tapExtras = (db: Db, user: { id: string; wallet: string }, done: { 
 export async function repaySkippedDays(db: Db, userId: string): Promise<void> {
   try {
     await repayCapSkipped(db, userId, payDeps());
-    // D259: Grow days whose friends are in but whose payment failed (price, wallet, network) are tried again here.
-    await releaseGrowDays(db, userId, payDeps());
   } catch (error) {
     console.error("[daily-build] repay of skipped days failed:", (error as Error).message);
   }
+  // D259: Grow days whose friends are in but whose payment failed (price, wallet, network) are tried again here.
+  // Apart from the held days above, so one failing doesn't stop the other. releaseGrowDays never throws.
+  await releaseGrowDays(db, userId, payDeps());
 }
 
 /** The rewards wallet's low-balance alert goes to the owner's support Telegram chat, like the gas wallet's (D209). */

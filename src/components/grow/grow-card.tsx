@@ -22,6 +22,7 @@ export function GrowCard({ refreshKey = 0 }: { refreshKey?: number }) {
   const [data, setData] = React.useState<GrowJson | null>(null);
   const [picked, setPicked] = React.useState<string | null>(null);
   const [copied, setCopied] = React.useState(false);
+  const [tick, setTick] = React.useState(0);
 
   React.useEffect(() => {
     let live = true;
@@ -32,7 +33,15 @@ export function GrowCard({ refreshKey = 0 }: { refreshKey?: number }) {
     return () => {
       live = false;
     };
-  }, [refreshKey]);
+  }, [refreshKey, tick]);
+
+  // Waiting days may be paid in the background just after the page loads: look once more a little later.
+  const waiting = (data?.waitingDays ?? 0) > 0;
+  React.useEffect(() => {
+    if (!waiting || tick > 0) return;
+    const timer = setTimeout(() => setTick(1), 15_000);
+    return () => clearTimeout(timer);
+  }, [waiting, tick]);
 
   if (!data || (!data.on && data.friends === 0)) return null;
   return <GrowCardView data={data} picked={picked} onPick={setPicked} copied={copied} onCopied={setCopied} />;
@@ -60,7 +69,7 @@ export function GrowCardView({ data, picked, onPick, copied, onCopied }: { data:
       <h2 className="text-base font-semibold">Grow your app</h2>
       {data.waitingDays > 0 ? (
         <p className="mt-1 text-sm text-grey-600">
-          {naira(data.waitingNaira)} of G$ is waiting for you. It&apos;s paid as soon as {target} verified friends have joined your apps.
+          {naira(data.waitingNaira)} of G$ is waiting for you. Each Grow day is paid as soon as you reach its number of verified friends.
         </p>
       ) : (
         <p className="mt-1 text-sm text-grey-600">On Grow days your G$ is paid once enough verified friends join your apps. Start sharing now.</p>

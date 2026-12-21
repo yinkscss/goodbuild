@@ -7,6 +7,7 @@ import type { Address } from "viem";
 import { currentSession, errorResponse, requireSession } from "@/server/auth/http";
 import { getDb } from "@/server/db/client";
 import { appFriends } from "@/server/db/daily-build-schema";
+import { users } from "@/server/db/schema";
 import { publicClientFor } from "@/server/deploy/service";
 import { recordingRootReader } from "@/server/goodid";
 import { appForFriends, GrowError, recordFriend } from "@/server/daily-build/grow";
@@ -29,9 +30,10 @@ export async function GET(_request: Request, ctx: RouteContext<"/api/friends/[sl
     const app = await appForFriends(db, (await ctx.params).slug);
     if (!app) return missing();
     const session = await currentSession();
-    const mine = session
-      ? (await db.select({ id: appFriends.id }).from(appFriends).where(and(eq(appFriends.builderUserId, app.builderUserId), eq(appFriends.friendUserId, session.user.id))).limit(1))[0]
-      : undefined;
+    // Counted by GoodDollar identity, as recordFriend counts: another account of the same person already counts too.
+    const [me] = session ? await db.select({ root: users.goodidRoot }).from(users).where(eq(users.id, session.user.id)).limit(1) : [];
+    const who = me?.root ? eq(appFriends.friendRoot, me.root.toLowerCase()) : session ? eq(appFriends.friendUserId, session.user.id) : null;
+    const mine = who ? (await db.select({ id: appFriends.id }).from(appFriends).where(and(eq(appFriends.builderUserId, app.builderUserId), who)).limit(1))[0] : undefined;
     return NextResponse.json(
       { name: app.name, url: app.url, builder: app.builderName ?? "A GoodBuild builder", own: session?.user.id === app.builderUserId, counted: !!mine },
       { headers },

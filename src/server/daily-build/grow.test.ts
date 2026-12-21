@@ -66,6 +66,8 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
     await befriend(c, f);
     await expect(befriend(d, f)).rejects.toMatchObject({ code: "too_many_builders" });
     expect(await friendCount(db, d.id)).toBe(0);
+    // A builder without a GoodDollar identity could be anyone's second account: nobody counts for them.
+    await expect(recordFriend(db, { builderUserId: d.id, builderRoot: null, projectId: null, friendUserId: (await person()).id, friendRoot: rootOf(), txHash: hash() })).rejects.toMatchObject({ code: "builder_unverified" });
     // One wallet tap backs one friend only.
     const tx = hash();
     const g = await person();
@@ -83,6 +85,9 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
       broadcast: async (raw) => keccak256(raw),
       status: async () => "success",
     });
+    beforeAll(async () => {
+      await db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });
+    });
     const deps = (env: Record<string, string> = ENV) => ({ signer: rewardSigner, chain: chain(), price: async () => 0.153, env });
 
     /** A finished day, built inside the reward window (D258: 12:00–13:30 UTC) unless `at` says otherwise. */
@@ -93,7 +98,6 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
     }
 
     it("holds a Grow day until 3 verified friends join, keeps it out of the low-wallet sweep, then pays it", async () => {
-      await db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });
       const builder = await person();
       const c = await growDay(builder);
       expect(await growGate(db, c, ENV)).toEqual({ waits: true, target: 3, friends: 0 });
