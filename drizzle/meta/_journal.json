@@ -393,6 +393,13 @@
       "when": 1797850000000,
       "tag": "0055_daily_draws",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "7",
+      "when": 1797870544435,
+      "tag": "0056_daily_reward_window",
+      "breakpoints": true
     }
   ]
 }

@@ -17,8 +17,14 @@ export function extractWallet(text: string): string | null {
 
 /** Day rewards held for a later try: the rewards wallet is low, or the day's budget ran out (HELD_REASONS). */
 const HELD = ["wallet_low", "day_cap"];
+/** D256: ₦100 owed and added to the next in-window reward (a day outside 1:00 to 2:30 p.m., or a reward held before the rule). */
+const OWED = ["outside_window", "held_stipend"];
 
-export type RewardState = "paid" | "sending" | "held" | "review" | "not_paid" | "none";
+/** D256, for the model: the reward window rule, always true while it is on. */
+export const WINDOW_FACT =
+  "RULE (since 21 Dec 2026): a 28-day build day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Nigeria time (the first 90 minutes of the GoodDollar day). Any other time the streak still counts, and ₦100 is added to the person's next full (in-window) reward; several such days add up. Rewards held before 21 Dec, when the rewards wallet ran low after a huge number of builds, are not paid in full: each became ₦100, added to the person's next in-window reward. Bonuses (X post, follow, invites) are not affected.";
+
+export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "review" | "not_paid" | "none";
 
 export interface RewardLine {
   kind: string;
@@ -49,6 +55,8 @@ export function rewardState(status: string | null | undefined, error: string | n
   if (status === "signed" || status === "claimed") return "sending";
   if (status === "needs_review") return "review";
   if (status === "skipped" && HELD.includes(error ?? "")) return "held";
+  if (status === "skipped" && OWED.includes(error ?? "")) return "owed";
+  if (status === "skipped" && error === "stipend_paid") return "carried";
   return "not_paid";
 }
 
@@ -88,7 +96,7 @@ export async function walletReport(db: Db, wallet: string, now = new Date()): Pr
     ]);
     const line = (r: { kind?: string; gdDay: string; status: string | null; error: string | null; naira: number | null; txHash: string | null; createdAt: Date }): RewardLine => {
       const state = rewardState(r.status, r.error);
-      return { kind: r.kind ?? "day", gdDay: r.gdDay, naira: r.naira ?? 0, state, txHash: r.txHash, reason: state === "not_paid" ? r.error : null, createdAt: r.createdAt };
+      return { kind: r.kind ?? "day", gdDay: r.gdDay, naira: r.naira ?? 0, state, txHash: r.txHash, reason: state === "not_paid" || state === "owed" ? r.error : null, createdAt: r.createdAt };
     };
     return {
       wallet: w,
@@ -138,7 +146,7 @@ const hoursAgo = (d: Date, now: Date) => Math.max(1, Math.round((now.getTime() -
 /** Plain words for the model, for everyone's payouts. Never the rewards wallet's balance. */
 export function healthFact(h: PayoutHealth, now = new Date()): string {
   if (delayed(h, now))
-    return `LIVE: 28-day build rewards are DELAYED right now: ${h.held} earned rewards are waiting to be sent, the oldest for about ${hoursAgo(h.oldestHeld!, now)} hours. The team has been told and is working on it. Nothing is lost: waiting rewards are paid automatically, in the order they were earned. People don't need to build again or do anything.`;
+    return `LIVE: 28-day build rewards are DELAYED right now: ${h.held} in-window rewards are waiting for the rewards wallet to be topped up, the oldest for about ${hoursAgo(h.oldestHeld!, now)} hours. The team has been told. They are paid automatically after the top-up, in the order they were earned. People don't need to build again.`;
   if (h.held > 0) return "LIVE: A few 28-day build rewards are waiting a short while to be sent. They are paid automatically within the hour, in order.";
   return "LIVE: 28-day build rewards are being sent normally right now.";
 }
@@ -161,6 +169,8 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
     return `I can't find any GoodBuildIt rewards for ${short} in the last ${DAYS_BACK} days. Check it's the same wallet you sign in to GoodBuildIt with (you'll see it on your Profile), and send me that one. If you're sure it is, I've told the team.`;
   const all = [...r.days, ...r.bonuses];
   const held = all.filter((l) => l.state === "held");
+  const owed = r.days.filter((l) => l.state === "owed");
+  const carried = r.days.filter((l) => l.state === "carried");
   const sending = all.filter((l) => l.state === "sending");
   const review = all.filter((l) => l.state === "review");
   const notPaid = all.filter((l) => l.state === "not_paid");
@@ -174,6 +184,11 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
     out.push(
       `⏳ ${held.length} reward${held.length > 1 ? "s" : ""} waiting to be sent (about ₦${sum(held)} of G$): ${held.map((l) => `${kindWords(l.kind)} for ${l.gdDay}`).join(", ")}. ${delayed(h, now) ? "Rewards are delayed for many people right now while the team tops up and fixes payouts." : "The rewards wallet is being topped up."} Nothing is lost: they're sent automatically in the order they were earned.`,
     );
+  if (owed.length)
+    out.push(
+      `➕ ₦${sum(owed)} is waiting to be added to your next full reward (₦100 for each of: ${owed.map((l) => (l.reason === "held_stipend" ? `${l.gdDay}, held when the rewards wallet ran low` : `${l.gdDay}, built outside 1:00 to 2:30 p.m.`)).join("; ")}). Finish your next build between 1:00 and 2:30 p.m. Nigeria time and it comes with that day's reward.`,
+    );
+  if (carried.length) out.push(`✔️ ₦${sum(carried)} owed from ${carried.map((l) => l.gdDay).join(", ")} was added to a later full reward.`);
   if (lateDays.length) out.push(`⌛ You built on ${lateDays.map((l) => l.gdDay).join(", ")}, but that day's reward hasn't started sending yet. That isn't normal, so I've told the team to look.`);
   if (newDays.length) out.push(`🛠️ Today's build (${newDays.map((l) => l.gdDay).join(", ")}) is counted. Its reward is being prepared and usually starts sending within the hour.`);
   if (sending.length) out.push(`📤 ${sending.length} reward${sending.length > 1 ? "s are" : " is"} on the way to your wallet (about ₦${sum(sending)} of G$). ${delayed(h, now) ? "Payouts are slow right now; it goes out automatically." : "It usually lands within a few minutes."}`);
@@ -183,7 +198,7 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   const lastPaid = paid[0];
   if (lastPaid) out.push(`✅ Last paid: ${kindWords(lastPaid.kind)} for ${lastPaid.gdDay}, about ₦${lastPaid.naira} of G$.${tx(lastPaid.txHash)}`);
   if (out.length === 1) out.push("No rewards in the last two weeks yet. Rewards come after you finish a day of the 28-day build.");
-  if (held.length || sending.length || review.length || unpaidDays.length) out.push("You don't need to do anything. Never share your secret words with anyone, including people saying they're from the team.");
+  if (held.length || sending.length || review.length || unpaidDays.length || owed.length) out.push("You don't need to do anything. Never share your secret words with anyone, including people saying they're from the team.");
   return out.join("\n\n");
 }
 

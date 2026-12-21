@@ -6,6 +6,17 @@ A daily challenge on GoodBuildIt. Each day you build and put a small app on Celo
 ## How much do I earn each day?
 Day 1 is worth about ₦250, and each day of your streak adds about ₦50, up to ₦500 a day. It is paid in G$ at today's price. Part of the day's value is your own G$ UBI claim, and GoodBuildIt sends the rest.
 
+## When do I have to build to get my reward? (the reward window)
+Since 21 Dec 2026, a day pays its full reward only if your build finishes between 1:00 and 2:30 p.m. Nigeria time. That is the first 90 minutes of the GoodDollar day. What counts is when your build lands on Celo, not when you start it, so start a few minutes early.
+
+If you build at any other time, your streak still counts, and ₦100 is added to your next full reward instead. Several days outside the window add up: two such days add ₦200 to your next in-window reward. Bonuses (X post, follow, invites) are not affected.
+
+## Why is there a reward window now?
+So many people built in the 28-day build that the rewards wallet ran low on 20 and 21 Dec. A set time keeps rewards going for everyone. We're sorry for the wait.
+
+## What happened to my rewards that were held on 20 and 21 Dec?
+They are not paid in full. Each held reward became ₦100, added to your next full reward. So if two of your rewards were held, ₦200 comes with the next day you build between 1:00 and 2:30 p.m. Your app shows the amount on the 28-day page.
+
 ## What happens if I miss a day?
 Your streak starts again from day 1. Do your build every GoodDollar day. The GoodDollar day runs from noon to noon UTC (1pm to 1pm Nigeria time).
 
@@ -20,7 +31,7 @@ Yes:
 Open Cash out on the 28-day page. You can send your G$ to a Nigerian bank account (through GoodCash), or buy airtime with G$ (through Jara, from ₦100). Fees are shown before you confirm. Cash out opens once you have earned about ₦1,000.
 
 ## My reward hasn't arrived. Is it lost?
-No. Sometimes rewards wait while the rewards wallet is being topped up. Nothing is lost: they are paid automatically after the top-up, in the order they were earned. You don't need to build again. To see exactly what happened to yours, message GoodBuild Helper privately with your wallet address (only the address, never your secret words). It checks what is paid, waiting or stuck, and tells the team if a person needs to look.
+First check the time you built. A build outside 1:00 to 2:30 p.m. Nigeria time doesn't pay that day: ₦100 is added to your next full reward instead. A day built inside the window sometimes waits while the rewards wallet is being topped up; it is paid automatically after the top-up, in the order it was earned. You don't need to build again. To see exactly what happened to yours, message GoodBuild Helper privately with your wallet address (only the address, never your secret words). It checks what is paid, waiting or stuck, and tells the team if a person needs to look.
 
 ## What does "Today's rewards are used up" mean?
 The daily reward budget ran out for today. Your streak still counts. Try claiming again later or tomorrow.

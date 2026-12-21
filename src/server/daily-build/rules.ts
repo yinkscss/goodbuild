@@ -26,6 +26,16 @@ export interface DailySettings {
   maxNgnPerGd: number;
   /** Used only when no live price has been seen yet and the live source is down. 0 = never guess. */
   fallbackNgnPerGd: number;
+  /**
+   * The reward window (D256): a day pays its full reward only if the build finished in the first `windowMinutes` of
+   * the GoodDollar day (12:00 UTC, 1:00 p.m. Lagos). 0 turns the rule off. Days before `windowFrom` are never judged.
+   */
+  windowMinutes: number;
+  windowFrom: string;
+  /** Naira a day outside the window (or a reward held before D256) adds to the person's next in-window reward. */
+  stipendNaira: number;
+  /** The most owed naira one in-window payout carries; the rest waits for the next one. */
+  stipendMaxNaira: number;
 }
 
 export function dailySettings(env: Env = process.env): DailySettings {
@@ -39,6 +49,10 @@ export function dailySettings(env: Env = process.env): DailySettings {
     minNgnPerGd: num(env.DAILY_MIN_NGN_PER_GD, 0.01),
     maxNgnPerGd: num(env.DAILY_MAX_NGN_PER_GD, 2),
     fallbackNgnPerGd: num(env.DAILY_FALLBACK_NGN_PER_GD, 0),
+    windowMinutes: env.DAILY_REWARD_WINDOW?.trim() === "off" ? 0 : num(env.DAILY_REWARD_WINDOW_MINUTES, 90),
+    windowFrom: /^\d{4}-\d{2}-\d{2}$/.test(env.DAILY_REWARD_WINDOW_FROM?.trim() ?? "") ? env.DAILY_REWARD_WINDOW_FROM!.trim() : "2026-12-21",
+    stipendNaira: num(env.DAILY_STIPEND_NAIRA, 100),
+    stipendMaxNaira: num(env.DAILY_STIPEND_MAX_NAIRA, 1_000),
   };
 }
 
@@ -56,6 +70,22 @@ export function topUpGd(naira: number, ngnPerGd: number, s: DailySettings): numb
   if (!(ngnPerGd > 0)) return 0;
   const total = naira / ngnPerGd;
   return Math.max(0, Math.min(s.payoutMaxGd, Math.round(total - s.ubiGd)));
+}
+
+/** When a GoodDollar day starts: 12:00 UTC on its key's date. */
+export const gdDayStartUtc = (gdDay: string) => new Date(`${gdDay}T12:00:00Z`);
+
+/** The reward window of a GoodDollar day (D256), or null when the rule is off or the day is before it began. */
+export function rewardWindow(gdDay: string, s: DailySettings): { opensAt: Date; closesAt: Date } | null {
+  if (!(s.windowMinutes > 0) || gdDay < s.windowFrom) return null;
+  const opensAt = gdDayStartUtc(gdDay);
+  return { opensAt, closesAt: new Date(opensAt.getTime() + s.windowMinutes * 60_000) };
+}
+
+/** A day built at `finishedAt` earns its full reward: no window that day, or it finished inside it. */
+export function inRewardWindow(gdDay: string, finishedAt: Date, s: DailySettings): boolean {
+  const w = rewardWindow(gdDay, s);
+  return !w || (finishedAt.getTime() >= w.opensAt.getTime() && finishedAt.getTime() < w.closesAt.getTime());
 }
 
 /** The day before a `2026-12-04` style day key. */

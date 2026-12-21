@@ -29,6 +29,11 @@ export interface DailyStatusJson {
   sharePending?: boolean;
   shareApp?: { name: string; url: string } | null;
   cashOutMinNaira: number;
+  /** The reward window (D256): today's, ISO, or null when the rule is off. Older servers don't send these. */
+  window?: { opensAt: string; closesAt: string } | null;
+  stipendNaira?: number;
+  owedNaira?: number;
+  heldBefore?: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
 
