@@ -4,7 +4,7 @@ pragma solidity ^0.8.28;
 import {ERC2771Context} from "@openzeppelin/contracts/metatx/ERC2771Context.sol";
 import {Context} from "@openzeppelin/contracts/utils/Context.sol";
 
-/// Test stand-in for a GoodBuild app that trusts GoodBuildTap (D255). Records who it saw and what was paid.
+/// Test stand-in for a GoodBuild app that trusts GoodBuildTap (D256). Records who it saw and what was paid.
 contract TapTestApp is ERC2771Context {
     address public lastSender;
     uint256 public lastValue;

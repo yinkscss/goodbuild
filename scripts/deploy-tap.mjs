@@ -1,4 +1,4 @@
-// Deploys GoodBuildTap (D255): the tap logic, then GoodBuildTapProxy in front of it, whose upgrade is owned by
+// Deploys GoodBuildTap (D256): the tap logic, then GoodBuildTapProxy in front of it, whose upgrade is owned by
 // TAP_ADMIN (the owner's admin wallet). The deploying key only pays gas and gets no rights. Dry run by default.
 //
 //   node scripts/compile-credits.mjs

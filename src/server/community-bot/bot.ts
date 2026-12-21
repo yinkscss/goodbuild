@@ -5,7 +5,9 @@
  */
 import { buildPrompt, cleanReply, HANDOFF, SYSTEM, tooFar } from "./answer";
 import { forTheBot, trigger, UNPROMPTED_MIN } from "./gate";
+import { interpret, type Interpretation } from "./interpret";
 import { feeFact, needsLive, type FeeStatus } from "./live";
+import { delayed, teamReason, walletReply, type PayoutHealth, type WalletReport } from "./rewards-check";
 import { looksLikePrivateKey, looksLikeScamBait, looksLikeSeedPhrase, RateLimit, SCAM_WARNING, SEED_WARNING } from "./safety";
 import type { Hit } from "./store";
 import type { Telegram, TgMessage, TgUpdate, TgUser } from "./telegram";
@@ -19,6 +21,11 @@ export interface BotDeps {
   write: (system: string, prompt: string) => Promise<string>;
   fees: () => Promise<FeeStatus>;
   rewards: () => Promise<string>;
+  /** Interpretation layer: what a message asks for. Absent: word checks only. */
+  understand?: (text: string) => Promise<Interpretation>;
+  /** Tools: everyone's payout state, and one wallet's rewards (read-only). Absent: reward questions go to the notes. */
+  health?: () => Promise<PayoutHealth>;
+  wallet?: (address: string) => Promise<WalletReport>;
   logQuestion: (q: { chatId: number; userId?: number; question: string; answered: boolean; bestScore?: number }) => Promise<void>;
   getState: (key: string) => Promise<string | null>;
   setState: (key: string, value: string) => Promise<void>;
@@ -42,6 +49,8 @@ const SCAM_COOLDOWN_MS = 30 * 60_000;
 
 export class CommunityBot {
   private limit = new RateLimit();
+  /** Wallet look-ups per person: enough to check your own, too few to scan other people's. */
+  private walletLimit = new RateLimit(5, 60 * 60_000);
   private joins: JoinBatcher;
   private lastScamWarning = new Map<number, number>();
   private day = "";
@@ -123,13 +132,28 @@ export class CommunityBot {
       return;
     }
     // "/start hi" from the "Ask me privately" button, and short greetings in private, get the help text.
-    if (/^\/(start|help|ask)\b/.test(q) || (isPrivate && isSmallTalk(q))) {
+    // A bare wallet address, or "rewards" from the "Check my rewards privately" button, is a rewards check.
+    const special = q === "rewards" || /0x[0-9a-f]{40}/.test(q);
+    if (/^\/(start|help|ask)\b/.test(q) || (isPrivate && isSmallTalk(q) && !special)) {
       await this.d.tg.send(m.chat.id, HELP_TEXT, { replyTo: isPrivate ? undefined : m.message_id });
       return;
     }
     // "thanks @bot", "ok", "lol": nothing to answer.
-    if (isSmallTalk(q)) return;
+    if (isSmallTalk(q) && !special) return;
     if (!this.underCap()) return;
+    // Interpretation layer, then the tool that fits. Reward problems get a check, not just a note.
+    const meant = q === "rewards" ? { intent: "reward_missing" as const, forSomeoneElse: false, wallet: null } : await (this.d.understand ?? ((t: string) => interpret(t, undefined)))(question);
+    if (this.d.health && this.d.wallet && (meant.intent === "reward_missing" || meant.intent === "wallet_check")) {
+      await this.d.tg.typing(m.chat.id);
+      await this.rewardHelp(m, question, meant);
+      return;
+    }
+    if (meant.intent === "fees" && /\b(now|today|right now|on|off|available|working)\b/.test(q)) {
+      const s = await this.d.fees().catch(() => ({ state: "unknown" as const, celoLeft: null }));
+      await this.d.tg.send(m.chat.id, feeMessage(s), { replyTo: m.message_id });
+      await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: true });
+      return;
+    }
     await this.d.tg.typing(m.chat.id);
     const answer = await this.answer(question, m.from?.first_name);
     await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: answer.text !== null, bestScore: answer.best });
@@ -138,8 +162,85 @@ export class CommunityBot {
     } else if (direct) {
       // Asked directly: say so and tell the owner now. (Unprompted: say nothing rather than interrupt.)
       await this.d.tg.send(m.chat.id, HANDOFF, { replyTo: m.message_id });
-      const who = m.from ? `${m.from.first_name}${m.from.username ? ` (@${m.from.username})` : ""}` : "Someone";
-      await this.d.notifyOwner?.(`Community bot couldn't answer ${who}:\n"${question.slice(0, 500)}"${messageLink(m) ? `\n${messageLink(m)}` : ""}`).catch(() => {});
+      await this.d.notifyOwner?.(`Community bot couldn't answer ${who(m)}:\n"${question.slice(0, 500)}"${messageLink(m) ? `\n${messageLink(m)}` : ""}`).catch(() => {});
+    }
+  }
+
+  /**
+   * Response layer for reward problems (D255). In a group: say how payouts are doing for everyone and ask for the
+   * wallet privately, so nobody's earnings are posted in public. In private: check the wallet and say exactly what
+   * is paid, waiting or stuck, and tell the team when a person needs to act.
+   */
+  private async rewardHelp(m: TgMessage, question: string, meant: Interpretation) {
+    const h = await this.d.health!().catch(() => null);
+    const isPrivate = m.chat.type === "private";
+    const status = h ? healthLine(h) : null;
+    const replyTo = isPrivate ? undefined : m.message_id;
+    if (!isPrivate) {
+      const ask = meant.forSomeoneElse
+        ? "Ask them to message me privately with their wallet address, and I'll check exactly what happened to their rewards."
+        : meant.wallet
+          ? "To keep your rewards private, send me that address in a private message and I'll check it there."
+          : "Message me privately with your wallet address and I'll check exactly what happened to yours.";
+      await this.d.tg.send(m.chat.id, [status, ask].filter(Boolean).join("\n\n"), { replyTo, buttons: [[{ text: "Check my rewards privately", url: `https://t.me/${this.d.me.username}?start=rewards` }]] });
+      await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: true });
+      if (h && delayed(h)) await this.tellTeamBacklog(h, m, question);
+      return;
+    }
+    if (!meant.wallet) {
+      const ask = "Send me the wallet address you use on GoodBuildIt (it starts with 0x; you'll find it on your Profile) and I'll check your rewards. Only the address: never send anyone your secret words.";
+      await this.d.tg.send(m.chat.id, [status, ask].filter(Boolean).join("\n\n"));
+      await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: true });
+      return;
+    }
+    if (m.from && !this.walletLimit.allow(m.from.id)) {
+      await this.d.tg.send(m.chat.id, "You've checked a few wallets already. Try again in an hour, or wait for the team to reply.");
+      return;
+    }
+    let report: WalletReport;
+    try {
+      report = await this.d.wallet!(meant.wallet);
+    } catch (e) {
+      this.log(`wallet check failed: ${(e as Error).message}`);
+      await this.d.tg.send(m.chat.id, `I couldn't check that wallet just now, so I've passed it to the team. ${status ?? ""}`.trim());
+      await this.tellTeam(`Community bot couldn't check rewards for ${who(m)} (wallet ${meant.wallet}): lookup failed.`, `team:${meant.wallet}`);
+      return;
+    }
+    const health = h ?? { held: 0, oldestHeld: null, sending: 0, review: 0 };
+    // They say something is missing but the check sees nothing wrong: a person should still look (D255).
+    const reason = teamReason(report, health) ?? (meant.intent === "reward_missing" ? "says a reward is missing; the bot sees nothing wrong" : null);
+    let text = walletReply(report, health);
+    if (reason && !text.includes("I've told")) text += "\n\nI've also let the team know.";
+    await this.d.tg.send(m.chat.id, text);
+    await this.d.logQuestion({ chatId: m.chat.id, userId: m.from?.id, question, answered: true });
+    if (reason) {
+      const counts = (["held", "sending", "review", "not_paid"] as const)
+        .map((s) => [s, [...report.days, ...report.bonuses].filter((l) => l.state === s)] as const)
+        .filter(([, ls]) => ls.length)
+        .map(([s, ls]) => `${s} ${ls.length} (₦${ls.reduce((a, l) => a + l.naira, 0)})`)
+        .join(", ");
+      await this.tellTeam(`Community bot: ${who(m)} asked about rewards. Wallet ${report.wallet}: ${reason}${counts ? `; ${counts}` : ""}.`, `team:${report.wallet}`);
+    }
+  }
+
+  /** Tells the team once per key per UTC day. */
+  private async tellTeam(text: string, key: string) {
+    const k = `${key}:${new Date().toISOString().slice(0, 10)}`;
+    if (await this.d.getState(k)) return;
+    await this.d.setState(k, "1");
+    await this.d.notifyOwner?.(text).catch(() => {});
+  }
+
+  /** Many people asking about the same delay: one alert, then a short count at 5, 20 and 50 askers. */
+  private async tellTeamBacklog(h: PayoutHealth, m: TgMessage, question: string) {
+    const k = `team_backlog:${new Date().toISOString().slice(0, 10)}`;
+    const n = Number((await this.d.getState(k)) ?? 0) + 1;
+    await this.d.setState(k, String(n));
+    if (n === 1) {
+      const link = messageLink(m);
+      await this.d.notifyOwner?.(`Community bot: members are asking about missing rewards. ${h.held} day rewards are held (oldest since ${h.oldestHeld?.toISOString().slice(0, 16).replace("T", " ")} UTC), ${h.sending} sending, ${h.review} need review.\nFirst ask, from ${who(m)}: "${question.slice(0, 200)}"${link ? `\n${link}` : ""}`).catch(() => {});
+    } else if ([5, 20, 50].includes(n)) {
+      await this.d.notifyOwner?.(`Community bot: ${n} people have now asked about missing rewards today. ${h.held} day rewards are still held.`).catch(() => {});
     }
   }
 
@@ -201,6 +302,15 @@ export function feeMessage(s: FeeStatus): string {
     "Your streak and your work are saved. I'll post here when free fees are back.",
   ].join("\n");
 }
+
+/** How everyone's rewards are doing, for members. */
+export function healthLine(h: PayoutHealth, now = new Date()): string | null {
+  if (delayed(h, now)) return "⏳ 28-day build rewards are delayed for many people right now. The team knows and is working on it. Nothing is lost: waiting rewards are sent automatically, in the order they were earned, and you don't need to build again.";
+  if (h.held > 0) return "Some rewards are waiting a short while to be sent. They go out automatically, in order.";
+  return null;
+}
+
+const who = (m: TgMessage) => (m.from ? `${m.from.first_name}${m.from.username ? ` (@${m.from.username})` : ""}` : "Someone");
 
 /** A few words with no question in them: greetings and thanks. */
 export function isSmallTalk(q: string): boolean {

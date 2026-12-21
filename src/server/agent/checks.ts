@@ -212,7 +212,7 @@ export function guardrailIssues(file: string, ast: Json, content?: string, { upg
   const flag = (node: Json, message: string) => issues.push({ file, line: at(node), message, source: "guardrail" });
 
   let inErc20 = false; // inside a contract that inherits ERC20 (its own token)
-  // D255: contracts built on a GoodBuild template trust GoodBuildTap, so "who is calling" must be _msgSender().
+  // D256: contracts built on a GoodBuild template trust GoodBuildTap, so "who is calling" must be _msgSender().
   // A raw msg.sender there would be GoodBuildTap itself for every tapped call. Allowed: inside a constructor, and
   // `msg.sender == address(x)` style checks that the caller is a known contract (the G$ token, a parent).
   const tapContracts = new Set<string>(["GoodBuildContext"]);

@@ -987,7 +987,7 @@ async function miniPayFeeCurrency(account: Address): Promise<Address | undefined
  * Send a contract write from the connected wallet (connecting first if needed) and wait for the receipt.
  * Once it's confirmed, every useRead on the page fetches again by itself: no refresh() needed.
  */
-/** GoodBuildTap, GoodBuild's registered contract (D255): a tap sent through it counts as GoodBuild activity. */
+/** GoodBuildTap, GoodBuild's registered contract (D256): a tap sent through it counts as GoodBuild activity. */
 const GOODBUILD_TAP: Record<number, Address> = { 42220: "0x3b13ccd124366de0320Ed336C402c0EAD5E145ED" };
 const TAP_ABI = [
   { type: "function", name: "tap", stateMutability: "payable", inputs: [{ name: "app", type: "address" }, { name: "data", type: "bytes" }], outputs: [{ name: "result", type: "bytes" }] },

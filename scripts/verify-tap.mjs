@@ -1,4 +1,4 @@
-// Submits GoodBuildTap, GoodBuildTapProxy and the ProxyAdmin the proxy created (D255) to Sourcify, using the exact
+// Submits GoodBuildTap, GoodBuildTapProxy and the ProxyAdmin the proxy created (D256) to Sourcify, using the exact
 // standard JSON scripts/compile-credits.mjs compiles with (paris, 200 runs, OpenZeppelin 5.1.0 from contracts-paris).
 //
 //   node scripts/verify-tap.mjs <logic> <logicTx> <proxy> <proxyTx> <proxyAdmin>

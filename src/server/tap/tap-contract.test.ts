@@ -5,7 +5,7 @@ import { concat, encodeDeployData, encodeFunctionData, getAddress, parseAbi, par
 import { LocalChain } from "@/server/deploy/local-chain";
 import { compileClaims, compileTap, compileTapProxy, compileTapTestApp } from "../../../scripts/compile-credits.mjs";
 
-/** GoodBuildTap (D255) behind its upgradeable proxy, on a real EVM with the real compiled bytecode. */
+/** GoodBuildTap (D256) behind its upgradeable proxy, on a real EVM with the real compiled bytecode. */
 const OWNER = getAddress("0xf0449277E30CC9063147bfB9Ecdf036BF9d41531");
 const PROXY_ADMIN_ABI = parseAbi(["function owner() view returns (address)", "function upgradeAndCall(address proxy, address implementation, bytes data) payable"]);
 const ADMIN_CHANGED = parseAbi(["event AdminChanged(address previousAdmin, address newAdmin)"]);
