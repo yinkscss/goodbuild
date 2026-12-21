@@ -38,6 +38,13 @@ export const QUEST_TYPE_LINE: Record<QuestType, string> = {
   launch: "Launch day: your best app, and 20 verified votes.",
 };
 
+/** The line while a type has no quests of its own yet and today builds one of the 28 live products instead (step 1). */
+export function fallbackLine(type: QuestType, product?: Pick<DailyBuild, "kind" | "contract">): string {
+  // Ship, Play and Own are met by a live app, game or NFT app, when that is what was drawn.
+  if ((type === "ship" || type === "play" || type === "own") && (!product || preferred(type, product))) return QUEST_TYPE_LINE[type];
+  return `${QUEST_TYPE_LABEL[type]} quests open soon. Today, build this one to keep your streak.`;
+}
+
 /** The type for a person's day number (1 to 28). */
 export function questTypeFor(position: number): QuestType {
   if (position >= LAUNCH_DAY) return "launch";

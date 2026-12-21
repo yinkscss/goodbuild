@@ -355,6 +355,9 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(after.streak).toBe(4);
       expect(after.position).toBe(5);
       expect(after.quest?.type).toBe("connect");
+      // Connect has no quests of its own yet: the card says so instead of promising a check.
+      expect(after.quest?.line).toBe("Connect quests open soon. Today, build this one to keep your streak.");
+      expect(after.quest?.target).toBeNull();
       expect(after.todayNaira).toBe(450);
       expect(seen.has(after.nextDay!)).toBe(false);
     });

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { DAILY_BUILDS } from "@/server/agent/daily-builds";
 
-import { drawProduct, questTarget, questTypeFor } from "./quests";
+import { drawProduct, fallbackLine, questTarget, questTypeFor } from "./quests";
 
 describe("quest types (D253)", () => {
   it("follows the 7-day cycle and ends on launch day", () => {
@@ -46,5 +46,13 @@ describe("drawProduct", () => {
     const apps = new Set(DAILY_BUILDS.filter((b) => b.kind === "app").map((b) => b.day));
     const d = drawProduct(DAILY_BUILDS, { ...base, position: 8, doneDays: apps });
     expect(d?.product.kind).toBe("game");
+  });
+});
+
+describe("fallbackLine", () => {
+  it("promises only what the drawn product is", () => {
+    expect(fallbackLine("own", { kind: "app", contract: "nft" })).toMatch(/NFT/);
+    expect(fallbackLine("own", { kind: "game", contract: undefined })).toBe("Own quests open soon. Today, build this one to keep your streak.");
+    expect(fallbackLine("grow")).toBe("Grow quests open soon. Today, build this one to keep your streak.");
   });
 });

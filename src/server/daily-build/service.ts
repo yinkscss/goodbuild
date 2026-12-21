@@ -37,7 +37,7 @@ import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from 
 import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterEntry, type Masters } from "./pointer";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
-import { drawProduct, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
+import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
 import { dailyBuildEnabled, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
@@ -221,10 +221,10 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
   if (finished) return { nextDay: null, position: null, daysDone, quest: null };
   if (input.doneToday) return { nextDay: 0, position, daysDone, quest: null };
   const root = input.root;
-  const shape = (row: { questType: string; productId: string; position: number }) => {
+  const shape = (row: { questType: string; questId: string; productId: string; position: number }) => {
     const product = dailyBuildById(row.productId);
     const type = row.questType as QuestType;
-    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: QUEST_TYPE_LINE[type], target: questTarget(type, row.position), productId: row.productId } };
+    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: row.questId.startsWith("fallback:") ? fallbackLine(type, product) : QUEST_TYPE_LINE[type], target: row.questId.startsWith("fallback:") ? null : questTarget(type, row.position), productId: row.productId } };
   };
   const read = async () => (await db.select().from(dailyDraws).where(and(eq(dailyDraws.root, root), eq(dailyDraws.gdDay, input.today))).limit(1))[0] ?? null;
   const stored = await read();
