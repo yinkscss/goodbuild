@@ -41,12 +41,12 @@ ${entries}
     }
 
     function renew() external nonReentrant {
-        uint256 old = expires[msg.sender];
+        uint256 old = expires[_msgSender()];
         if (old == 0) revert PassRequired();
         uint256 until = (old > block.timestamp ? old : block.timestamp) + 30 days;
-        expires[msg.sender] = until;
-        payToken.safeTransferFrom(msg.sender, owner(), price);
-        emit Renewed(msg.sender, until);
+        expires[_msgSender()] = until;
+        payToken.safeTransferFrom(_msgSender(), owner(), price);
+        emit Renewed(_msgSender(), until);
     }
 
     function dashboard(address user) external view returns (uint256[4] memory m, Entry[] memory rows) {

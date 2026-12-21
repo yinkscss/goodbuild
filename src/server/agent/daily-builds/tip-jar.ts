@@ -35,14 +35,14 @@ ${entries}
 
     function leaveTip(uint256 amount, string calldata message) external nonReentrant {
         if (!(bytes(message).length > 0 && bytes(message).length <= 96)) revert InvalidTipNote();
-        _collect(msg.sender, amount);
+        _collect(_msgSender(), amount);
         tipped += amount;
         available += amount;
-        wall.push(Entry(wall.length + 1, message, msg.sender, amount, 0));
+        wall.push(Entry(wall.length + 1, message, _msgSender(), amount, 0));
     }
 
     function collectTips() external nonReentrant {
-        if (!(msg.sender == publisher && available > 0)) revert TipsUnavailable();
+        if (!(_msgSender() == publisher && available > 0)) revert TipsUnavailable();
         uint256 payment = available;
         available = 0;
         _pay(publisher, payment);

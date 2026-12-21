@@ -212,6 +212,33 @@ export function guardrailIssues(file: string, ast: Json, content?: string, { upg
   const flag = (node: Json, message: string) => issues.push({ file, line: at(node), message, source: "guardrail" });
 
   let inErc20 = false; // inside a contract that inherits ERC20 (its own token)
+  // D255: contracts built on a GoodBuild template trust GoodBuildTap, so "who is calling" must be _msgSender().
+  // A raw msg.sender there would be GoodBuildTap itself for every tapped call. Allowed: inside a constructor, and
+  // `msg.sender == address(x)` style checks that the caller is a known contract (the G$ token, a parent).
+  const tapContracts = new Set<string>(["GoodBuildContext"]);
+  const allowedSender = new Set<unknown>();
+  let inTapContract = false;
+  let inConstructor = false;
+  const isMsgSender = (x: Json | undefined) => x?.nodeType === "MemberAccess" && x.memberName === "sender" && (x.expression as Json | undefined)?.nodeType === "Identifier" && (x.expression as Json).name === "msg";
+  const isAddressCast = (x: Json | undefined) => x?.nodeType === "FunctionCall" && x.kind === "typeConversion" && /^address/.test(typeString(x));
+  const prewalk = (node: unknown) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) return node.forEach(prewalk);
+    const n = node as Json;
+    if (n.nodeType === "ContractDefinition") {
+      const bases = ((n.baseContracts as Json[]) ?? []).map((b) => String((b.baseName as Json | undefined)?.name ?? ""));
+      if (bases.some((b) => tapContracts.has(b) || /^Good[A-Z]/.test(b))) tapContracts.add(String(n.name));
+    }
+    if (n.nodeType === "BinaryOperation" && (n.operator === "==" || n.operator === "!=")) {
+      const l = n.leftExpression as Json | undefined;
+      const r = n.rightExpression as Json | undefined;
+      if (isMsgSender(l) && isAddressCast(r)) allowedSender.add(l);
+      if (isMsgSender(r) && isAddressCast(l)) allowedSender.add(r);
+    }
+    for (const value of Object.values(n)) if (value && typeof value === "object") prewalk(value);
+  };
+  prewalk(ast);
+  prewalk(ast); // a second pass catches a contract that inherits one declared later in the file
   const walk = (node: unknown) => {
     if (!node || typeof node !== "object") return;
     if (Array.isArray(node)) return node.forEach(walk);
@@ -219,9 +246,19 @@ export function guardrailIssues(file: string, ast: Json, content?: string, { upg
     if (n.nodeType === "ContractDefinition") {
       const bases = ((n.baseContracts as Json[]) ?? []).map((b) => String((b.baseName as Json | undefined)?.name ?? ""));
       const was = inErc20;
+      const wasTap = inTapContract;
       inErc20 = bases.some((b) => /^ERC20/.test(b));
+      inTapContract = tapContracts.has(String(n.name)) && n.name !== "GoodBuildContext";
       for (const value of Object.values(n)) if (value && typeof value === "object") walk(value);
       inErc20 = was;
+      inTapContract = wasTap;
+      return;
+    }
+    if (n.nodeType === "FunctionDefinition" && n.kind === "constructor") {
+      const was = inConstructor;
+      inConstructor = true;
+      for (const value of Object.values(n)) if (value && typeof value === "object") walk(value);
+      inConstructor = was;
       return;
     }
     switch (n.nodeType) {
@@ -247,7 +284,10 @@ export function guardrailIssues(file: string, ast: Json, content?: string, { upg
           flag(n, `Address.${String(n.memberName)} isn't allowed: it is a low-level call with data. Use typed interface calls (SafeERC20 for tokens), or call{value: x}("") for transfers.`);
         }
         if (n.memberName === "origin" && expr?.nodeType === "Identifier" && expr.name === "tx") {
-          flag(n, "tx.origin isn't allowed for authorization. Use msg.sender.");
+          flag(n, `tx.origin isn't allowed for authorization. Use ${inTapContract ? "_msgSender()" : "msg.sender"}.`);
+        }
+        if (inTapContract && !inConstructor && isMsgSender(n) && !allowedSender.has(n)) {
+          flag(n, "Use _msgSender() instead of msg.sender: this contract is built on a GoodBuild template, so a person's tap can come through GoodBuildTap, and msg.sender would then be GoodBuildTap, not the person. (Checking that the caller is a known contract, like `msg.sender == address(token)`, is fine.)");
         }
         break;
       }

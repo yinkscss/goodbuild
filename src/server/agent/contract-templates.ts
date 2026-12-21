@@ -44,7 +44,23 @@ import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {ERC20Burnable} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Burnable.sol";
 import {ERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Permit.sol";
 
-abstract contract GoodToken is ERC20, ERC20Burnable, ERC20Permit {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodToken is ERC20, ERC20Burnable, ERC20Permit, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     error ZeroHolder();
 
     constructor(string memory name_, string memory symbol_, uint256 supply_, address holder_) ERC20(name_, symbol_) ERC20Permit(name_) {
@@ -63,7 +79,23 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-abstract contract GoodNFT is ERC721, Ownable2Step, ReentrancyGuard {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodNFT is ERC721, Ownable2Step, ReentrancyGuard, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     using SafeERC20 for IERC20;
 
     /// The token the price is paid in; address(0) when minting is free.
@@ -109,12 +141,12 @@ abstract contract GoodNFT is ERC721, Ownable2Step, ReentrancyGuard {
     /// Mints the next token to the caller, paying the price first (approve payToken for price before).
     function mint() external nonReentrant returns (uint256 tokenId) {
         if (totalMinted >= maxSupply) revert SoldOut();
-        if (maxPerWallet != 0 && mintedBy[msg.sender] >= maxPerWallet) revert WalletLimitReached();
+        if (maxPerWallet != 0 && mintedBy[_msgSender()] >= maxPerWallet) revert WalletLimitReached();
         tokenId = ++totalMinted;
-        mintedBy[msg.sender] += 1;
-        if (price != 0) payToken.safeTransferFrom(msg.sender, address(this), price);
-        _mint(msg.sender, tokenId);
-        emit Minted(msg.sender, tokenId);
+        mintedBy[_msgSender()] += 1;
+        if (price != 0) payToken.safeTransferFrom(_msgSender(), address(this), price);
+        _mint(_msgSender(), tokenId);
+        emit Minted(_msgSender(), tokenId);
     }
 
     function setBaseURI(string calldata uri) external onlyOwner {
@@ -150,7 +182,23 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
-abstract contract GoodStaking is Ownable2Step, ReentrancyGuard {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodStaking is Ownable2Step, ReentrancyGuard, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     using SafeERC20 for IERC20;
 
     IERC20 public immutable stakingToken;
@@ -215,10 +263,10 @@ abstract contract GoodStaking is Ownable2Step, ReentrancyGuard {
     }
 
     /// Approve stakingToken for amount first, or send G$ with transferAndCall in one step.
-    function stake(uint256 amount) external nonReentrant updateReward(msg.sender) {
+    function stake(uint256 amount) external nonReentrant updateReward(_msgSender()) {
         if (amount == 0) revert ZeroAmount();
-        stakingToken.safeTransferFrom(msg.sender, address(this), amount);
-        _addStake(msg.sender, amount);
+        stakingToken.safeTransferFrom(_msgSender(), address(this), amount);
+        _addStake(_msgSender(), amount);
     }
 
     /// G$'s one-step path: gd.transferAndCall(address(this), amount, "") stakes amount.
@@ -229,26 +277,26 @@ abstract contract GoodStaking is Ownable2Step, ReentrancyGuard {
         return true;
     }
 
-    function withdraw(uint256 amount) public nonReentrant updateReward(msg.sender) {
+    function withdraw(uint256 amount) public nonReentrant updateReward(_msgSender()) {
         if (amount == 0) revert ZeroAmount();
-        if (stakedOf[msg.sender] < amount) revert NotEnoughStaked();
-        stakedOf[msg.sender] -= amount;
+        if (stakedOf[_msgSender()] < amount) revert NotEnoughStaked();
+        stakedOf[_msgSender()] -= amount;
         totalStaked -= amount;
-        stakingToken.safeTransfer(msg.sender, amount);
-        emit Withdrawn(msg.sender, amount);
+        stakingToken.safeTransfer(_msgSender(), amount);
+        emit Withdrawn(_msgSender(), amount);
     }
 
-    function claim() public nonReentrant updateReward(msg.sender) {
-        uint256 reward = rewards[msg.sender];
+    function claim() public nonReentrant updateReward(_msgSender()) {
+        uint256 reward = rewards[_msgSender()];
         if (reward == 0) return;
-        rewards[msg.sender] = 0;
-        rewardsToken.safeTransfer(msg.sender, reward);
-        emit RewardPaid(msg.sender, reward);
+        rewards[_msgSender()] = 0;
+        rewardsToken.safeTransfer(_msgSender(), reward);
+        emit RewardPaid(_msgSender(), reward);
     }
 
     /// Takes the whole stake out and claims the rewards.
     function exit() external {
-        uint256 all = stakedOf[msg.sender];
+        uint256 all = stakedOf[_msgSender()];
         if (all != 0) withdraw(all);
         claim();
     }
@@ -256,7 +304,7 @@ abstract contract GoodStaking is Ownable2Step, ReentrancyGuard {
     /// Owner: approve rewardsToken for amount first. Starts (or tops up) a reward period of duration seconds.
     function notifyRewardAmount(uint256 amount) external onlyOwner nonReentrant updateReward(address(0)) {
         if (amount == 0) revert ZeroAmount();
-        rewardsToken.safeTransferFrom(msg.sender, address(this), amount);
+        rewardsToken.safeTransferFrom(_msgSender(), address(this), amount);
         if (block.timestamp >= finishAt) {
             rewardRate = amount / duration;
         } else {
@@ -292,7 +340,9 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-abstract contract GoodEscrow is ReentrancyGuard {
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodEscrow is ReentrancyGuard, GoodBuildContext {
     using SafeERC20 for IERC20;
 
     enum Status {
@@ -336,25 +386,25 @@ abstract contract GoodEscrow is ReentrancyGuard {
     function createDeal(address payee, address arbiter, uint256 amount, uint64 deadline) external nonReentrant returns (uint256 id) {
         if (amount == 0) revert ZeroAmount();
         if (payee == address(0)) revert ZeroAddress();
-        if (payee == msg.sender || arbiter == msg.sender || arbiter == payee) revert SelfDeal();
+        if (payee == _msgSender() || arbiter == _msgSender() || arbiter == payee) revert SelfDeal();
         if (deadline != 0 && deadline <= block.timestamp) revert DeadlineInPast();
         id = ++dealCount;
-        deals[id] = Deal(msg.sender, payee, arbiter, amount, deadline, Status.Funded);
-        dealsOfUser[msg.sender].push(id);
+        deals[id] = Deal(_msgSender(), payee, arbiter, amount, deadline, Status.Funded);
+        dealsOfUser[_msgSender()].push(id);
         dealsOfUser[payee].push(id);
         if (arbiter != address(0)) dealsOfUser[arbiter].push(id);
-        token.safeTransferFrom(msg.sender, address(this), amount);
-        emit DealCreated(id, msg.sender, payee, arbiter, amount, deadline);
+        token.safeTransferFrom(_msgSender(), address(this), amount);
+        emit DealCreated(id, _msgSender(), payee, arbiter, amount, deadline);
     }
 
     /// The payer or the arbiter pays the payee.
     function release(uint256 id) external nonReentrant {
         Deal storage d = deals[id];
         if (d.status != Status.Funded) revert NotFunded();
-        if (msg.sender != d.payer && (d.arbiter == address(0) || msg.sender != d.arbiter)) revert NotAllowed();
+        if (_msgSender() != d.payer && (d.arbiter == address(0) || _msgSender() != d.arbiter)) revert NotAllowed();
         d.status = Status.Released;
         token.safeTransfer(d.payee, d.amount);
-        emit Released(id, msg.sender);
+        emit Released(id, _msgSender());
     }
 
     /// The payee or the arbiter returns the money; the payer can take it back once the deadline has passed.
@@ -362,11 +412,11 @@ abstract contract GoodEscrow is ReentrancyGuard {
         Deal storage d = deals[id];
         if (d.status != Status.Funded) revert NotFunded();
         bool late = d.deadline != 0 && block.timestamp > d.deadline;
-        bool allowed = msg.sender == d.payee || (d.arbiter != address(0) && msg.sender == d.arbiter) || (msg.sender == d.payer && late);
+        bool allowed = _msgSender() == d.payee || (d.arbiter != address(0) && _msgSender() == d.arbiter) || (_msgSender() == d.payer && late);
         if (!allowed) revert NotAllowed();
         d.status = Status.Refunded;
         token.safeTransfer(d.payer, d.amount);
-        emit Refunded(id, msg.sender);
+        emit Refunded(id, _msgSender());
     }
 
     function getDeal(uint256 id) external view returns (Deal memory) {
@@ -383,7 +433,23 @@ const GOOD_VESTING = `${HEADER("a vesting wallet (OpenZeppelin's VestingWallet) 
 
 import {VestingWallet} from "@openzeppelin/contracts/finance/VestingWallet.sol";
 
-abstract contract GoodVesting is VestingWallet {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodVesting is VestingWallet, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     /// The moment before which nothing unlocks.
     uint64 public immutable cliff;
 
@@ -407,7 +473,23 @@ import {ERC20Permit} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20P
 import {ERC20Votes} from "@openzeppelin/contracts/token/ERC20/extensions/ERC20Votes.sol";
 import {Nonces} from "@openzeppelin/contracts/utils/Nonces.sol";
 
-abstract contract GoodVotesToken is ERC20, ERC20Permit, ERC20Votes {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodVotesToken is ERC20, ERC20Permit, ERC20Votes, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     error ZeroHolder();
 
     constructor(string memory name_, string memory symbol_, uint256 supply_, address holder_) ERC20(name_, symbol_) ERC20Permit(name_) {
@@ -443,7 +525,23 @@ import {GovernorVotes} from "@openzeppelin/contracts/governance/extensions/Gover
 import {GovernorVotesQuorumFraction} from "@openzeppelin/contracts/governance/extensions/GovernorVotesQuorumFraction.sol";
 import {IVotes} from "@openzeppelin/contracts/governance/utils/IVotes.sol";
 
-abstract contract GoodGovernor is Governor, GovernorSettings, GovernorCountingSimple, GovernorVotes, GovernorVotesQuorumFraction {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodGovernor is Governor, GovernorSettings, GovernorCountingSimple, GovernorVotes, GovernorVotesQuorumFraction, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     /// votingDelay_ and votingPeriod_ in seconds; quorumPercent_ of all votes must take part (For + Abstain).
     constructor(string memory name_, IVotes token_, uint48 votingDelay_, uint32 votingPeriod_, uint256 proposalThreshold_, uint256 quorumPercent_)
         Governor(name_)
@@ -475,7 +573,23 @@ const GOOD_POLL = `${HEADER("polls where each wallet votes once. A poll has a qu
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 
-abstract contract GoodPoll is Ownable2Step {
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodPoll is Ownable2Step, GoodBuildContext {
+    // Who is calling: the person, also when their tap came through GoodBuildTap (GoodBuildContext, D255).
+    function _msgSender() internal view virtual override(Context, GoodBuildContext) returns (address) {
+        return GoodBuildContext._msgSender();
+    }
+
+    function _msgData() internal view virtual override(Context, GoodBuildContext) returns (bytes calldata) {
+        return GoodBuildContext._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override(Context, GoodBuildContext) returns (uint256) {
+        return GoodBuildContext._contextSuffixLength();
+    }
+
     struct Poll {
         address creator;
         uint64 endsAt;
@@ -509,13 +623,13 @@ abstract contract GoodPoll is Ownable2Step {
     }
 
     function createPoll(string calldata question, uint8 choices, uint64 endsAt) external returns (uint256 id) {
-        if (!anyoneCanCreate && msg.sender != owner()) revert NotAllowed();
+        if (!anyoneCanCreate && _msgSender() != owner()) revert NotAllowed();
         if (choices < 2 || choices > MAX_CHOICES) revert BadChoices();
         if (bytes(question).length == 0 || bytes(question).length > MAX_QUESTION) revert QuestionTooLong();
         if (endsAt <= block.timestamp) revert EndInPast();
         id = ++pollCount;
-        polls[id] = Poll(msg.sender, endsAt, choices, question);
-        emit PollCreated(id, msg.sender, question, choices, endsAt);
+        polls[id] = Poll(_msgSender(), endsAt, choices, question);
+        emit PollCreated(id, _msgSender(), question, choices, endsAt);
     }
 
     /// choice is 0-based.
@@ -524,10 +638,10 @@ abstract contract GoodPoll is Ownable2Step {
         if (p.choices == 0) revert NoSuchPoll();
         if (block.timestamp >= p.endsAt) revert PollClosed();
         if (choice >= p.choices) revert BadChoices();
-        if (choicePlusOne[id][msg.sender] != 0) revert AlreadyVoted();
-        choicePlusOne[id][msg.sender] = uint256(choice) + 1;
+        if (choicePlusOne[id][_msgSender()] != 0) revert AlreadyVoted();
+        choicePlusOne[id][_msgSender()] = uint256(choice) + 1;
         votesFor[id][choice] += 1;
-        emit Voted(id, msg.sender, choice);
+        emit Voted(id, _msgSender(), choice);
     }
 
     function getPoll(uint256 id) external view returns (Poll memory) {
@@ -558,7 +672,9 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
-abstract contract GoodSavings is ReentrancyGuard {
+import {GoodBuildContext} from "./GoodBuildContext.sol";
+
+abstract contract GoodSavings is ReentrancyGuard, GoodBuildContext {
     using SafeERC20 for IERC20;
 
     struct Goal {
@@ -598,17 +714,17 @@ abstract contract GoodSavings is ReentrancyGuard {
     function createGoal(string calldata name, uint256 target, uint64 unlockAt) external returns (uint256 id) {
         if (bytes(name).length == 0 || bytes(name).length > MAX_NAME) revert BadName();
         id = ++goalCount;
-        goals[id] = Goal(msg.sender, unlockAt, target, 0, name);
-        goalsOfUser[msg.sender].push(id);
-        emit GoalCreated(id, msg.sender, name, target, unlockAt);
+        goals[id] = Goal(_msgSender(), unlockAt, target, 0, name);
+        goalsOfUser[_msgSender()].push(id);
+        emit GoalCreated(id, _msgSender(), name, target, unlockAt);
     }
 
     /// Approve token for amount first, or use G$'s one step: gd.transferAndCall(address(this), amount, abi.encode(id)).
     function deposit(uint256 id, uint256 amount) external nonReentrant {
         if (amount == 0) revert ZeroAmount();
         if (goals[id].owner == address(0)) revert NoSuchGoal();
-        token.safeTransferFrom(msg.sender, address(this), amount);
-        _credit(id, msg.sender, amount);
+        token.safeTransferFrom(_msgSender(), address(this), amount);
+        _credit(id, _msgSender(), amount);
     }
 
     function onTokenTransfer(address from, uint256 amount, bytes calldata data) external nonReentrant returns (bool) {
@@ -622,13 +738,13 @@ abstract contract GoodSavings is ReentrancyGuard {
 
     function withdraw(uint256 id, uint256 amount) external nonReentrant {
         Goal storage g = goals[id];
-        if (g.owner != msg.sender) revert NotGoalOwner();
+        if (g.owner != _msgSender()) revert NotGoalOwner();
         if (block.timestamp < g.unlockAt) revert StillLocked();
         if (amount == 0) revert ZeroAmount();
         if (g.saved < amount) revert NotEnoughSaved();
         g.saved -= amount;
-        token.safeTransfer(msg.sender, amount);
-        emit Withdrawn(id, msg.sender, amount);
+        token.safeTransfer(_msgSender(), amount);
+        emit Withdrawn(id, _msgSender(), amount);
     }
 
     function getGoal(uint256 id) external view returns (Goal memory) {
@@ -646,6 +762,46 @@ abstract contract GoodSavings is ReentrancyGuard {
 }
 `;
 
+const GOOD_BUILD_CONTEXT = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Context} from "@openzeppelin/contracts/utils/Context.sol";
+
+/// GoodBuild template: every tap in a GoodBuild app counts as GoodBuild activity (D255).
+/// A person's tap can go through GoodBuildTap, GoodBuild's registered contract on Celo, which calls this app with the
+/// person's address added at the end (ERC-2771). Then _msgSender() is the person, never GoodBuildTap. Called directly,
+/// _msgSender() is msg.sender, as before. Use _msgSender() for "who is calling", never msg.sender.
+/// Only Celo mainnet has GoodBuildTap; on any other chain nothing is trusted.
+abstract contract GoodBuildContext is Context {
+    /// GoodBuildTap on Celo mainnet (its fixed, upgradeable address).
+    address private constant GOODBUILD_TAP_CELO = 0x3b13ccd124366de0320Ed336C402c0EAD5E145ED;
+
+    function goodBuildTap() public view returns (address) {
+        return block.chainid == 42220 ? GOODBUILD_TAP_CELO : address(0);
+    }
+
+    function isTrustedForwarder(address forwarder) public view virtual returns (bool) {
+        return forwarder != address(0) && forwarder == goodBuildTap();
+    }
+
+    function _msgSender() internal view virtual override returns (address) {
+        uint256 length = msg.data.length;
+        if (length >= 20 && isTrustedForwarder(msg.sender)) return address(bytes20(msg.data[length - 20:]));
+        return super._msgSender();
+    }
+
+    function _msgData() internal view virtual override returns (bytes calldata) {
+        uint256 length = msg.data.length;
+        if (length >= 20 && isTrustedForwarder(msg.sender)) return msg.data[:length - 20];
+        return super._msgData();
+    }
+
+    function _contextSuffixLength() internal view virtual override returns (uint256) {
+        return isTrustedForwarder(msg.sender) ? 20 : 0;
+    }
+}
+`;
+
 const TEST_LINE = `Test it in contracts/test/<Name>.t.sol (read_guide "contract-tests"): deploy your child contract in setUp(), then test the flows this app uses and the guards that matter to it. The template itself is already tested, so keep it short: 3 to 5 tests.`;
 
 export const TEMPLATES: ContractTemplate[] = [
@@ -653,7 +809,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "token",
     label: "an ERC-20 coin with a fixed supply (GoodToken)",
     match: /\b(erc-?20|token|coin)\b/i,
-    files: { "GoodToken.sol": GOOD_TOKEN },
+    files: { "GoodToken.sol": GOOD_TOKEN, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodToken (contracts/goodbuild/GoodToken.sol): constructor(string name_, string symbol_, uint256 supply_, address holder_). Inherits OpenZeppelin ERC20, ERC20Burnable and ERC20Permit; the whole supply is minted once to holder_.
   import {GoodToken} from "./goodbuild/GoodToken.sol";
   contract RTXToken is GoodToken {
@@ -664,7 +820,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "nft",
     label: "an ERC-721 collection, free or paid in G$ (GoodNFT)",
     match: /\b(nft|erc-?721|collectible|collection|badge|ticket|membership card|art)\b/i,
-    files: { "GoodNFT.sol": GOOD_NFT },
+    files: { "GoodNFT.sol": GOOD_NFT, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodNFT (contracts/goodbuild/GoodNFT.sol): constructor(string name_, string symbol_, IERC20 payToken_, uint256 price_, uint256 maxSupply_, uint256 maxPerWallet_, string baseURI_, address owner_). price_ 0 with payToken_ IERC20(address(0)) is a free mint. Functions: mint() (approve payToken for price first), setBaseURI, withdraw(to) (owner), remaining(), totalMinted, mintedBy(user), plus all of ERC-721.
   import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
   import {GoodNFT} from "./goodbuild/GoodNFT.sol";
@@ -677,7 +833,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "staking",
     label: "staking that pays rewards over time (GoodStaking)",
     match: /\b(stak\w*|yield|farm\w*|reward\w*)\b/i,
-    files: { "GoodStaking.sol": GOOD_STAKING },
+    files: { "GoodStaking.sol": GOOD_STAKING, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodStaking (contracts/goodbuild/GoodStaking.sol): constructor(IERC20 stakingToken_, IERC20 rewardsToken_, uint256 duration_, address owner_). The same token can be both (stake G$, earn G$). Functions: stake(amount) (approve first) or G$'s one step gd.transferAndCall(staking, amount, ""), withdraw(amount), claim(), exit(), earned(user), stakedOf(user), totalStaked, rewardRate, finishAt; the owner calls notifyRewardAmount(amount) (approve first) to fund a period of duration seconds, and setDuration between periods.
   import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
   import {GoodStaking} from "./goodbuild/GoodStaking.sol";
@@ -690,7 +846,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "escrow",
     label: "escrow deals with an optional arbiter (GoodEscrow)",
     match: /\b(escrow|deal|milestone payment|freelanc\w*|marketplace|hold\w* funds|release)\b/i,
-    files: { "GoodEscrow.sol": GOOD_ESCROW },
+    files: { "GoodEscrow.sol": GOOD_ESCROW, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodEscrow (contracts/goodbuild/GoodEscrow.sol): constructor(IERC20 token_). Functions: createDeal(payee, arbiter, amount, deadline) returns id (approve first; arbiter address(0) for none, deadline 0 for none), release(id) (payer or arbiter), refund(id) (payee or arbiter, or the payer after the deadline), getDeal(id) returns (payer, payee, arbiter, amount, deadline, status 0 none 1 funded 2 released 3 refunded), dealsOf(user), dealCount.
   import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
   import {GoodEscrow} from "./goodbuild/GoodEscrow.sol";
@@ -702,7 +858,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "vesting",
     label: "a vesting wallet with a cliff (GoodVesting)",
     match: /\b(vest\w*|cliff|unlock schedule|team tokens)\b/i,
-    files: { "GoodVesting.sol": GOOD_VESTING },
+    files: { "GoodVesting.sol": GOOD_VESTING, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodVesting (contracts/goodbuild/GoodVesting.sol): constructor(address beneficiary_, uint64 start_, uint64 duration_, uint64 cliffSeconds_). One wallet per beneficiary: send tokens to it, and they unlock in a straight line from start over duration, nothing before the cliff. Functions (OpenZeppelin VestingWallet): release(token) (anyone; pays the beneficiary), releasable(token), released(token), vestedAmount(token, timestamp), start(), duration(), end(), owner() (the beneficiary), cliff.
   import {GoodVesting} from "./goodbuild/GoodVesting.sol";
   contract TeamVesting is GoodVesting {
@@ -714,7 +870,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "governance",
     label: "a DAO with a voting token: proposals, votes, quorum, execution (GoodGovernor and GoodVotesToken)",
     match: /\b(dao|governance|governor|proposal\w*|treasury|delegat\w*)\b/i,
-    files: { "GoodVotesToken.sol": GOOD_VOTES_TOKEN, "GoodGovernor.sol": GOOD_GOVERNOR },
+    files: { "GoodVotesToken.sol": GOOD_VOTES_TOKEN, "GoodGovernor.sol": GOOD_GOVERNOR, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `A DAO is two contracts.
   GoodVotesToken (contracts/goodbuild/GoodVotesToken.sol): constructor(string name_, string symbol_, uint256 supply_, address holder_). An ERC-20 with votes; holders call delegate(themselves) once before their tokens count. Time is in seconds.
   GoodGovernor (contracts/goodbuild/GoodGovernor.sol): constructor(string name_, IVotes token_, uint48 votingDelay_, uint32 votingPeriod_, uint256 proposalThreshold_, uint256 quorumPercent_), times in seconds. OpenZeppelin Governor: propose(targets, values, calldatas, description) returns proposalId, castVote(proposalId, support) with support 0 Against, 1 For, 2 Abstain, state(proposalId) (0 Pending, 1 Active, 2 Canceled, 3 Defeated, 4 Succeeded, 5 Queued, 6 Expired, 7 Executed), proposalVotes(proposalId) returns (against, for, abstain), hasVoted(proposalId, account), execute(targets, values, calldatas, keccak256(bytes(description))), proposalDeadline, quorum(timepoint), getVotes(account, timepoint).
@@ -733,7 +889,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "poll",
     label: "simple polls, one vote per wallet (GoodPoll)",
     match: /\b(poll\w*|vote|voting|ballot|survey|election)\b/i,
-    files: { "GoodPoll.sol": GOOD_POLL },
+    files: { "GoodPoll.sol": GOOD_POLL, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodPoll (contracts/goodbuild/GoodPoll.sol): constructor(bool anyoneCanCreate_, address owner_). Functions: createPoll(question, choices 2 to 10, endsAt) returns id, vote(id, choice) (0-based, once per wallet, before endsAt), getPoll(id) returns (creator, endsAt, choices, question), results(id) returns uint256[] counts, hasVoted(id, voter), choiceOf(id, voter) (-1 if none), votesFor(id, choice), pollCount. The choices' labels are app data (src/lib/db.ts) or fixed in the page; the contract counts by number.
   import {GoodPoll} from "./goodbuild/GoodPoll.sol";
   contract ClassPoll is GoodPoll {
@@ -745,7 +901,7 @@ export const TEMPLATES: ContractTemplate[] = [
     id: "savings",
     label: "savings goals in G$ (GoodSavings)",
     match: /\b(saving\w*|savings|piggy ?bank|save up|put aside)\b/i,
-    files: { "GoodSavings.sol": GOOD_SAVINGS },
+    files: { "GoodSavings.sol": GOOD_SAVINGS, "GoodBuildContext.sol": GOOD_BUILD_CONTEXT },
     guide: `GoodSavings (contracts/goodbuild/GoodSavings.sol): constructor(IERC20 token_). Functions: createGoal(name up to 64 bytes, target (0 for none), unlockAt (0 for any time)) returns id, deposit(id, amount) (approve first; anyone can add to any goal) or G$'s one step gd.transferAndCall(savings, amount, abi.encode(id)), withdraw(id, amount) (the goal's owner, after unlockAt), getGoal(id) returns (owner, unlockAt, target, saved, name), goalsOf(user) returns ids, goalCount.
   import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
   import {GoodSavings} from "./goodbuild/GoodSavings.sol";
@@ -766,6 +922,10 @@ export function templateById(id: string): ContractTemplate | undefined {
 }
 
 /** Project paths for a template's files. */
+/** The base every contract in a GoodBuild app inherits so a tap through GoodBuildTap counts as the person (D255). */
+export const GOOD_BUILD_CONTEXT_PATH = `${TEMPLATE_DIR}GoodBuildContext.sol`;
+export const goodBuildContextFile = (): Record<string, string> => ({ [GOOD_BUILD_CONTEXT_PATH]: GOOD_BUILD_CONTEXT });
+
 export function templateFiles(t: ContractTemplate): Record<string, string> {
   return Object.fromEntries(Object.entries(t.files).map(([name, body]) => [`${TEMPLATE_DIR}${name}`, body]));
 }

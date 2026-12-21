@@ -50,18 +50,18 @@ ${entries}
     }
 
     function join() external {
-        if (!(seats.length < 3 && seatOf[msg.sender] == 0)) revert SeatUnavailable();
-        seats.push(msg.sender);
-        seatOf[msg.sender] = seats.length;
+        if (!(seats.length < 3 && seatOf[_msgSender()] == 0)) revert SeatUnavailable();
+        seats.push(_msgSender());
+        seatOf[_msgSender()] = seats.length;
         if (seats.length == 3) closes = block.timestamp + 7 days;
     }
 
     function putIn() external nonReentrant {
         if (!(closes != 0 && block.timestamp >= closes - 7 days && block.timestamp < closes)) revert DepositWindowClosed();
-        if (!(!cancelled && week <= 3 && seatOf[msg.sender] != 0 && !paid[week][msg.sender])) revert ShareUnavailable();
-        paid[week][msg.sender] = true;
+        if (!(!cancelled && week <= 3 && seatOf[_msgSender()] != 0 && !paid[week][_msgSender()])) revert ShareUnavailable();
+        paid[week][_msgSender()] = true;
         potAmount += SHARE;
-        _collect(msg.sender, SHARE);
+        _collect(_msgSender(), SHARE);
     }
 
     function settle() external nonReentrant {
@@ -79,10 +79,10 @@ ${entries}
     }
 
     function reclaim() external nonReentrant {
-        if (!(cancelled && paid[week][msg.sender])) revert NoShareToReclaim();
-        paid[week][msg.sender] = false;
+        if (!(cancelled && paid[week][_msgSender()])) revert NoShareToReclaim();
+        paid[week][_msgSender()] = false;
         potAmount -= SHARE;
-        _pay(msg.sender, SHARE);
+        _pay(_msgSender(), SHARE);
     }
 
     function dashboard(address user) external view returns (uint256[4] memory m, Entry[] memory rows) {
