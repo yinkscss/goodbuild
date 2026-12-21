@@ -2985,3 +2985,8 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Way back:** `DAILY_QUESTS=off`.
 - **Open for the owner:** the tip jar and class poll are still in the fallback pool ("no simple apps"). Removing them now could leave someone near day 28 with nothing to draw; they go once enough new quests are live.
 
+### D254. The four pointer masters are on Celo mainnet and checked on Sourcify (21 Dec 2026; completes D252 for days 1, 7, 9, 13)
+**Decided by:** owner ("Let's do everything now", and chose the gas wallet to pay, with top-ups paused while it sends).
+- **What:** the masters were deployed from the gas wallet inside the production web container, so the key never left the server. The gas grant switch was set to off during each send and back on afterwards. Tip jar `0x1Cb822eF795034e44Ccf2Ed0e069198Ad99919A9`, savings circle `0x065700DE1727c77D61741701001CeC1d4181E09f`, crowdfund `0x1511395fb59c1dcfa0C19A8f728deBE76587B1A6`, bounty board `0x034835234BCCA18aB4Beb7B2547Ab710C6b6d44d`, each with its own CampusPot template (in `masters.json`). Each has no publisher. All 8 contracts are an exact match on Sourcify for chain 42220. Cost about 1.63 CELO.
+- **Script fix:** the public node is load-balanced, and a lagging node made the first run read the new tip jar too early and the last one look like a repeat send. `daily-masters.ts` now takes the nonce from mined transactions and retries reads at the receipt's block. Run `--send` only with the `gas_grants` switch off, so a top-up can't take the same nonce.
+- **Not verified:** a real person's pointer app day on mainnet, and how Celoscan and Blockscout show it.

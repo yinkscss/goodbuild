@@ -1,3 +1,36 @@
 {
-  "42220": {}
+  "42220": {
+    "tip-jar": {
+      "address": "0x1Cb822eF795034e44Ccf2Ed0e069198Ad99919A9",
+      "contractHash": "0cdf97f58cc697d4d4090ed90a4295fe12134332e816471f96fbd69408bb7b34",
+      "txHash": "0x8723140a44a24ee70152949c11b8770a3a93f812944769424657ed6cf9a2da62",
+      "children": {
+        "potTemplate": "0x9Cf954154D3721611c77731444Fbe5C902eae107"
+      }
+    },
+    "savings-circle": {
+      "address": "0x065700DE1727c77D61741701001CeC1d4181E09f",
+      "contractHash": "681162d503ac3a7ffbdf247a15aeea50ef536ad9fdb867c676c5633fc69a5ac8",
+      "txHash": "0x78305016e7e1077f4b066ae3e0e9d44cc75a75cb0d152f7434a198d18af64d4f",
+      "children": {
+        "potTemplate": "0xF0910094dDB5545292e2A4E3a31a04FFea6bfeE8"
+      }
+    },
+    "crowdfund": {
+      "address": "0x1511395fb59c1dcfa0C19A8f728deBE76587B1A6",
+      "contractHash": "dd520651ddc88b04a1fe4761dc1864b43fe3a566187c6339f00fd72a4c9bb6ea",
+      "txHash": "0x73facfa21ebe4392562f7cd5bdfa5cdb83f27a944681e25f7e48cfe5a1a98058",
+      "children": {
+        "potTemplate": "0x762d7592fED74cB1331262633c3657aA8B7b8747"
+      }
+    },
+    "bounty-board": {
+      "address": "0x034835234BCCA18aB4Beb7B2547Ab710C6b6d44d",
+      "contractHash": "c35dc5bbbd58c71e86e3e3b97b0b91f3a0022edff440fc35e4a0fb4f0d5b5056",
+      "txHash": "0x8c0162afdc1fc8b989bf46c7e54c2645a29c707aa219811b51787598cce052be",
+      "children": {
+        "potTemplate": "0xaAc04E278F7114A2b05057C853Bcf13670EFBf91"
+      }
+    }
+  }
 }

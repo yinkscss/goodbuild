@@ -70,12 +70,25 @@ async function main() {
     if (send && !(listed && listed.contractHash === hash)) {
       const account = (globalThis as unknown as { __account: ReturnType<typeof privateKeyToAccount> }).__account;
       const wallet = createWalletClient({ account, chain: celo, transport: rpc });
-      const txHash = await wallet.sendTransaction({ data: code, chain: celo });
+      // The nonce is read from mined transactions: the public node is load-balanced and a lagging node's "pending" count
+      // made a deploy look like a repeat (21 Dec 2026). Sending one at a time, the mined count is the next nonce.
+      const nonce = await pub.getTransactionCount({ address: account.address, blockTag: "latest" });
+      const txHash = await wallet.sendTransaction({ data: code, chain: celo, nonce });
       console.log(`  sent ${txHash}, waiting…`);
       const receipt = await pub.waitForTransactionReceipt({ hash: txHash });
       if (receipt.status !== "success" || !receipt.contractAddress) throw new Error(`${build.id}: deploy failed`);
       const address = getAddress(receipt.contractAddress);
-      const read = (fn: string) => pub.readContract({ address, abi: parseAbi([`function ${fn}() view returns (address)`]), functionName: fn as never }) as Promise<Address>;
+      // A lagging node may not have the new contract yet: retry a read that comes back empty, at the receipt's block.
+      const read = async (fn: string): Promise<Address> => {
+        for (let attempt = 1; ; attempt++) {
+          try {
+            return (await pub.readContract({ address, abi: parseAbi([`function ${fn}() view returns (address)`]), functionName: fn as never, blockNumber: receipt.blockNumber })) as Address;
+          } catch (error) {
+            if (attempt >= 6) throw error;
+            await new Promise((r) => setTimeout(r, 5_000));
+          }
+        }
+      };
       if ((await read("publisher")) !== zeroAddress) throw new Error(`${build.id}: the master has a publisher; it must not`);
       const children = Object.fromEntries(await Promise.all(POINTER_SETUP[build.id].children.map(async (c) => [c.template, await read(c.template)] as const)));
       masters[CHAIN][build.id] = { address, contractHash: hash, txHash, children };

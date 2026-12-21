@@ -42,7 +42,7 @@ async function countedDay() {
   await db.update(users).set({ goodidRoot: root.toLowerCase(), displayName: "Tobi" }).where(eq(users.id, u.id));
   const identity = async () => ({ root, expiresAt: null });
   const started = await startDay(db, u, { day: 1, changes: {} }, { readIdentity: identity, env: ENV, now: NOW, model: null, check: async () => ({ ran: false, issues: [] }) });
-  const tx = await prepareDay(db, u, started.projectId, { prepareDeploy: (projectId, w) => prepareDeploy(db, { projectId, chainId: 42220, wallet: w }), env: ENV });
+  const tx = await prepareDay(db, u, started.projectId, { prepareDeploy: (projectId, w) => prepareDeploy(db, { projectId, chainId: 42220, wallet: w }), env: ENV, masters: {} }); // the whole-contract path; pointer days have their own tests
   const txHash = hash();
   const done = await completeDay(db, u, { projectId: started.projectId, txHash }, { readIdentity: identity, prepare: async () => tx, readCompletion: async (): Promise<Completion> => ({ account: getAddress(u.wallet), day: 1, deployed: tx.predicted, blockNumber: BigInt(10), at: NOW, pending: false }), env: ENV, now: NOW });
   return { u, started, tx, txHash, done };

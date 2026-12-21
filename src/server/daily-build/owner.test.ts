@@ -88,7 +88,7 @@ async function dayTx(buildId: string): Promise<DailyTx> {
   const [p] = await db.insert(projects).values({ ownerId: user.id, name: `Owner ${build.id}`, templateId: `daily:${build.id}`, chainId: 42220, status: "draft" }).returning();
   await checkpoint(db, { projectId: p.id, files: mine.files, summary: "owner probe" });
   await db.insert(dailySources).values({ projectId: p.id, userId: user.id, day: build.day, contractHash: contractHash(mine.files), changesKey: randomUUID() });
-  return prepareDay(db, user, p.id, { prepareDeploy: (id, wallet) => prepareDeploy(db, { projectId: id, chainId: 42220, wallet }), env: ENV });
+  return prepareDay(db, user, p.id, { prepareDeploy: (id, wallet) => prepareDeploy(db, { projectId: id, chainId: 42220, wallet }), env: ENV, masters: {} }); // the whole-contract path; pointer days have their own tests (pointer.test.ts)
 }
 
 /** Deploys the day's product the way the person does: `complete(day, creationCode, salt)` from their own wallet. */
