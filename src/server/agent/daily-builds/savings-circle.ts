@@ -38,12 +38,16 @@ ${entries}
     address[] public seats;
     mapping(address => uint256) public seatOf;
     mapping(uint256 => mapping(address => bool)) public paid;
-    uint256 public week = 1;
+    uint256 public week;
     uint256 public closes;
     uint256 public potAmount;
     bool public cancelled;
 
     constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Three-seat hostel ajo", publisher_) {}
+
+    function _begin() internal override {
+        week = 1;
+    }
 
     function join() external {
         if (!(seats.length < 3 && seatOf[msg.sender] == 0)) revert SeatUnavailable();

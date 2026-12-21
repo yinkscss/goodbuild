@@ -34,6 +34,7 @@ import { manifestContracts, personalise, renamePath } from "./rename";
 import { asksFor, rewriteValues, type UsageEvent } from "./slot-ai";
 import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
+import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterEntry, type Masters } from "./pointer";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { dailyBuildEnabled, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
@@ -359,6 +360,8 @@ async function recordAiUsage(db: Db, userId: string, projectId: string, usage: U
 export interface PrepareDeps {
   prepareDeploy: (projectId: string, wallet: string) => Promise<DeployPlan>;
   env?: Env;
+  /** The products' shared masters (D252). Defaults to the recorded list in masters.json. */
+  masters?: Masters;
 }
 
 export interface DailyTx {
@@ -369,6 +372,12 @@ export interface DailyTx {
   predicted: Address | null;
   contractName: string | null;
   plan: DeployPlan | null;
+  /** Set when the day creates a pointer to this shared master instead of the whole contract (D252). */
+  master?: Address | null;
+  /** The gas a pointer day takes at most (POINTER_DAY_GAS), for the fee top-up: its code is too small for the size guess. */
+  gasHint?: number;
+  /** The whole-contract deploy, kept beside a pointer day so a transaction prepared before a master was listed still counts. */
+  full?: { creationCode: Hex; predicted: Address } | null;
 }
 
 /**
@@ -432,8 +441,28 @@ export async function prepareDay(db: Db, user: { id: string; wallet: string }, p
   const roots = plan.steps.filter((s) => !plan.steps.some((o) => o.dependsOn.includes(s.name)) || plan.steps.length === 1);
   const step = plan.steps.length === 1 ? plan.steps[0] : roots.find((s) => s.dependsOn.length === 0);
   if (!step || step.dependsOn.length) throw new DailyError("bad_product", "This product's contract can't be deployed in one step. Tell support.");
-  const creationCode = withConstructorArgs(step, plan, getAddress(user.wallet));
-  return { to, day: build.day, creationCode, salt, predicted: predictDeploy(to, getAddress(user.wallet), creationCode, salt), contractName: step.name, plan };
+  const wallet = getAddress(user.wallet);
+  const creationCode = withConstructorArgs(step, plan, wallet);
+  const full = { creationCode, predicted: predictDeploy(to, wallet, creationCode, salt) };
+  // D252: a pointer to the product's shared master, when there is one and this project's contracts are exactly today's
+  // template (renamed for the person). Anything else, an older project included, puts the whole contract on Celo as before.
+  const pointer = await pointerDay(db, project, build, step.name, deps.masters);
+  if (pointer) {
+    const code = pointerDayCode(build.id, pointer, wallet);
+    return { to, day: build.day, creationCode: code, salt, predicted: predictDeploy(to, wallet, code, salt), contractName: step.name, plan, master: pointer.address, full, gasHint: POINTER_DAY_GAS };
+  }
+  return { to, day: build.day, creationCode, salt, predicted: full.predicted, contractName: step.name, plan, master: null, full: null };
+}
+
+/** The master a project's day can point to (D252), or null for a whole-contract deploy. */
+async function pointerDay(db: Db, project: { id: string; name: string }, build: DailyBuild, contractName: string, masters?: Masters): Promise<MasterEntry | null> {
+  if (!POINTER_SETUP[build.id]) return null;
+  const template = assembleProduct(build);
+  const master = masterFor(build, CHAIN_ID, template, masters);
+  if (!master) return null;
+  const files = await loadFiles(db, project.id);
+  const mine = personalise(build, template, { name: project.name, contractName }).files;
+  return contractHash(mine) === contractHash(files) ? master : null;
 }
 
 // ---------------------------------------------------------------- count the day, then pay
@@ -469,6 +498,9 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     if (error instanceof DailyError && error.code === "deploy_failed") throw new DailyError("deploy_failed", "Your build is on Celo, but we couldn't check it just now. Tap Try again: nothing more is sent from your wallet.");
     throw error;
   });
+  // A day prepared before the product's master was listed deployed the whole contract: count that one as it was made.
+  const asPointer = Boolean(tx.master) && done.deployed === tx.predicted;
+  if (tx.master && !asPointer && tx.full && done.deployed === tx.full.predicted) Object.assign(tx, { creationCode: tx.full.creationCode, predicted: tx.full.predicted, master: null });
   if (tx.predicted && (!done.deployed || done.deployed !== tx.predicted)) throw new DailyError("mismatch", "That transaction didn't deploy this product.");
 
   const completion = await db.transaction(async (raw) => {
@@ -498,7 +530,9 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
         txHash: input.txHash.toLowerCase(),
         blockNumber: Number(done.blockNumber),
         // The creation code is the compiled bytecode followed by the encoded constructor arguments (withConstructorArgs).
-        constructorArgs: `0x${tx.creationCode.slice(step.bytecode.length)}`,
+        // A pointer (D252) has no constructor arguments of its own: it records the master it points to instead.
+        constructorArgs: tx.master ? "0x" : `0x${tx.creationCode.slice(step.bytecode.length)}`,
+        master: tx.master ? tx.master.toLowerCase() : null,
         compilerVersion: tx.plan.compilerVersion,
         evmVersion: tx.plan.evmVersion,
         sourceHash: tx.plan.sourceHash,

@@ -8,7 +8,7 @@ import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
-import { DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
+import { bytesForGas, DEPLOY_GRANTS_PER_DAY, ensureFeeCoin, sponsorDeployFee, sponsorDeployFeeInCoin } from "@/server/gas-grant/deploy-grant";
 import { STABLECOINS } from "@/config/stablecoins";
 import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
@@ -114,7 +114,7 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
   const data: Hex = encodeFunctionData({ abi: DAILY_ABI, functionName: "complete", args: [tx.day, tx.creationCode, tx.salt] });
   // Before any grant, so no fee is sent for a transaction that can't succeed.
   await checkDailyCall(dailyReadClient(), getAddress(user.wallet), tx.to, data);
-  const plan = { projectId, chainId: CHAIN_ID, sourceHash: tx.plan?.sourceHash ?? `daily:${projectId}`, steps: [{ name: tx.contractName ?? "GoodBuildDaily", bytecodeBytes: Math.max(200, (tx.creationCode.length - 2) / 2) }], alreadyDeployed: {} };
+  const plan = { projectId, chainId: CHAIN_ID, sourceHash: tx.plan?.sourceHash ?? `daily:${projectId}`, steps: [{ name: tx.contractName ?? "GoodBuildDaily", bytecodeBytes: tx.gasHint ? bytesForGas(tx.gasHint) : Math.max(200, (tx.creationCode.length - 2) / 2) }], alreadyDeployed: {} };
   let feeCurrency: Address | null = null;
   if (options.wallet === "minipay") {
     // MiniPay ignores CELO for fees, so cover the fee in USDm and ask MiniPay to pay with it.
@@ -132,7 +132,8 @@ export async function dailyTransaction(db: Db, user: { id: string; wallet: strin
         .catch(() => undefined),
       new Promise<undefined>((r) => setTimeout(() => r(undefined), ESTIMATE_BUDGET_MS)),
     ]);
-    await sponsorDeployFee(db, user, plan, gasGrantDeps(), new Date(), exactGas);
+    // D252: a pointer day's code is small but its setup isn't, so without an estimate its measured ceiling is used.
+    await sponsorDeployFee(db, user, plan, gasGrantDeps(), new Date(), exactGas ?? (tx.gasHint ? BigInt(tx.gasHint) : undefined));
   }
   return { to: tx.to, data, chainId: CHAIN_ID, day: tx.day, predicted: tx.predicted, feeCurrency };
 }

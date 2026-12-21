@@ -250,3 +250,33 @@ These are the vote gates:
 **Also:**
 - He says FlowState's rules don't allow rewards for voting. This is not verified here, but D208 flagged the same risk.
 - He now asks for a "weekly list", while round 3 agreed a nightly list plus G$, with daily drops from 21 Dec. Confirm which one with him.
+
+## Q-GAS1. Make the 28-day build's daily transaction cheaper (raised 21 Dec 2026, after the 20 Dec gas fund review). **Decided 21 Dec 2026: option A, see D252** (first four apps built; the other app days to follow)
+**What we measured on Celo (Blockscout, every successful `complete` on GoodBuildDaily `0xA043…0361`, 10 to 20 Dec 2026):**
+- 962 transactions, 180.8 CELO in network fees. Not all of it came from the gas wallet: MiniPay people pay in USDm and some pay with their own CELO, so the gas wallet's share is an estimate (the review said about 168 CELO).
+- **Game days already cost almost nothing.** The 14 even days are games with no contract: 441 transactions, 2.3 CELO in total, about 0.005 CELO each.
+- **All the cost is the 14 app days** (the odd days, which put a real contract on Celo): 521 transactions, 178.5 CELO, about **0.34 CELO each** (1.05M to 2.28M gas, 1.78M on average, at the 200 gwei base fee). That is about 47 app days a day, or **about 16 CELO a day**.
+- So "only deploy on some days" is already how it works. The question is how to make an app day cheaper.
+
+**What the day has to prove (today):** the person's own wallet calls `complete` on GoodBuildDaily, the server reads the `DayCompleted` event, and on app days checks that the product landed at the address it predicted, owned by that wallet. That call to a registered address is also what counts the person on the GoodData S5 board.
+
+**Option A (recommended): one shared master copy per app, each person gets a tiny pointer to it.**
+- GoodBuild puts the 14 app contracts (and the small contracts they create, like the tip jar's pot) on Celo once, from the owner wallet. Each person's app day then deploys a tiny contract (45 bytes) that points at the master copy and sets up their own details (their wallet as owner, the G$ token, the poll question) in the same transaction.
+- **GoodBuildDaily does not change.** `complete` already deploys whatever code it is given, so the server just sends the small pointer's code instead of the full contract. Same address, same event, same S5 counting, no FlowState change.
+- **Saving (estimate, UNVERIFIED until measured in the local test chain `owner.test.ts` uses):** about 150k to 350k gas a day instead of 1.78M, so about 0.03 to 0.07 CELO. **About 13 to 14.5 CELO a day saved (80 to 90%).** One-time cost: about 5 to 8 CELO to put the master copies on Celo.
+- **For users:** nothing changes. Same tap, same screens, they still get their own app at their own address that they own. Using the app later (tipping, voting) costs them a tiny bit more each time (a few thousand gas).
+- **For S5:** the person still calls the registered daily contract, so they are counted exactly as now. Each person still gets a real contract of their own, so if GoodDollar also counts contracts deployed (UNVERIFIED), that number holds too.
+- **The work (about 3 to 5 days, not audited):** rewrite the 14 app contracts so they are set up by a setup step instead of their constructor (the governor and voting token in day 21 need OpenZeppelin's version built for this), lock each master copy so nobody can set it up, make the child contracts pointers too, and change `prepareDay`, `predict`, and the Sourcify step (verify the 14 masters once; Blockscout shows each person's app as a pointer to a verified master; the child-contract search in `verify.ts` changes). Day 3's poll writes the question into the contract today (`edits.ts`), so it moves into the setup step. Apps already on Celo are untouched; people mid-streak just get the cheap version from the next app day.
+- **Risk:** these contracts hold real G$ (tip jars, escrow, staking, treasury), and the setup step is a new way to get them wrong. Each product's existing exploit tests must pass against the pointer version before it ships.
+
+**Option B: apps share one big contract, no contract per person.**
+- GoodBuild puts one shared contract per app on Celo once (one tip jar contract with a separate jar for each person, and so on). App days send `complete` with no code, like game days do now.
+- **Saving:** about 0.005 CELO a day, **about 15.8 CELO a day saved (98%).**
+- **For users:** they no longer get "their own app on Celo" at their own address; their app is a page inside GoodBuild's shared contract. Every person's money sits in one contract, so one bug hits everyone. Bigger rewrite than A (each contract must keep many people's apps apart), and the address sync, Sourcify and hackathon entries built around "your own deploy" all change.
+- **For S5:** people are still counted (they still call the daily contract). No new contracts are deployed per person, which only matters if GoodDollar scores that (UNVERIFIED).
+
+**Option C: quick stopgap, make the existing contracts smaller.**
+- Compile the 14 contracts for size and trim what they don't need (long error messages, unused features), keeping one full contract per person.
+- **Saving (UNVERIFIED, a guess until measured):** 10 to 30%, about 2 to 5 CELO a day. Small code change, nothing changes for users or S5. Worth doing only if A has to wait.
+
+**Recommendation: A.** It keeps nearly all the saving of B while nothing changes for users or for the S5 counting, and the streak contract stays as it is. Do A one app at a time, starting with the most used and most expensive days, measuring gas in the local test chain before each one ships. **Decision needed from the owner:** A, B, C, or keep it as it is.

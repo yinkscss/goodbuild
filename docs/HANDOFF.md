@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Pointer apps for the 28-day app days (21 Dec 2026, D252, branch `claude/streak-pointer-apps`)
+- `src/server/daily-build/pointer.ts` (creation code, `masterFor`, `POINTER_SETUP`), `masters.json` (empty: pointer days are off until the owner deploys the masters), `service.ts` (`prepareDay` picks a pointer, `completeDay` records `master`), `deploy/verify.ts` (`verifyPointer`, `sourcifyHasMatch`), `verify-sweep.ts`, `daily-build/verify.ts`, `scripts/daily-masters.ts` (`pnpm daily:masters`). Contracts: `app-contracts.ts` (pool), `crowdfund.ts`, `savings-circle.ts`. Migration `0054_daily_pointer_master` (`pnpm db:migrate`).
+- Tests: `pointer.test.ts` (local EVM through GoodBuildDaily: gas, the person's own working app, attacks on setUp, fallbacks, /stats counts). **Not verified:** a pointer day on mainnet; Celo Blockscout and Celoscan showing a pointer with the master's source. **Owner steps (Daniel's yes):** deploy the masters (`CONFIRM_MAINNET=yes pnpm daily:masters -- --send`), commit `masters.json`, then Sourcify (`CONFIRM_SOURCIFY=yes pnpm daily:masters -- --verify`).
+
 ## Gas top-ups sized closer to the real fee (20 Dec 2026, D251, branch `claude/gas-topup-size`)
 - `src/lib/celo-fees.ts` (`celoFeeCap`: base fee x 5/4 + tip, was x 2; `CELO_FALLBACK_CAP`), used by `wallet-transactions.ts`, `checkin-grant.ts`, `use-claim-checkin.ts`. `deploy-grant.ts`: exact-estimate margin 1.3, was 1.5.
 - Tests: `wallet-transactions.test.ts`, `checkin-grant.test.ts`, `deploy-grant.test.ts` (new: top-up still covers 1.2 x gas at the cap), `use-claim-checkin.test.tsx`. **Not verified:** the 6 wallets that set their own cap above our cover (may need their own CELO); a real streak day, deploy, check-in or vote on mainnet with the new cap, from an email wallet, MetaMask or Valora; the saving on the gas wallet (check a week of its outflow after deploy).

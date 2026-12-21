@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 
 import { CELO_MAINNET_ID } from "@/config/gooddollar";
 import type { Db } from "@/server/db/client";
@@ -24,14 +24,15 @@ export function nextRetryAt(d: Pick<Deployment, "createdAt" | "verifyAttempts" |
 /**
  * Retry source verification for mainnet contracts left pending or failed (D213). The check just after a deploy
  * can miss when Sourcify's node lags the chain or Sourcify is down, and nothing tried again. Each retry is
- * recorded, so a contract that truly doesn't match stops after MAX_VERIFY_ATTEMPTS.
+ * recorded, so a contract that truly doesn't match stops after MAX_VERIFY_ATTEMPTS. A 28-day pointer app (D252) has no
+ * sources of its own: it is retried until its master is verified on Sourcify.
  */
 export async function sweepUnverified(db: Db, opts: { fetch?: typeof fetch; now?: Date; batch?: number } = {}): Promise<{ retried: number; verified: number }> {
   const now = opts.now ?? new Date();
   const candidates = await db
     .select()
     .from(deployments)
-    .where(and(eq(deployments.chainId, CELO_MAINNET_ID), inArray(deployments.verifyStatus, ["pending", "failed"]), isNotNull(deployments.stdJsonInput)))
+    .where(and(eq(deployments.chainId, CELO_MAINNET_ID), inArray(deployments.verifyStatus, ["pending", "failed"]), or(isNotNull(deployments.stdJsonInput), isNotNull(deployments.master))))
     .orderBy(deployments.createdAt)
     .limit(200);
   const due = candidates.filter((d) => d.verifyAttempts < MAX_VERIFY_ATTEMPTS && nextRetryAt(d) <= now).slice(0, opts.batch ?? VERIFY_BATCH);

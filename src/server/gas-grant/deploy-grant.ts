@@ -48,6 +48,15 @@ export interface DeployFeePlan {
   alreadyDeployed: Record<string, unknown>;
 }
 
+/**
+ * The bytecode size that makes the size guess cover `gas` with the exact-estimate margin (1.3), for a transaction whose
+ * gas is known but whose code is small: a 28-day pointer app (D252) is about 400 bytes yet runs a setup and makes a pot.
+ */
+export function bytesForGas(gas: number): number {
+  const target = (gas * Number(EXACT_MARGIN_NUM) * Number(MARGIN_DEN)) / (Number(EXACT_MARGIN_DEN) * Number(MARGIN_NUM));
+  return Math.max(0, Math.ceil((target - BASE_GAS) / GAS_PER_BYTE));
+}
+
 /** An estimate, not a simulation: the contracts still to deploy, at the current fee cap. UNVERIFIED for large or multi-contract plans. */
 export function estimateDeployFeeWei(plan: DeployFeePlan, maxFeePerGas: bigint): bigint {
   let gas = BigInt(0);
@@ -133,7 +142,7 @@ export async function sponsorDeployFee(
 }
 
 /** The gas of the contracts still to deploy, with the same margin as `estimateDeployFeeWei`. */
-function deployGas(plan: DeployFeePlan): bigint {
+export function deployGas(plan: DeployFeePlan): bigint {
   return estimateDeployFeeWei(plan, BigInt(1));
 }
 

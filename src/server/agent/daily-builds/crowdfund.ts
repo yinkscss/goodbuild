@@ -35,13 +35,15 @@ error CampaignPayoutUnavailable();
 contract LabLightFund is PooledCampusApp {
 ${entries}
     uint256 public constant GOAL = 10000 ether;
-    uint256 public immutable deadline;
+    uint256 public deadline;
     uint256 public raised;
     bool public released;
     mapping(address => uint256) public pledged;
     Entry[] private ledger;
 
-    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Lab 3 rechargeable lamps", publisher_) {
+    constructor(IERC20 gd_, address publisher_) PooledCampusApp(gd_, "Lab 3 rechargeable lamps", publisher_) {}
+
+    function _begin() internal override {
         deadline = block.timestamp + 14 days;
     }
 

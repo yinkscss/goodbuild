@@ -24,6 +24,7 @@ export const entries = `    struct Entry {
 export const pool = assets + `
 import {GoodSavings} from "./goodbuild/GoodSavings.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {ShortString, ShortStrings} from "@openzeppelin/contracts/utils/ShortStrings.sol";
 
 contract CampusPot is GoodSavings {
     constructor(IERC20 gd_) GoodSavings(gd_) {}
@@ -31,21 +32,50 @@ contract CampusPot is GoodSavings {
 
 error InvalidContribution();
 error InvalidPublisher();
+error AlreadySetUp();
 
 abstract contract PooledCampusApp is ReentrancyGuard {
     using SafeERC20 for IERC20;
     IERC20 public immutable gd;
-    CampusPot public immutable pot;
-    address public immutable publisher;
+    CampusPot public pot;
+    address public publisher;
+    // A shared master copy (D252): deployed once with publisher_ = 0. Each person's app is then a tiny pointer to it
+    // (EIP-1167), set up by setUp() while the pointer is being created, with its own fresh pointer to potTemplate.
+    CampusPot public immutable potTemplate;
+    ShortString private immutable goal;
+
     // The person's own wallet, passed in: the app is deployed by GoodBuild's daily contract (CREATE2), so
     // msg.sender here would be that contract, and nobody could ever use the publisher's functions.
-    constructor(IERC20 gd_, string memory goal, address publisher_) {
-        if (publisher_ == address(0)) revert InvalidPublisher();
+    constructor(IERC20 gd_, string memory goal_, address publisher_) {
         gd = gd_;
-        publisher = publisher_;
-        pot = new CampusPot(gd_);
-        pot.createGoal(goal, 0, 0);
+        goal = ShortStrings.toShortString(goal_);
+        if (publisher_ == address(0)) {
+            potTemplate = new CampusPot(gd_);
+        } else {
+            _start(publisher_, new CampusPot(gd_));
+        }
     }
+
+    /// Runs only while a pointer to the master is being created: a contract has no code until its creation ends, so
+    /// this can never run on the master itself, on a standalone app, on a pointer that is already live, or twice.
+    /// pot_ must be a new, empty pointer to potTemplate (the pointer's creation code makes it just before).
+    function setUp(address publisher_, CampusPot pot_) external {
+        if (address(this).code.length != 0 || address(potTemplate) == address(0)) revert AlreadySetUp();
+        bytes32 copy = keccak256(abi.encodePacked(hex"363d3d373d3d3d363d73", address(potTemplate), hex"5af43d82803e903d91602b57fd5bf3"));
+        if (address(pot_).codehash != copy || pot_.goalCount() != 0) revert InvalidContribution();
+        _start(publisher_, pot_);
+    }
+
+    function _start(address publisher_, CampusPot pot_) private {
+        if (publisher_ == address(0)) revert InvalidPublisher();
+        publisher = publisher_;
+        pot = pot_;
+        pot_.createGoal(ShortStrings.toString(goal), 0, 0);
+        _begin();
+    }
+
+    /// A product's own starting values, for a standalone app and a pointer alike.
+    function _begin() internal virtual {}
 
     function _collect(address from, uint256 amount) internal {
         if (amount == 0) revert InvalidContribution();
