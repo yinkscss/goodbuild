@@ -665,7 +665,7 @@ export function buzz(kind: keyof typeof PATTERNS = "tap"): void {
 
 export const CHAIN_TX = `import { createWalletClient, custom, erc20Abi, type Abi, type Address } from "viem";
 
-import { chain, publicClient, writeContract } from "../lib/chain";
+import { chain, publicClient, routed, writeContract } from "../lib/chain";
 import { markChanged } from "../lib/goodbuild/live";
 import { connectWallet, isMiniPay, walletProvider } from "../lib/goodbuild/wallet";
 
@@ -682,7 +682,8 @@ export async function sendGameTx(args: { address: Address; abi: Abi; functionNam
   const account = await connectWallet();
   const feeCurrency = await feeCoin(account);
   const wallet = createWalletClient({ account, chain, transport: custom(walletProvider()!) });
-  const hash = await wallet.writeContract({ ...args, feeCurrency, type: "legacy" } as never);
+  // Through GoodBuildTap when the game's contract trusts it, so the tap counts for GoodBuild (D255).
+  const hash = await wallet.writeContract({ ...(await routed(args)), feeCurrency, type: "legacy" } as never);
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") throw new Error("That didn't go through. Nothing was taken except the network fee. Please try again.");
   // Balances, items and scores on screen fetch again (D159).

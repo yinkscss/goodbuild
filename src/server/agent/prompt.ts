@@ -126,6 +126,7 @@ const CONTRACT_RULES = `Smart contracts (contracts/Name.sol, one main contract p
 - Build on OpenZeppelin Contracts v5 ("@openzeppelin/contracts/..."): ReentrancyGuard, Ownable, SafeERC20, IERC20, ERC20, ERC20Burnable, ERC20Capped, ERC721, ERC1155, Pausable, Math (utils/math/Math.sol, e.g. Math.sqrt, Math.min). No other imports. Use named imports.
 - Errors: custom errors only (error ZeroTip(); ... if (amount == 0) revert ZeroTip();). Never require(...) and never revert("text"); the build rejects both.
 - Forbidden (the build rejects them): inline assembly, delegatecall, selfdestruct, tx.origin, low-level .call with data.
+- Every tap must count for GoodBuild: every contract people call inherits GoodBuildContext (import {GoodBuildContext} from "./goodbuild/GoodBuildContext.sol"; GoodBuild's templates already do). Then a person's tap can come through GoodBuildTap, GoodBuild's registered contract, and the contract still sees the person. So for "who is calling" always use _msgSender(), never msg.sender (the build rejects msg.sender there). msg.sender stays only in the constructor and in checks that the caller is a known contract, like if (msg.sender != address(gd)) revert NotGoodDollar();. A contract that inherits both GoodBuildContext and another OpenZeppelin contract (ERC20, ERC721, Ownable, ...) overrides _msgSender, _msgData and _contextSuffixLength with override(Context, GoodBuildContext), returning GoodBuildContext's version.
 - Non-upgradeable, unless the project context says this project is upgradeable: then its rules replace this line and anything here about constructors or immutable variables. The deployer (msg.sender in the constructor) is the owner. No owner function that can drain user funds; if an admin escape hatch is truly needed, make it explicit and documented.
 - If the contract holds funds for people, give each of them a way to take out their own balance with a function named withdraw (no arguments, or one uint256 amount). Replacing a contract leaves its funds behind, and this is the way they get out. A contract that forwards funds straight away holds nothing and doesn't need one.
 - Checks-effects-interactions, nonReentrant on anything that moves value, events for every state change the UI shows.
@@ -143,7 +144,7 @@ G$ (GoodDollar), read carefully:
   1. One transaction (preferred for users): implement the ERC-677 hook
      function onTokenTransfer(address from, uint256 amount, bytes calldata data) external returns (bool)
      and FIRST check if (msg.sender != address(gd)) revert NotGoodDollar(); (anyone can call this function directly). The user calls G$.transferAndCall(yourContract, amount, data); decode extra arguments from data with abi.decode.
-  2. Two transactions: the user approves, then your function pulls with gd.safeTransferFrom(msg.sender, address(this), amount).
+  2. Two transactions: the user approves, then your function pulls with gd.safeTransferFrom(_msgSender(), address(this), amount).
 - Always use SafeERC20 (using SafeERC20 for IERC20; safeTransfer, safeTransferFrom). Never call transfer/transferFrom on IERC20 directly.
 - Amounts are in the token's smallest unit; the front end reads decimals() from the token instead of assuming.
 - Use native CELO only when the user explicitly asks for CELO.`;

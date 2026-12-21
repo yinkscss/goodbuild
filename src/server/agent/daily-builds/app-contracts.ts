@@ -23,6 +23,7 @@ export const entries = `    struct Entry {
 // never count toward an adapter's tips, shares or progress.
 export const pool = assets + `
 import {GoodSavings} from "./goodbuild/GoodSavings.sol";
+import {GoodBuildContext} from "./goodbuild/GoodBuildContext.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {ShortString, ShortStrings} from "@openzeppelin/contracts/utils/ShortStrings.sol";
 
@@ -34,7 +35,7 @@ error InvalidContribution();
 error InvalidPublisher();
 error AlreadySetUp();
 
-abstract contract PooledCampusApp is ReentrancyGuard {
+abstract contract PooledCampusApp is ReentrancyGuard, GoodBuildContext {
     using SafeERC20 for IERC20;
     IERC20 public immutable gd;
     CampusPot public pot;

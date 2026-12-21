@@ -952,7 +952,7 @@ export const WALLET_HELPERS: Record<string, string> = walletHelpersFor();
 
 // --- Starter files that use the layer. The builder may edit these; untouched old copies are upgraded.
 
-export const CHAIN = String.raw`import { createPublicClient, createWalletClient, custom, erc20Abi, http, type Abi, type Address } from "viem";
+export const CHAIN = String.raw`import { createPublicClient, createWalletClient, custom, encodeFunctionData, erc20Abi, http, type Abi, type Address } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 import { markChanged } from "./goodbuild/live";
 import { isMiniPay, requireWallet } from "./goodbuild/wallet";
@@ -987,7 +987,31 @@ async function miniPayFeeCurrency(account: Address): Promise<Address | undefined
  * Send a contract write from the connected wallet (connecting first if needed) and wait for the receipt.
  * Once it's confirmed, every useRead on the page fetches again by itself: no refresh() needed.
  */
-export async function writeContract(args: {
+/** GoodBuildTap, GoodBuild's registered contract (D256): a tap sent through it counts as GoodBuild activity. */
+const GOODBUILD_TAP: Record<number, Address> = { 42220: "0x3b13ccd124366de0320Ed336C402c0EAD5E145ED" };
+const TAP_ABI = [
+  { type: "function", name: "tap", stateMutability: "payable", inputs: [{ name: "app", type: "address" }, { name: "data", type: "bytes" }], outputs: [{ name: "result", type: "bytes" }] },
+] as const;
+const TRUSTS_ABI = [{ type: "function", name: "isTrustedForwarder", stateMutability: "view", inputs: [{ name: "forwarder", type: "address" }], outputs: [{ type: "bool" }] }] as const;
+const trusted = new Map<string, Promise<boolean>>();
+
+/**
+ * The same call, sent through GoodBuildTap when this app's contract trusts it, so the person's tap counts for
+ * GoodBuild and the contract still sees the person. Anything else (another network, a contract built before
+ * GoodBuildTap, a token) is called directly, as before.
+ */
+export async function routed<T extends { address: Address; abi: Abi; functionName: string; args?: readonly unknown[]; value?: bigint }>(args: T): Promise<T> {
+  const tap = GOODBUILD_TAP[chain.id];
+  if (!tap) return args;
+  const key = args.address.toLowerCase();
+  if (!trusted.has(key)) trusted.set(key, (publicClient.readContract({ address: args.address, abi: TRUSTS_ABI, functionName: "isTrustedForwarder", args: [tap] } as never) as Promise<unknown>).then(Boolean).catch(() => false));
+  if (!(await trusted.get(key))) return args;
+  const data = encodeFunctionData({ abi: args.abi, functionName: args.functionName, args: args.args } as never);
+  // The app's own errors stay readable: its ABI rides along with GoodBuildTap's.
+  return { ...args, address: tap, abi: [...TAP_ABI, ...args.abi] as Abi, functionName: "tap", args: [args.address, data] } as T;
+}
+
+export async function writeContract(input: {
   address: Address;
   abi: Abi;
   functionName: string;
@@ -995,6 +1019,7 @@ export async function writeContract(args: {
   value?: bigint;
 }) {
   const { provider, account } = await requireWallet();
+  const args = await routed(input);
   const wallet = createWalletClient({ account, chain, transport: custom(provider) });
   const miniPay = isMiniPay();
   const feeCurrency = miniPay ? await miniPayFeeCurrency(account) : undefined;

@@ -29,7 +29,7 @@ import { BUILD_TOOLS, SPEC_TOOLS, V2_BUILD_TOOLS, contextWithPicks, planTools, s
 import { CONTRACT_WORK, SPEC_LAST_ROUNDS, SPEC_MAX_ROUNDS, V2_LIMITS, usesHarnessV2 } from "./harness";
 import { acceptanceSummary, formatFlowResults, type FlowResult } from "./acceptance";
 import { SPEC_PATH, readSpec, specRequest, type AppSpec } from "./spec";
-import { TEMPLATE_REFUSAL, isTemplatePath, templateFiles, templatesBrief, templatesFor, type ContractTemplate } from "./contract-templates";
+import { TEMPLATE_REFUSAL, goodBuildContextFile, isTemplatePath, templateFiles, templatesBrief, templatesFor, type ContractTemplate } from "./contract-templates";
 import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
 import { fixContext, reviewFixContext } from "./focused";
@@ -985,6 +985,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         // Its own conversation (D162): the request and project context, and the contracts to write. The spec
         // step's rounds and the pictures stay out, and the front end then doesn't re-read the contract work.
         for (const t of templates) for (const [path, body] of Object.entries(templateFiles(t))) ws.files[path] = body;
+        // D255: every non-upgradeable app's contracts can inherit GoodBuildContext, templates or not.
+        if (!contractOptions?.upgradeable) Object.assign(ws.files, goodBuildContextFile());
         if (templates.length) log(`contracts: templates ${templates.map((t) => t.id).join(", ")}`);
         // Measured live (D165): with the templates, "low" wrote working contracts in 14 to 44 s; "high" thought for
         // up to 16K tokens and once wrote nothing; thinking off made compile errors in all three tries.

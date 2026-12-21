@@ -49,22 +49,22 @@ ${entries}
 
     function pledge(uint256 amount) external nonReentrant {
         if (block.timestamp >= deadline) revert PledgesClosed();
-        _collect(msg.sender, amount);
-        pledged[msg.sender] += amount;
+        _collect(_msgSender(), amount);
+        pledged[_msgSender()] += amount;
         raised += amount;
-        ledger.push(Entry(ledger.length + 1, "Lamp fund pledge", msg.sender, amount, 0));
+        ledger.push(Entry(ledger.length + 1, "Lamp fund pledge", _msgSender(), amount, 0));
     }
 
     function claimRefund() external nonReentrant {
         if (!(block.timestamp >= deadline && raised < GOAL)) revert RefundsUnavailable();
-        uint256 amount = pledged[msg.sender];
+        uint256 amount = pledged[_msgSender()];
         if (amount == 0) revert NoPledgeToRefund();
-        pledged[msg.sender] = 0;
-        _pay(msg.sender, amount);
+        pledged[_msgSender()] = 0;
+        _pay(_msgSender(), amount);
     }
 
     function collectFund() external nonReentrant {
-        if (!(msg.sender == publisher && block.timestamp >= deadline && raised >= GOAL && !released)) revert CampaignPayoutUnavailable();
+        if (!(_msgSender() == publisher && block.timestamp >= deadline && raised >= GOAL && !released)) revert CampaignPayoutUnavailable();
         released = true;
         _pay(publisher, raised);
     }
