@@ -24,7 +24,7 @@ const OWED = ["outside_window", "held_stipend"];
 export const WINDOW_FACT =
   "RULE (since 21 Dec 2026): a 28-day build day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Nigeria time (the first 90 minutes of the GoodDollar day). Any other time the streak still counts, and ₦100 is added to the person's next full (in-window) reward; several such days add up. Rewards held before 21 Dec, when the rewards wallet ran low after a huge number of builds, are not paid in full: each became ₦100, added to the person's next in-window reward. Bonuses (X post, follow, invites) are not affected.";
 
-export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "review" | "not_paid" | "none";
+export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "friends" | "review" | "not_paid" | "none";
 
 export interface RewardLine {
   kind: string;
@@ -57,6 +57,8 @@ export function rewardState(status: string | null | undefined, error: string | n
   if (status === "skipped" && HELD.includes(error ?? "")) return "held";
   if (status === "skipped" && OWED.includes(error ?? "")) return "owed";
   if (status === "skipped" && error === "stipend_paid") return "carried";
+  // D259: a Grow day waiting for the builder's verified friends.
+  if (status === "skipped" && error === "waiting_friends") return "friends";
   return "not_paid";
 }
 
@@ -171,6 +173,7 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   const held = all.filter((l) => l.state === "held");
   const owed = r.days.filter((l) => l.state === "owed");
   const carried = r.days.filter((l) => l.state === "carried");
+  const friends = r.days.filter((l) => l.state === "friends");
   const sending = all.filter((l) => l.state === "sending");
   const review = all.filter((l) => l.state === "review");
   const notPaid = all.filter((l) => l.state === "not_paid");
@@ -187,6 +190,10 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   if (owed.length)
     out.push(
       `➕ ₦${sum(owed)} is waiting to be added to your next full reward (₦100 for each of: ${owed.map((l) => (l.reason === "held_stipend" ? `${l.gdDay}, held when the rewards wallet ran low` : `${l.gdDay}, built outside 1:00 to 2:30 p.m.`)).join("; ")}). Finish your next build between 1:00 and 2:30 p.m. Nigeria time and it comes with that day's reward.`,
+    );
+  if (friends.length)
+    out.push(
+      `👥 ${friends.length === 1 ? "Your Grow day" : `${friends.length} Grow days`} (${friends.map((l) => l.gdDay).join(", ")}) counted for your streak. The G$ (about ₦${sum(friends)}) is paid as soon as enough verified friends join your apps. Open the 28-day build in GoodBuildIt and use "Grow your app" to share your friend link.`,
     );
   if (carried.length) out.push(`✔️ ₦${sum(carried)} owed from ${carried.map((l) => l.gdDay).join(", ")} was added to a later full reward.`);
   if (lateDays.length) out.push(`⌛ You built on ${lateDays.map((l) => l.gdDay).join(", ")}, but that day's reward hasn't started sending yet. That isn't normal, so I've told the team to look.`);

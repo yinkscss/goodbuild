@@ -17,6 +17,9 @@ describe("rewardNote (D224)", () => {
       expect(rewardNote({ status: "skipped", reason })).toBe("G$ rewards are paused right now.");
     }
   });
+  it("says a Grow day counts and its G$ waits for verified friends (D259)", () => {
+    expect(rewardNote({ status: "skipped", reason: "waiting_friends" })).toMatch(/^Today counts\..*verified friends/);
+  });
   it("says a payout under review will be sent after the check", () => {
     expect(rewardNote({ status: "needs_review" })).toMatch(/checked/);
   });

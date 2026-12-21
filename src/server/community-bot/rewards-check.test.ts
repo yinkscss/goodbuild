@@ -53,6 +53,7 @@ describe("reward words", () => {
     expect(rewardState("skipped", "off")).toBe("not_paid");
     expect(rewardState("needs_review", "reverted")).toBe("review");
     expect(rewardState(null, null)).toBe("none");
+    expect(rewardState("skipped", "waiting_friends")).toBe("friends");
   });
   it("says what is waiting, what was paid with its link, and tells the team only when a person must act", () => {
     const line = (state: WalletReport["days"][number]["state"], gdDay: string, naira = 300, txHash: string | null = null) => ({ kind: "day", gdDay, naira, state, txHash, reason: null, createdAt: now });
@@ -68,6 +69,13 @@ describe("reward words", () => {
     expect(teamReason({ ...r, days: [line("review", "2026-12-20")] }, calm, now)).toBe("payout needs review");
     expect(teamReason({ ...r, known: false, days: [] }, calm, now)).toBe("wallet not found");
     expect(walletReply({ ...r, known: false, days: [] }, calm, now)).toContain("can't find any GoodBuildIt rewards");
+    // D259: a Grow day waiting for friends is explained, with what to do, and nobody on the team is called.
+    const grow: WalletReport = { ...r, days: [line("friends", "2026-12-27", 500)] };
+    const growText = walletReply(grow, calm, now);
+    expect(growText).toContain("Your Grow day (2026-12-27) counted for your streak");
+    expect(growText).toContain("Grow your app");
+    expect(growText).not.toContain("didn't qualify");
+    expect(teamReason(grow, calm, now)).toBeNull();
   });
   it("a built day with no reward: new is normal, over an hour old goes to the team", () => {
     const none = (gdDay: string, ageMin: number) => ({ kind: "day", gdDay, naira: 0, state: "none" as const, txHash: null, reason: null, createdAt: new Date(now.getTime() - ageMin * 60_000) });
