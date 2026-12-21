@@ -14,7 +14,7 @@ const isGrowJson = (v: unknown): v is GrowJson =>
 export const whatsappIntent = (text: string) => `https://wa.me/?text=${encodeURIComponent(text)}`;
 
 /**
- * D258: "Grow your app", the builder's side of the Grow quest. Pick one of their live apps, share its friend link
+ * D259: "Grow your app", the builder's side of the Grow quest. Pick one of their live apps, share its friend link
  * (WhatsApp first), and watch verified friends add up. Grow days' G$ is paid once they reach the target. Hidden until
  * the owner turns Grow on, unless the builder already has friends.
  */

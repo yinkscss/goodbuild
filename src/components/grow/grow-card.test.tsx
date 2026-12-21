@@ -15,7 +15,7 @@ const data: GrowJson = {
   ],
 };
 
-describe("GrowCardView (D258)", () => {
+describe("GrowCardView (D259)", () => {
   it("shows the friends so far, the G$ waiting, and shares the picked app's friend page", () => {
     render(<GrowCardView data={data} picked="p2" onPick={() => {}} copied={false} onCopied={() => {}} />);
     expect(screen.getByText("2 of 3 friends joined")).toBeTruthy();

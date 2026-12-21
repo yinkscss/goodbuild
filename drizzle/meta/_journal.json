@@ -397,8 +397,15 @@
     {
       "idx": 56,
       "version": "7",
-      "when": 1797871299505,
-      "tag": "0056_app_friends",
+      "when": 1797870544435,
+      "tag": "0056_daily_reward_window",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "7",
+      "when": 1797873247743,
+      "tag": "0057_app_friends",
       "breakpoints": true
     }
   ]

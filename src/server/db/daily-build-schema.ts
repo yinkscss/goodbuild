@@ -27,6 +27,8 @@ export const dailyCompletions = pgTable(
     /** The product contract deployed in the same transaction, or null for a product without one. */
     deployed: text("deployed"),
     streak: integer("streak").notNull(),
+    /** When the build landed on Celo (the block's time). Judges the reward window (D258); null on rows before it. */
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -280,7 +282,7 @@ export const dailyDraws = pgTable(
 export type DailyDraw = typeof dailyDraws.$inferSelect;
 
 /**
- * `app_friends`: verified people a builder brought to their app, for the Grow quest (D258, built on D253). A friend
+ * `app_friends`: verified people a builder brought to their app, for the Grow quest (D259, built on D253). A friend
  * counts once they signed in, are GoodDollar face-verified, have voted for GoodBuild on FlowState, and sent
  * `claim("friend")` to GoodBuild's Claims contract from their own wallet (checked on Celo before it is saved).
  *

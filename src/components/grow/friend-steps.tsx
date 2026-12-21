@@ -17,7 +17,7 @@ const EMPTY: VoteStatus = { max: 0, used: 0, entryIds: [], signedIn: false, veri
 type FriendInfo = { own: boolean; counted: boolean };
 
 /**
- * D258, the friend page's steps: sign in, verify with GoodDollar, support GoodBuild on FlowState, then one tap from the
+ * D259, the friend page's steps: sign in, verify with GoodDollar, support GoodBuild on FlowState, then one tap from the
  * friend's own wallet (`claim("friend")` on GoodBuild's Claims contract) that counts them as the builder's friend for
  * the Grow quest. The fee is covered if their wallet is short. One card, one button at a time.
  */

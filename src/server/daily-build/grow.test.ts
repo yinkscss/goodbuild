@@ -18,7 +18,7 @@ import { friendCount, growGate, growSettings, growStatus, recordFriend, WAITING_
 import type { RewardChain } from "./payout";
 import { payDay, releaseGrowDays, repayAllHeld } from "./service";
 
-// D258: Grow days' G$ waits for verified friends; friends count once per builder, never for yourself, for at most 3 builders.
+// D259: Grow days' G$ waits for verified friends; friends count once per builder, never for yourself, for at most 3 builders.
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const GD_DAY = "2026-12-27";
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY, DAILY_GROW_FROM: "2026-12-27" };
@@ -85,9 +85,10 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
     });
     const deps = (env: Record<string, string> = ENV) => ({ signer: rewardSigner, chain: chain(), price: async () => 0.153, env });
 
-    async function growDay(builder: { id: string; wallet: string; root: string }, gdDay = GD_DAY, position = 6, questType = "grow") {
+    /** A finished day, built inside the reward window (D258: 12:00–13:30 UTC) unless `at` says otherwise. */
+    async function growDay(builder: { id: string; wallet: string; root: string }, gdDay = GD_DAY, position = 6, questType = "grow", at = `${gdDay}T12:30:00Z`) {
       await db.insert(dailyDraws).values({ root: builder.root, gdDay, position, questType, questId: "fallback:x", productId: "x" });
-      const [c] = await db.insert(dailyCompletions).values({ userId: builder.id, root: builder.root, gdDay, day: 6, wallet: builder.wallet, txHash: hash(), streak: 6 }).returning();
+      const [c] = await db.insert(dailyCompletions).values({ userId: builder.id, root: builder.root, gdDay, day: 6, wallet: builder.wallet, txHash: hash(), streak: 6, finishedAt: new Date(at) }).returning();
       return c;
     }
 
@@ -118,6 +119,15 @@ describe.each(testBackends())("grow quest on $name", (backend) => {
       expect((await releaseGrowDays(db, builder.id, { ...deps(), price: async () => null }))[0]).toMatchObject({ status: "skipped" });
       expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id)))[0].error).toBe(WAITING_FRIENDS);
       expect((await releaseGrowDays(db, builder.id, deps()))[0]).toMatchObject({ status: "confirmed" });
+    });
+
+    it("once friends are in, a Grow day built outside the reward window is owed the small amount (D258)", async () => {
+      const builder = await person();
+      const c = await growDay(builder, "2026-12-29", 6, "grow", "2026-12-29T18:00:00Z");
+      expect(await payDay(db, c.id, deps())).toMatchObject({ status: "skipped", reason: WAITING_FRIENDS });
+      for (let i = 0; i < 3; i++) await befriend(builder, await person());
+      expect((await releaseGrowDays(db, builder.id, deps()))[0]).toMatchObject({ status: "skipped", reason: "outside_window" });
+      expect((await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id)))[0]).toMatchObject({ error: "outside_window", naira: 100 });
     });
 
     it("pays Grow days before the start day, other quest types, and everything while Grow is off", async () => {

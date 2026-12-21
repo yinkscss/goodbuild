@@ -23,7 +23,7 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   return { title, description, robots: { index: false }, openGraph: { title, description, type: "website", siteName: "GoodBuild" }, twitter: { card: "summary", title, description } };
 }
 
-/** D258: the page a builder shares for the Grow quest. Try the app, then three steps and one tap to count as their friend. */
+/** D259: the page a builder shares for the Grow quest. Try the app, then three steps and one tap to count as their friend. */
 export default function FriendPage({ params }: Params) {
   return (
     <>

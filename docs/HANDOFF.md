@@ -2,8 +2,13 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
-## The Grow quest: friends unlock Grow-day pay (21 Dec 2026, D258, branch `claude/five-friends`)
-- `src/server/daily-build/grow.ts` (settings, `growGate`, `recordFriend`, `growStatus`), the `app_friends` table (migration `0056_app_friends.sql`, also adds the `friend` check-in kind), `payDay` holds a Grow day with `waiting_friends` and `releaseGrowDays` pays it. Friend page `src/app/f/[slug]/page.tsx` with `src/components/grow/friend-steps.tsx`; API `/api/friends/[slug]` (GET, POST with the tap hash) and `/api/daily/grow`. Grow card on the streak page (`src/components/grow/grow-card.tsx`). Fee cover: `{ kind: "friend" }` in `/api/credits/checkin-gas`.
+## The reward window (21 Dec 2026, D258, branch `claude/reward-window`)
+- `rules.ts` (`rewardWindow`, `inRewardWindow`, window and stipend settings), `service.ts` (`payDay` judges the window and carries owed ₦100s, `OWED_REASONS`, `dailyStatus` returns `window`, `owedNaira`, `heldBefore`), migration `0056` (adds `finished_at`, converts held rewards to ₦100), `reward-window.tsx` (card and live line), bot `rewards-check.ts`/`live.ts`, `docs/kb/06`.
+- Tests: `service.test.ts` ("the reward window"). Preview: `/dev/preview?daily=home-window|window|window-closed`.
+- **Not verified:** a real in-window payout carrying owed ₦100s on mainnet.
+
+## The Grow quest: friends unlock Grow-day pay (21 Dec 2026, D259, branch `claude/five-friends`)
+- `src/server/daily-build/grow.ts` (settings, `growGate`, `recordFriend`, `growStatus`), the `app_friends` table (migration `0057_app_friends.sql`, also adds the `friend` check-in kind), `payDay` holds a Grow day with `waiting_friends` and `releaseGrowDays` pays it (after a new friend, and again on each streak page load). Friend page `src/app/f/[slug]/page.tsx` with `src/components/grow/friend-steps.tsx`; API `/api/friends/[slug]` (GET, POST with the tap hash) and `/api/daily/grow`. Grow card on the streak page (`src/components/grow/grow-card.tsx`). Fee cover: `{ kind: "friend" }` in `/api/credits/checkin-gas`.
 - Tests: `src/server/daily-build/grow.test.ts` (limits, hold, sweep skips it, release pays it, off and early days pay as before), `src/components/grow/grow-card.test.tsx`.
 - **To switch on:** run the migration, then set `DAILY_GROW_FROM` (e.g. `2026-12-27`, the next Grow day). **Not verified:** a real friend tap on mainnet; the page in a browser with a live account.
 

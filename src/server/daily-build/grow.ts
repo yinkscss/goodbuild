@@ -9,7 +9,7 @@ import { projects, users } from "@/server/db/schema";
 import { questTarget } from "./quests";
 
 /**
- * The Grow quest (D258, built on D253): on Grow days (6, 13, 20, 27) the builder still builds and keeps their streak,
+ * The Grow quest (D259, built on D253): on Grow days (6, 13, 20, 27) the builder still builds and keeps their streak,
  * and the day's G$ waits until enough verified friends have joined their app: 3, 5, 8, then 10, counted over the whole
  * challenge. A friend is someone who opened the builder's friend link, is GoodDollar face-verified, voted for GoodBuild
  * on FlowState, and sent `claim("friend")` from their own wallet (app_friends).

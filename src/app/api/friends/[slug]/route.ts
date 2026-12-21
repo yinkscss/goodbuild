@@ -19,7 +19,7 @@ const headers = { "Cache-Control": "no-store" };
 const missing = () => NextResponse.json({ message: "This app isn't live any more." }, { status: 404, headers });
 
 /**
- * D258, the friend page's API. GET: the app and its builder, and whether the signed-in visitor already counts as their
+ * D259, the friend page's API. GET: the app and its builder, and whether the signed-in visitor already counts as their
  * friend. POST `{ txHash }`: count the visitor as the builder's friend. They must be verified with GoodDollar, have voted
  * for GoodBuild on FlowState, and `txHash` must be their own `claim("friend")` on the Claims contract, checked on Celo.
  */
