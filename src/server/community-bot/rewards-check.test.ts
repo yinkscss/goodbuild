@@ -69,6 +69,15 @@ describe("reward words", () => {
     expect(teamReason({ ...r, known: false, days: [] }, calm, now)).toBe("wallet not found");
     expect(walletReply({ ...r, known: false, days: [] }, calm, now)).toContain("can't find any GoodBuildIt rewards");
   });
+  it("a built day with no reward: new is normal, over an hour old goes to the team", () => {
+    const none = (gdDay: string, ageMin: number) => ({ kind: "day", gdDay, naira: 0, state: "none" as const, txHash: null, reason: null, createdAt: new Date(now.getTime() - ageMin * 60_000) });
+    const fresh: WalletReport = { wallet: W, known: true, days: [none("2026-12-21", 10)], bonuses: [], pendingClaims: [] };
+    expect(walletReply(fresh, calm, now)).toContain("being prepared");
+    expect(teamReason(fresh, calm, now)).toBeNull();
+    const late = { ...fresh, days: [none("2026-12-20", 300)] };
+    expect(walletReply(late, calm, now)).toContain("hasn't started sending yet");
+    expect(teamReason(late, calm, now)).toBe("built day with no payout");
+  });
   it("a backlog is a held reward older than an hour", () => {
     expect(delayed(backlog, now)).toBe(true);
     expect(delayed(calm, now)).toBe(false);
@@ -172,6 +181,24 @@ describe("the bot with reward tools", () => {
     expect(ownerLines).toHaveLength(1);
     expect(ownerLines[0]).toContain("Ada (@ada)");
     expect(ownerLines[0]).toContain("held 1 (₦300)");
+  });
+  it("the button's /start rewards asks for the wallet", async () => {
+    const { bot, sent } = rewardBot();
+    await bot.handle({ update_id: 1, message: msg("/start rewards", { chat: dm }) });
+    expect(sent[0].text).toContain("Send me the wallet address");
+  });
+  it("tells the team when someone says a reward is missing but everything looks paid", async () => {
+    const paidOnly: WalletReport = { wallet: W, known: true, days: [{ kind: "day", gdDay: "2026-12-20", naira: 300, state: "paid", txHash: "0xabc", reason: null, createdAt: now }], bonuses: [], pendingClaims: [] };
+    const { bot, deps } = rewardBot({ wallet: vi.fn(async () => paidOnly), understand: async () => ({ intent: "reward_missing", forSomeoneElse: false, wallet: W }) });
+    await bot.handle({ update_id: 1, message: msg(`my reward never came ${W}`, { chat: dm }) });
+    expect(vi.mocked(deps.notifyOwner!).mock.calls.map((c) => c[0]).join()).toContain("sees nothing wrong");
+  });
+  it("sends bank cash out and airtime problems to the notes, not the wallet check", async () => {
+    const { bot, deps } = rewardBot({ understand: (t) => interpret(t, async () => '{"intent":"reward_missing"}') });
+    await bot.handle({ update_id: 1, message: msg("my cash out to my bank never came", { chat: dm }) });
+    await bot.handle({ update_id: 2, message: msg("airtime I bought with G$ never arrived", { chat: dm }) });
+    expect(deps.wallet).not.toHaveBeenCalled();
+    expect(fallbackInterpretation("my cash out never reached my bank").intent).toBe("question");
   });
   it("limits wallet look-ups per person", async () => {
     const { bot, sent } = rewardBot();

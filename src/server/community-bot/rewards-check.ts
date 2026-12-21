@@ -165,12 +165,17 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   const review = all.filter((l) => l.state === "review");
   const notPaid = all.filter((l) => l.state === "not_paid");
   const paid = all.filter((l) => l.state === "paid");
+  const unpaidDays = r.days.filter((l) => l.state === "none");
+  const lateDays = unpaidDays.filter((l) => now.getTime() - l.createdAt.getTime() > DELAYED_AFTER_MS);
+  const newDays = unpaidDays.filter((l) => !lateDays.includes(l));
   const sum = (ls: RewardLine[]) => ls.reduce((s, l) => s + l.naira, 0);
   const out: string[] = [`Here's what I found for ${short}:`];
   if (held.length)
     out.push(
       `⏳ ${held.length} reward${held.length > 1 ? "s" : ""} waiting to be sent (about ₦${sum(held)} of G$): ${held.map((l) => `${kindWords(l.kind)} for ${l.gdDay}`).join(", ")}. ${delayed(h, now) ? "Rewards are delayed for many people right now while the team tops up and fixes payouts." : "The rewards wallet is being topped up."} Nothing is lost: they're sent automatically in the order they were earned.`,
     );
+  if (lateDays.length) out.push(`⌛ You built on ${lateDays.map((l) => l.gdDay).join(", ")}, but that day's reward hasn't started sending yet. That isn't normal, so I've told the team to look.`);
+  if (newDays.length) out.push(`🛠️ Today's build (${newDays.map((l) => l.gdDay).join(", ")}) is counted. Its reward is being prepared and usually starts sending within the hour.`);
   if (sending.length) out.push(`📤 ${sending.length} reward${sending.length > 1 ? "s are" : " is"} on the way to your wallet (about ₦${sum(sending)} of G$). ${delayed(h, now) ? "Payouts are slow right now; it goes out automatically." : "It usually lands within a few minutes."}`);
   if (review.length) out.push(`🔎 ${review.length} payout${review.length > 1 ? "s" : ""} didn't go through and the team needs to look at ${review.length > 1 ? "them" : "it"} (${review.map((l) => l.gdDay).join(", ")}). I've told them.`);
   if (notPaid.length) out.push(`ℹ️ ${notPaid.length} reward${notPaid.length > 1 ? "s were" : " was"} not paid (${notPaid.map((l) => `${l.gdDay}: ${notPaidWords(l.reason)}`).join("; ")}).`);
@@ -178,7 +183,7 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   const lastPaid = paid[0];
   if (lastPaid) out.push(`✅ Last paid: ${kindWords(lastPaid.kind)} for ${lastPaid.gdDay}, about ₦${lastPaid.naira} of G$.${tx(lastPaid.txHash)}`);
   if (out.length === 1) out.push("No rewards in the last two weeks yet. Rewards come after you finish a day of the 28-day build.");
-  if (held.length || sending.length || review.length) out.push("You don't need to do anything. Never share your secret words with anyone, including people saying they're from the team.");
+  if (held.length || sending.length || review.length || unpaidDays.length) out.push("You don't need to do anything. Never share your secret words with anyone, including people saying they're from the team.");
   return out.join("\n\n");
 }
 
@@ -199,6 +204,7 @@ export function teamReason(r: WalletReport, h: PayoutHealth, now = new Date()): 
   if (!r.known) return "wallet not found";
   const all = [...r.days, ...r.bonuses];
   if (all.some((l) => l.state === "review")) return "payout needs review";
+  if (r.days.some((l) => l.state === "none" && now.getTime() - l.createdAt.getTime() > DELAYED_AFTER_MS)) return "built day with no payout";
   if (all.some((l) => l.state === "held") && delayed(h, now)) return "rewards held (backlog)";
   if (all.some((l) => l.state === "sending") && delayed(h, now)) return "payout not landing (backlog)";
   return null;

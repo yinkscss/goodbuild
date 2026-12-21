@@ -207,7 +207,8 @@ export class CommunityBot {
       return;
     }
     const health = h ?? { held: 0, oldestHeld: null, sending: 0, review: 0 };
-    const reason = teamReason(report, health);
+    // They say something is missing but the check sees nothing wrong: a person should still look (D255).
+    const reason = teamReason(report, health) ?? (meant.intent === "reward_missing" ? "says a reward is missing; the bot sees nothing wrong" : null);
     let text = walletReply(report, health);
     if (reason && !text.includes("I've told")) text += "\n\nI've also let the team know.";
     await this.d.tg.send(m.chat.id, text);
