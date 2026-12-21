@@ -38,7 +38,7 @@ ${entries}
     function putMotion(string calldata question) external {
         if (bytes(question).length > 96) revert InvalidMotionText();
         uint256 id = this.createPoll(question, 3, uint64(block.timestamp + 3 days));
-        author[id] = msg.sender;
+        author[id] = _msgSender();
     }
 
     function dashboard(address) external view returns (uint256[4] memory m, Entry[] memory rows) {

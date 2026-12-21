@@ -56,7 +56,7 @@ ${entries}
 
     function fundTreasury(uint256 amount) external nonReentrant {
         if (amount == 0) revert InvalidFundingAmount();
-        gd.safeTransferFrom(msg.sender, address(this), amount);
+        gd.safeTransferFrom(_msgSender(), address(this), amount);
     }
 
     function requestSpend(address recipient, uint256 amount, string calldata purpose) external {

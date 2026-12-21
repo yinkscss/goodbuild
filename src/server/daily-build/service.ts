@@ -154,12 +154,12 @@ export interface DailyStatus {
   shareApp: { name: string; url: string } | null;
   cashOutMinNaira: number;
   /**
-   * The reward window (D256): today's window (ISO times), or null when the rule is off. A day pays in full only if the
+   * The reward window (D258): today's window (ISO times), or null when the rule is off. A day pays in full only if the
    * build finishes inside it; otherwise the streak counts and ₦`stipendNaira` is added to the next in-window reward.
    */
   window: { opensAt: string; closesAt: string } | null;
   stipendNaira: number;
-  /** Naira waiting to be added to this person's next in-window reward, and how many of those were rewards held before D256. */
+  /** Naira waiting to be added to this person's next in-window reward, and how many of those were rewards held before D258. */
   owedNaira: number;
   heldBefore: number;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
@@ -718,7 +718,7 @@ export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "ch
 export const HELD_REASONS = ["day_cap", "wallet_low"];
 
 /**
- * Skips that are owed as a small flat amount, added to the person's next in-window reward (D256): a day built outside
+ * Skips that are owed as a small flat amount, added to the person's next in-window reward (D258): a day built outside
  * the reward window, and a reward held before the window began (migration 0056). Never paid by the held-payout sweep.
  * Once carried, a row's reason becomes `stipend_paid`.
  */
@@ -787,7 +787,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     };
     if (!(await settingOn(t, REWARDS_SWITCH))) return skip("rewards_off");
     if (!deps.signer) return skip("no_rewards_key");
-    // D256: a build that finished outside the reward window still counts for the streak, and is owed a small flat
+    // D258: a build that finished outside the reward window still counts for the streak, and is owed a small flat
     // amount, added to the next in-window reward. Judged by when the build landed on Celo, not when this runs.
     if (!inRewardWindow(c.gdDay, c.finishedAt ?? c.createdAt, s)) {
       if (retry) {
@@ -798,7 +798,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     }
     const price = await deps.price(s);
     if (!price) return skip("no_price");
-    // What earlier days are owed (D256), oldest first, up to the most one payout carries. No UBI comes off these.
+    // What earlier days are owed (D258), oldest first, up to the most one payout carries. No UBI comes off these.
     const owedRows = await t
       .select({ id: dailyRewards.id, naira: dailyRewards.naira })
       .from(dailyRewards)

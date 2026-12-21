@@ -47,23 +47,23 @@ ${entries}
 
     function postTask(string calldata title, uint256 reward) external nonReentrant {
         if (!(bytes(title).length > 0 && bytes(title).length <= 96)) revert InvalidTaskTitle();
-        _collect(msg.sender, reward);
-        jobs.push(Entry(jobs.length + 1, title, msg.sender, reward, 0));
+        _collect(_msgSender(), reward);
+        jobs.push(Entry(jobs.length + 1, title, _msgSender(), reward, 0));
         ++openJobs;
     }
 
     function submitWork(uint256 id, string calldata delivery) external {
         Entry storage job = _job(id);
-        if (!(job.person != msg.sender && job.state == 0)) revert TaskUnavailable();
+        if (!(job.person != _msgSender() && job.state == 0)) revert TaskUnavailable();
         if (!(bytes(delivery).length > 0 && bytes(delivery).length <= 96)) revert InvalidDeliveryNote();
-        if (bytes(submission[id][msg.sender]).length == 0) applicants[id].push(msg.sender);
-        submission[id][msg.sender] = delivery;
-        emit WorkSubmitted(id, msg.sender, delivery);
+        if (bytes(submission[id][_msgSender()]).length == 0) applicants[id].push(_msgSender());
+        submission[id][_msgSender()] = delivery;
+        emit WorkSubmitted(id, _msgSender(), delivery);
     }
 
     function approveWork(uint256 id, address applicant) external nonReentrant {
         Entry storage job = _job(id);
-        if (!(job.person == msg.sender && job.state == 0)) revert PosterMayApproveOpenTask();
+        if (!(job.person == _msgSender() && job.state == 0)) revert PosterMayApproveOpenTask();
         if (bytes(submission[id][applicant]).length == 0) revert NoSubmission();
         job.state = 1;
         --openJobs;
@@ -74,10 +74,10 @@ ${entries}
 
     function cancelTask(uint256 id) external nonReentrant {
         Entry storage job = _job(id);
-        if (!(job.person == msg.sender && job.state == 0)) revert PosterMayCancelOpenTask();
+        if (!(job.person == _msgSender() && job.state == 0)) revert PosterMayCancelOpenTask();
         job.state = 2;
         --openJobs;
-        _pay(msg.sender, job.amount);
+        _pay(_msgSender(), job.amount);
     }
 
     function _job(uint256 id) private view returns (Entry storage job) {

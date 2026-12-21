@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { naira, type DailyStatusJson } from "./use-daily";
 
 /**
- * The reward window (D256): a day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Lagos
+ * The reward window (D258): a day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Lagos
  * time (the first 90 minutes of the GoodDollar day). Any other time the streak still counts and ₦100 is added to the
  * person's next in-window reward. These are the words and the live line every screen uses for it.
  */
@@ -90,7 +90,7 @@ function Icon({ name, size = 40 }: { name: "sorry" | "stipend" | "window" | "str
 }
 
 /**
- * The apology and the new rules (D256), once per person until they tap "Got it". People who had rewards held when the
+ * The apology and the new rules (D258), once per person until they tap "Got it". People who had rewards held when the
  * wallet ran low see their own ₦100s; everyone else sees the new times.
  */
 export function RewardRulesCard({ status, className, force }: { status: Pick<DailyStatusJson, "window" | "stipendNaira" | "owedNaira" | "heldBefore">; className?: string; force?: boolean }) {

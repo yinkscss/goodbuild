@@ -17,10 +17,10 @@ export function extractWallet(text: string): string | null {
 
 /** Day rewards held for a later try: the rewards wallet is low, or the day's budget ran out (HELD_REASONS). */
 const HELD = ["wallet_low", "day_cap"];
-/** D256: ₦100 owed and added to the next in-window reward (a day outside 1:00 to 2:30 p.m., or a reward held before the rule). */
+/** D258: ₦100 owed and added to the next in-window reward (a day outside 1:00 to 2:30 p.m., or a reward held before the rule). */
 const OWED = ["outside_window", "held_stipend"];
 
-/** D256, for the model: the reward window rule, always true while it is on. */
+/** D258, for the model: the reward window rule, always true while it is on. */
 export const WINDOW_FACT =
   "RULE (since 21 Dec 2026): a 28-day build day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Nigeria time (the first 90 minutes of the GoodDollar day). Any other time the streak still counts, and ₦100 is added to the person's next full (in-window) reward; several such days add up. Rewards held before 21 Dec, when the rewards wallet ran low after a huge number of builds, are not paid in full: each became ₦100, added to the person's next in-window reward. Bonuses (X post, follow, invites) are not affected.";
 

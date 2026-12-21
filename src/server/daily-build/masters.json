@@ -1,35 +1,35 @@
 {
   "42220": {
     "tip-jar": {
-      "address": "0x1Cb822eF795034e44Ccf2Ed0e069198Ad99919A9",
-      "contractHash": "0cdf97f58cc697d4d4090ed90a4295fe12134332e816471f96fbd69408bb7b34",
-      "txHash": "0x8723140a44a24ee70152949c11b8770a3a93f812944769424657ed6cf9a2da62",
+      "address": "0x78acc8A877c4f5D5aE61396271524a97f80FB0c2",
+      "contractHash": "78f3a4c7451f34657a92aaef353fde5fca35d95afbd98a10e3e341197b1ad0ea",
+      "txHash": "0xe4dff300a58414655252ecdc8be176c21422f960db39ccad08472a66a3800c9f",
       "children": {
-        "potTemplate": "0x9Cf954154D3721611c77731444Fbe5C902eae107"
+        "potTemplate": "0xf8D46667099A6931E251b52591983b7D0b724111"
       }
     },
     "savings-circle": {
-      "address": "0x065700DE1727c77D61741701001CeC1d4181E09f",
-      "contractHash": "681162d503ac3a7ffbdf247a15aeea50ef536ad9fdb867c676c5633fc69a5ac8",
-      "txHash": "0x78305016e7e1077f4b066ae3e0e9d44cc75a75cb0d152f7434a198d18af64d4f",
+      "address": "0x58E486574f4D98B1654c6A4d1B9f7c403756f944",
+      "contractHash": "e15f94403d565f40112e2f0fb4bcbff29cecdde04c7283eeadcae77d6ef83575",
+      "txHash": "0x9453849e7cfdd1297ddf5fffdf4ee958e3d4c0c5a013af70036b3c3637e30a17",
       "children": {
-        "potTemplate": "0xF0910094dDB5545292e2A4E3a31a04FFea6bfeE8"
+        "potTemplate": "0x018852343E69a60d5CaCf60206207Ee5B12670aC"
       }
     },
     "crowdfund": {
-      "address": "0x1511395fb59c1dcfa0C19A8f728deBE76587B1A6",
-      "contractHash": "dd520651ddc88b04a1fe4761dc1864b43fe3a566187c6339f00fd72a4c9bb6ea",
-      "txHash": "0x73facfa21ebe4392562f7cd5bdfa5cdb83f27a944681e25f7e48cfe5a1a98058",
+      "address": "0xBc87Fe0a02F1793bdE7DFe88c371a3466389C1D2",
+      "contractHash": "2238ca9c9871ce559cab4ab32e398f8cdef62970c49879e291ec507a9f49af75",
+      "txHash": "0x4173eb73f1c7b37792553cfb8c8e7855da051221589f0af5996574193d587811",
       "children": {
-        "potTemplate": "0x762d7592fED74cB1331262633c3657aA8B7b8747"
+        "potTemplate": "0xcfAE904B21c3009f32B2098D48e1a0B6993dB941"
       }
     },
     "bounty-board": {
-      "address": "0x034835234BCCA18aB4Beb7B2547Ab710C6b6d44d",
-      "contractHash": "c35dc5bbbd58c71e86e3e3b97b0b91f3a0022edff440fc35e4a0fb4f0d5b5056",
-      "txHash": "0x8c0162afdc1fc8b989bf46c7e54c2645a29c707aa219811b51787598cce052be",
+      "address": "0xde067428009BD13702968C68C2A0d36B1BC688b1",
+      "contractHash": "7fe67bef5055c23aae7efb86a44977eab21bd518a4ad612404b82cc46486eb59",
+      "txHash": "0x86144d6e23b4c3e064d5cb6706ad17e9b0549329fed21bdb771d840fbec89310",
       "children": {
-        "potTemplate": "0xaAc04E278F7114A2b05057C853Bcf13670EFBf91"
+        "potTemplate": "0x4dC9d40Bb38D5571e0d4F3E3c2E245E3575B0A44"
       }
     }
   }

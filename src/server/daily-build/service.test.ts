@@ -317,7 +317,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(rows[0].status).toBe("confirmed");
     });
 
-    describe("the reward window (D256)", () => {
+    describe("the reward window (D258)", () => {
       const WENV = { ...ENV, DAILY_REWARD_WINDOW: "on", DAILY_REWARD_WINDOW_FROM: "2026-01-01" };
       const topped = () => ({ ...chain(), balances: async () => ({ celoWei: BigInt(5e18), gdWei: BigInt(10) ** BigInt(24) }) });
       const on = () => db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });

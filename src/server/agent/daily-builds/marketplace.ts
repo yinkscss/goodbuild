@@ -24,6 +24,7 @@ export const marketplace = campusApp({
   contract: "escrow", contractName: "HostelShelf",
   solidity: sol + assets + `
 import {GoodEscrow} from "./goodbuild/GoodEscrow.sol";
+import {GoodBuildContext} from "./goodbuild/GoodBuildContext.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 error InvalidListing();
@@ -36,7 +37,7 @@ contract ShelfSettlement is GoodEscrow {
     constructor(IERC20 gd_) GoodEscrow(gd_) {}
 }
 
-contract HostelShelf is ReentrancyGuard {
+contract HostelShelf is ReentrancyGuard, GoodBuildContext {
     using SafeERC20 for IERC20;
 ${entries}
     IERC20 public immutable gd;
@@ -53,26 +54,26 @@ ${entries}
 
     function listItem(string calldata title, uint256 asking) external {
         if (!(bytes(title).length > 0 && bytes(title).length <= 96 && asking > 0)) revert InvalidListing();
-        shelf.push(Entry(shelf.length + 1, title, msg.sender, asking, 0));
+        shelf.push(Entry(shelf.length + 1, title, _msgSender(), asking, 0));
         ++available;
     }
 
     function buy(uint256 id, uint256 expectedPrice) external nonReentrant {
         Entry storage item = _listed(id);
-        if (!(item.person != msg.sender && item.amount == expectedPrice)) revert BuyerOrPriceMismatch();
+        if (!(item.person != _msgSender() && item.amount == expectedPrice)) revert BuyerOrPriceMismatch();
         item.state = 1;
         --available;
         ++sold;
-        gd.safeTransferFrom(msg.sender, address(this), item.amount);
+        gd.safeTransferFrom(_msgSender(), address(this), item.amount);
         gd.forceApprove(address(settlement), item.amount);
         uint256 escrowId = settlement.createDeal(item.person, address(0), item.amount, 0);
         settlement.release(escrowId);
-        emit Sale(id, msg.sender, item.person, escrowId);
+        emit Sale(id, _msgSender(), item.person, escrowId);
     }
 
     function delist(uint256 id) external {
         Entry storage item = _listed(id);
-        if (item.person != msg.sender) revert OnlySellerMayDelist();
+        if (item.person != _msgSender()) revert OnlySellerMayDelist();
         item.state = 2;
         --available;
     }

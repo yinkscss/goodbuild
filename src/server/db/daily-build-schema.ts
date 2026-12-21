@@ -27,7 +27,7 @@ export const dailyCompletions = pgTable(
     /** The product contract deployed in the same transaction, or null for a product without one. */
     deployed: text("deployed"),
     streak: integer("streak").notNull(),
-    /** When the build landed on Celo (the block's time). Judges the reward window (D256); null on rows before it. */
+    /** When the build landed on Celo (the block's time). Judges the reward window (D258); null on rows before it. */
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },

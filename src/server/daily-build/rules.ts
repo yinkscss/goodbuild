@@ -27,12 +27,12 @@ export interface DailySettings {
   /** Used only when no live price has been seen yet and the live source is down. 0 = never guess. */
   fallbackNgnPerGd: number;
   /**
-   * The reward window (D256): a day pays its full reward only if the build finished in the first `windowMinutes` of
+   * The reward window (D258): a day pays its full reward only if the build finished in the first `windowMinutes` of
    * the GoodDollar day (12:00 UTC, 1:00 p.m. Lagos). 0 turns the rule off. Days before `windowFrom` are never judged.
    */
   windowMinutes: number;
   windowFrom: string;
-  /** Naira a day outside the window (or a reward held before D256) adds to the person's next in-window reward. */
+  /** Naira a day outside the window (or a reward held before D258) adds to the person's next in-window reward. */
   stipendNaira: number;
   /** The most owed naira one in-window payout carries; the rest waits for the next one. */
   stipendMaxNaira: number;
@@ -75,7 +75,7 @@ export function topUpGd(naira: number, ngnPerGd: number, s: DailySettings): numb
 /** When a GoodDollar day starts: 12:00 UTC on its key's date. */
 export const gdDayStartUtc = (gdDay: string) => new Date(`${gdDay}T12:00:00Z`);
 
-/** The reward window of a GoodDollar day (D256), or null when the rule is off or the day is before it began. */
+/** The reward window of a GoodDollar day (D258), or null when the rule is off or the day is before it began. */
 export function rewardWindow(gdDay: string, s: DailySettings): { opensAt: Date; closesAt: Date } | null {
   if (!(s.windowMinutes > 0) || gdDay < s.windowFrom) return null;
   const opensAt = gdDayStartUtc(gdDay);

@@ -24,6 +24,7 @@ export const staking = campusApp({
   contract: "staking", contractName: "CampusLockStake", manifest: [{ name: "CampusLockStake", args: { gd_: gd, publisher_: publisher } }],
   solidity: sol + assets + `
 import {GoodStaking} from "./goodbuild/GoodStaking.sol";
+import {GoodBuildContext} from "./goodbuild/GoodBuildContext.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 
 error OnlyPositionController();
@@ -33,7 +34,7 @@ error StakeUnavailable();
 error InvalidPublisher();
 
 contract CampusRewardPool is GoodStaking {
-    constructor(IERC20 gd_) GoodStaking(gd_, gd_, 30 days, msg.sender) {}
+    constructor(IERC20 gd_) GoodStaking(gd_, gd_, 30 days, _msgSender()) {}
 }
 
 contract LockedStakePosition {
@@ -78,7 +79,7 @@ contract LockedStakePosition {
     }
 }
 
-contract CampusLockStake is ReentrancyGuard {
+contract CampusLockStake is ReentrancyGuard, GoodBuildContext {
     using SafeERC20 for IERC20;
 ${entries}
     IERC20 public immutable gd;
@@ -95,29 +96,29 @@ ${entries}
     }
 
     function startRewards(uint256 amount) external nonReentrant {
-        if (msg.sender != publisher) revert OnlyPublisherFundsRewards();
-        gd.safeTransferFrom(msg.sender, address(this), amount);
+        if (_msgSender() != publisher) revert OnlyPublisherFundsRewards();
+        gd.safeTransferFrom(_msgSender(), address(this), amount);
         gd.forceApprove(address(pool), amount);
         pool.notifyRewardAmount(amount);
     }
 
     function lockStake(uint256 amount) external nonReentrant {
         if (!(amount > 0 && block.timestamp < pool.finishAt())) revert StakeUnavailable();
-        LockedStakePosition position = positions[msg.sender];
+        LockedStakePosition position = positions[_msgSender()];
         if (address(position) == address(0)) {
-            position = new LockedStakePosition(gd, pool, msg.sender);
-            positions[msg.sender] = position;
+            position = new LockedStakePosition(gd, pool, _msgSender());
+            positions[_msgSender()] = position;
         }
-        gd.safeTransferFrom(msg.sender, address(position), amount);
+        gd.safeTransferFrom(_msgSender(), address(position), amount);
         position.topUp(amount);
     }
 
     function collectRewards() external nonReentrant {
-        positions[msg.sender].collect();
+        positions[_msgSender()].collect();
     }
 
     function withdrawStake() external nonReentrant {
-        positions[msg.sender].unlock();
+        positions[_msgSender()].unlock();
     }
 
     function dashboard(address user) external view returns (uint256[4] memory m, Entry[] memory rows) {
