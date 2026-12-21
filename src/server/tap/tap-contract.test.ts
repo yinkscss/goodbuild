@@ -1,11 +1,14 @@
 // @vitest-environment node
 import { beforeAll, describe, expect, it } from "vitest";
-import { concat, encodeDeployData, encodeFunctionData, getAddress, parseEventLogs, toFunctionSelector, type Abi, type Address, type Hex } from "viem";
+import { concat, encodeDeployData, encodeFunctionData, getAddress, parseAbi, parseEventLogs, toFunctionSelector, type Abi, type Address, type Hex } from "viem";
 
 import { LocalChain } from "@/server/deploy/local-chain";
-import { compileClaims, compileTap, compileTapTestApp } from "../../../scripts/compile-credits.mjs";
+import { compileClaims, compileTap, compileTapProxy, compileTapTestApp } from "../../../scripts/compile-credits.mjs";
 
-/** GoodBuildTap (D255) on a real EVM with the real compiled bytecode. */
+/** GoodBuildTap (D255) behind its upgradeable proxy, on a real EVM with the real compiled bytecode. */
+const OWNER = getAddress("0xf0449277E30CC9063147bfB9Ecdf036BF9d41531");
+const PROXY_ADMIN_ABI = parseAbi(["function owner() view returns (address)", "function upgradeAndCall(address proxy, address implementation, bytes data) payable"]);
+const ADMIN_CHANGED = parseAbi(["event AdminChanged(address previousAdmin, address newAdmin)"]);
 const DEPLOYER = getAddress("0x00000000000000000000000000000000000000a1");
 const ALICE = getAddress("0x00000000000000000000000000000000000000b1");
 const MALLORY = getAddress("0x00000000000000000000000000000000000000e1");
@@ -21,6 +24,8 @@ describe("GoodBuildTap contract", () => {
   let app: Address;
   let legacy: Address;
   let claims: Address;
+  let proxyAdmin: Address;
+  let logic: Address;
   const deploy = async (c: Built, args: unknown[] = []) => chain.receipts.get(await chain.send({ from: DEPLOYER, data: encodeDeployData({ abi: c.abi, bytecode: c.bytecode, args } as never) }))!.contractAddress!;
   const viaTap = async (from: Address, target: Address, data: Hex, value?: bigint) =>
     chain.receipts.get(await chain.send({ from, to: tap, data: encodeFunctionData({ abi: tapAbi, functionName: "tap", args: [target, data] }), value }))!;
@@ -30,7 +35,12 @@ describe("GoodBuildTap contract", () => {
     chain = await LocalChain.start();
     const t = compileTap() as Built;
     tapAbi = t.abi;
-    tap = await deploy(t);
+    logic = await deploy(t);
+    // As on Celo: the gas wallet deploys the proxy, and the owner's wallet owns the upgrade.
+    const p = compileTapProxy() as Built;
+    const r = chain.receipts.get(await chain.send({ from: DEPLOYER, data: encodeDeployData({ abi: p.abi, bytecode: p.bytecode, args: [logic, OWNER] } as never) }))!;
+    tap = r.contractAddress!;
+    proxyAdmin = (parseEventLogs({ abi: ADMIN_CHANGED, logs: r.logs as never })[0] as unknown as { args: { newAdmin: Address } }).args.newAdmin;
     const a = compileTapTestApp("TapTestApp") as Built;
     appAbi = a.abi;
     app = await deploy(a, [tap]);
@@ -87,7 +97,23 @@ describe("GoodBuildTap contract", () => {
     expect((await viaTap(ALICE, tap, poke())).status).toBe("reverted");
   });
 
-  it("has no owner and nothing to call but tap and trusts", () => {
+  it("only the owner's wallet can upgrade it, and an upgrade keeps the address apps trust", async () => {
+    expect(getAddress(await chain.read<Address>(proxyAdmin, PROXY_ADMIN_ABI, "owner"))).toBe(OWNER);
+    const next = await deploy(compileTap() as Built);
+    const upgrade = encodeFunctionData({ abi: PROXY_ADMIN_ABI, functionName: "upgradeAndCall", args: [tap, next, "0x"] });
+    expect(chain.receipts.get(await chain.send({ from: MALLORY, to: proxyAdmin, data: upgrade }))!.status).toBe("reverted");
+    expect(chain.receipts.get(await chain.send({ from: DEPLOYER, to: proxyAdmin, data: upgrade }))!.status).toBe("reverted");
+    expect(chain.receipts.get(await chain.send({ from: OWNER, to: proxyAdmin, data: upgrade }))!.status).toBe("success");
+    // Apps trusted the proxy's address, so taps keep working after the upgrade.
+    expect((await viaTap(ALICE, app, poke())).status).toBe("success");
+    expect(getAddress(await chain.read<Address>(app, appAbi, "lastSender"))).toBe(ALICE);
+  });
+
+  it("the logic contract on its own is trusted by no app", async () => {
+    expect(await chain.read<boolean>(logic, tapAbi, "trusts", [app])).toBe(false);
+  });
+
+  it("has nothing to call but tap and trusts", () => {
     const fns = tapAbi.filter((x) => x.type === "function").map((x) => ("name" in x ? x.name : "")).sort();
     expect(fns).toEqual(["tap", "trusts"]);
   });

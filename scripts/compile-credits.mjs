@@ -44,6 +44,8 @@ export const compileDaily = () => compileFile("contracts/GoodBuildDaily.sol", "G
 export const compileCashout = () => compileFile("contracts/GoodBuildCashout.sol", "GoodBuildCashout");
 /** The tap router (D255): every tap in a GoodBuild app goes through it, so it counts as GoodBuild activity. */
 export const compileTap = () => compileFile("contracts/GoodBuildTap.sol", "GoodBuildTap");
+/** Its fixed address: an upgradeable proxy whose admin is the owner's wallet (D255). */
+export const compileTapProxy = () => compileFile("contracts/GoodBuildTapProxy.sol", "GoodBuildTapProxy");
 /** Test apps for the tap router: one that trusts it, one that doesn't. */
 export const compileTapTestApp = (name) => compileFile("scripts/solidity/goodbuild/TapTestApps.sol", name);
 /** Test stand-ins for the cash out's token, broker and router. */
@@ -71,4 +73,7 @@ if (process.argv[1] === import.meta.filename) {
   const tap = compileTap();
   fs.writeFileSync(path.join(root, "contracts/build/GoodBuildTap.json"), JSON.stringify(tap));
   console.log(`GoodBuildTap compiled: ${(tap.bytecode.length - 2) / 2} bytes`);
+  const tapProxy = compileTapProxy();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildTapProxy.json"), JSON.stringify(tapProxy));
+  console.log(`GoodBuildTapProxy compiled: ${(tapProxy.bytecode.length - 2) / 2} bytes`);
 }
