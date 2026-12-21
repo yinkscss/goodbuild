@@ -20,7 +20,7 @@ import { PLATFORM_DIR, starterFiles } from "@/server/agent/template";
 import { gdDayKey, gdDayStart, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { appSettings } from "@/server/db/settings-schema";
-import { dailyCompletions, dailyFollowClaims, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyDraws, dailyFollowClaims, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { deployments } from "@/server/db/deploy-schema";
 import { publications } from "@/server/db/publish-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
@@ -37,6 +37,7 @@ import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from 
 import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterEntry, type Masters } from "./pointer";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
+import { drawProduct, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
 import { dailyBuildEnabled, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
@@ -123,8 +124,17 @@ export interface DailyStatus {
   streak: number;
   /** The streak is alive only because of a day GoodBuild failed (D245): show the apology card. */
   streakSaved: boolean;
-  /** The product to build next (1-28), or null after day 28. */
+  /**
+   * The product (1-28 in the catalog) today's quest builds, or null after the person's 28th day (D253). Not the
+   * person's own day number: that is `position`. While today is done, the next product isn't drawn yet, so this is 0.
+   */
   nextDay: number | null;
+  /** The person's own day number (1-28) for the build shown now: today's, or the next one once today is done. Null when finished. */
+  position: number | null;
+  /** Days the person has built so far. */
+  daysDone: number;
+  /** Today's quest (D253): its type and the plain line for the card. Null when today is done, finished, or not verified. */
+  quest: { type: QuestType; label: string; line: string; target: number | null; productId: string } | null;
   doneToday: boolean;
   /** Naira the next day is worth. */
   todayNaira: number;
@@ -155,6 +165,13 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const last = rows[0] ?? null;
   const grace = graceDays(env);
   const streak = liveStreak(last, today, grace);
+  const draw = questsOn(env)
+    ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now })
+    : (() => {
+        // The old order (D196): one product after another. Kept behind DAILY_QUESTS=off as the way back.
+        const nextDay = nextProductDay(rows.length ? Math.max(...rows.map((r) => r.day)) : null);
+        return { nextDay, position: nextDay, daysDone: new Set(rows.map((r) => r.day)).size, quest: null };
+      })();
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
   return {
@@ -163,7 +180,10 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     rewardsOn: await settingOn(db, REWARDS_SWITCH),
     streak,
     streakSaved: streakSavedByGrace(last, today, grace),
-    nextDay: nextProductDay(last ? Math.max(...rows.map((r) => r.day)) : null),
+    nextDay: draw.nextDay,
+    position: draw.position,
+    daysDone: draw.daysDone,
+    quest: draw.quest,
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today, grace), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
@@ -178,6 +198,54 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     cashOutMinNaira: s.cashOutMinNaira,
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
   };
+}
+
+// ---------------------------------------------------------------- today's quest (D253)
+
+/**
+ * Today's quest for a person: their day number sets the type, and the product is drawn at random from the products
+ * they haven't built yet, preferring the type's own kind (apps for Ship, games for Play, NFT apps for Own). Drawn once
+ * per person per GoodDollar day and stored, so a refresh or a second device never changes it. A day already started
+ * before the draw existed (an unfinished daily project from today) keeps its product, so nobody's started day breaks.
+ */
+/** The random quest draw (D253) is on unless DAILY_QUESTS=off, which puts back the old one-after-another order. */
+export const questsOn = (env: Env = process.env) => (env.DAILY_QUESTS ?? process.env.DAILY_QUESTS)?.trim() !== "off";
+
+export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date }) {
+  const doneDays = new Set(input.rows.map((r) => r.day));
+  const daysDone = doneDays.size;
+  const finished = daysDone >= 28;
+  const position = finished ? null : daysDone + 1;
+  // Not verified yet: day 1's preview, nothing stored.
+  if (!input.root) return { nextDay: 1, position: 1, daysDone: 0, quest: null };
+  if (finished) return { nextDay: null, position: null, daysDone, quest: null };
+  if (input.doneToday) return { nextDay: 0, position, daysDone, quest: null };
+  const root = input.root;
+  const shape = (row: { questType: string; productId: string; position: number }) => {
+    const product = dailyBuildById(row.productId);
+    const type = row.questType as QuestType;
+    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: QUEST_TYPE_LINE[type], target: questTarget(type, row.position), productId: row.productId } };
+  };
+  const read = async () => (await db.select().from(dailyDraws).where(and(eq(dailyDraws.root, root), eq(dailyDraws.gdDay, input.today))).limit(1))[0] ?? null;
+  const stored = await read();
+  // A stored draw whose product was built anyway (on another wallet of the same person) is drawn again.
+  if (stored && !doneDays.has(dailyBuildById(stored.productId)?.day ?? -1) && dailyBuildById(stored.productId)) return shape(stored);
+
+  const type = questTypeFor(position!);
+  const started = await startedToday(db, input.userId, input.today, doneDays, input.now ?? new Date());
+  const drawn = started ? { type, product: started } : drawProduct(DAILY_BUILDS, { root, gdDay: input.today, position: position!, doneDays });
+  if (!drawn) return { nextDay: null, position, daysDone, quest: null };
+  const values = { root, gdDay: input.today, position: position!, questType: drawn.type, questId: `fallback:${drawn.product.id}`, productId: drawn.product.id };
+  if (stored) await db.update(dailyDraws).set(values).where(eq(dailyDraws.id, stored.id));
+  else await db.insert(dailyDraws).values(values).onConflictDoNothing();
+  return shape((await read()) ?? values);
+}
+
+/** The product of an unfinished daily project the person started today, if any: their day is already under way. */
+async function startedToday(db: Db, userId: string, today: string, doneDays: Set<number>, now: Date): Promise<DailyBuild | null> {
+  const rows = await db.select({ day: dailySources.day, createdAt: dailySources.createdAt }).from(dailySources).where(and(eq(dailySources.userId, userId), gte(dailySources.createdAt, new Date(now.getTime() - 36 * 3600_000)))).orderBy(desc(dailySources.createdAt)).limit(5);
+  const row = rows.find((r) => gdDayKey(r.createdAt) === today && !doneDays.has(r.day));
+  return row ? (productForDay(row.day) ?? null) : null;
 }
 
 // ---------------------------------------------------------------- start a day
@@ -236,7 +304,7 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   const status = await dailyStatus(db, user.id, now, env);
   if (status.doneToday) throw new DailyError("done_today", "You've built today. Come back tomorrow for the next one.");
   if (status.nextDay === null) throw new DailyError("finished", "You've finished all 28 days.");
-  if (input.day !== status.nextDay) throw new DailyError("wrong_day", `Your next build is day ${status.nextDay}.`);
+  if (input.day !== status.nextDay) throw new DailyError("wrong_day", "That isn't today's quest. Go back and open today's build.");
   const build = productForDay(input.day);
   if (!build) throw new DailyError("not_found", "That day isn't ready yet. Check back soon.");
 

@@ -16,3 +16,6 @@ vi.mock("next/image", () => ({
   default: ({ src, alt, className }: { src: string | { src: string }; alt: string; className?: string }) =>
     createElement("img", { src: typeof src === "string" ? src : src.src, alt, className }),
 }));
+
+// Most 28-day tests build products in the old fixed order; the random quest draw (D253) has its own tests that turn it on.
+process.env.DAILY_QUESTS ??= "off";

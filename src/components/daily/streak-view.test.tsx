@@ -33,19 +33,20 @@ const make = (status: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = 
 });
 
 describe("StreakView", () => {
-  it("shows the streak, the earnings and one big Start day N, with completed days as links and the next three locked", async () => {
+  it("shows the streak, the earnings and one big Start day N for today's drawn quest, with completed days as links (D253)", async () => {
     const onOpenDay = vi.fn();
-    render(<StreakView data={make({})} onOpenDay={onOpenDay} onCashOut={vi.fn()} />);
+    const quest = { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17" };
+    render(<StreakView data={make({ nextDay: 17, position: 3, quest })} onOpenDay={onOpenDay} onCashOut={vi.fn()} />);
     expect(screen.getByText("3,142 G$")).toBeInTheDocument();
     expect(screen.getByText("about ₦1,480")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Product 3" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Product 17" })).toBeInTheDocument();
+    expect(screen.getByText("Day 3 of 28 · Play quest")).toBeInTheDocument();
+    expect(screen.getByText(/Picked at random for you today/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Start day 3/ }));
-    expect(onOpenDay).toHaveBeenCalledWith(3);
+    expect(onOpenDay).toHaveBeenCalledWith(17);
     expect(screen.getByRole("link", { name: "Day 1, open your app" })).toHaveAttribute("href", "/p/proj-1");
-    expect(screen.getByText("Day 4 · Product 4")).toBeInTheDocument();
-    expect(screen.getByText("Day 6 · Product 6")).toBeInTheDocument();
-    expect(screen.queryByText("Day 7 · Product 7")).toBeNull();
-    // No 28-card list on the page: only the sheet lists them, and it is closed.
+    // The days ahead are drawn on the day, so none are listed.
+    expect(screen.queryByText(/Day 4 ·/)).toBeNull();
     expect(screen.queryByText("Product 20")).toBeNull();
   });
 
@@ -74,11 +75,12 @@ describe("StreakView", () => {
     expect(onCashOut).toHaveBeenCalled();
   });
 
-  it("when today is built, says so, says when the next day opens and teases it", () => {
-    render(<StreakView data={make({ streak: 3, nextDay: 4, doneToday: true, completed: completed(3) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+  it("when today is built, says so and says when the next day opens", () => {
+    render(<StreakView data={make({ streak: 3, nextDay: 0, position: 4, doneToday: true, completed: completed(3) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
     expect(screen.getByRole("heading", { name: /Day 3 done/ })).toBeInTheDocument();
-    expect(screen.getByText(/Day 4 opens at/)).toBeInTheDocument();
-    expect(screen.getByText("Next: Product 4")).toBeInTheDocument();
+    expect(screen.getByText(/Day 4 opens at .*Your quest is drawn then/)).toBeInTheDocument();
+    expect(screen.getByText("Next reward ₦350")).toBeInTheDocument();
+    expect(screen.queryByText(/^Next: /)).toBeNull();
     expect(screen.queryByRole("button", { name: /Start day/ })).toBeNull();
   });
 
@@ -118,9 +120,12 @@ describe("StreakView", () => {
     expect(screen.getByRole("heading", { name: "You built all 28" })).toBeInTheDocument();
   });
 
-  it("opens the sheet with all 28 days from See all 28", async () => {
-    render(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
-    await userEvent.click(screen.getByRole("button", { name: "See all 28" }));
-    expect(screen.getByText("Product 28")).toBeInTheDocument();
+  it("opens the sheet with the days built so far and today's from See your days", async () => {
+    render(<StreakView data={make({ nextDay: 17, position: 3 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    await userEvent.click(screen.getByRole("button", { name: "See your days" }));
+    expect(screen.getByText("Product 1")).toBeInTheDocument();
+    expect(screen.getByText("Product 2")).toBeInTheDocument();
+    expect(screen.getAllByText("Product 17").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Product 28")).toBeNull();
   });
 });

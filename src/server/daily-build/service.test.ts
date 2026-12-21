@@ -8,7 +8,7 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/test-backends";
 import type { Db } from "@/server/db/client";
-import { dailyCompletions, dailyRewards } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyRewards, dailySources } from "@/server/db/daily-build-schema";
 import { appSettings } from "@/server/db/settings-schema";
 import { projects, users, versions } from "@/server/db/schema";
 
@@ -314,6 +314,77 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, c.id));
       expect(rows).toHaveLength(1);
       expect(rows[0].status).toBe("confirmed");
+    });
+  });
+
+  describe("the quest draw (D253)", () => {
+    const QENV = { ...ENV, DAILY_QUESTS: "on" };
+    const verified = async () => {
+      const u = await newUser();
+      await db.update(users).set({ goodidRoot: u.root.toLowerCase() }).where(eq(users.id, u.id));
+      return u;
+    };
+    const finishDrawn = async (u: Awaited<ReturnType<typeof newUser>>, now: Date) => {
+      const st = await dailyStatus(db, u.id, now, QENV);
+      const n = st.nextDay!;
+      const { projectId } = await startDay(db, u, { day: n, changes: {} }, { readIdentity: identity(u.root), env: QENV, now });
+      await completeDay(db, u, { projectId, txHash: hash() }, { readIdentity: identity(u.root), readCompletion: completion(u.wallet, n, now), prepare: async () => gameTx(n), env: QENV, now });
+      return { st, n };
+    };
+
+    it("draws once per person per day: a refresh shows the same quest", async () => {
+      const u = await verified();
+      const a = await dailyStatus(db, u.id, day(0), QENV);
+      const b = await dailyStatus(db, u.id, day(0), QENV);
+      expect(a.position).toBe(1);
+      expect(a.quest?.type).toBe("ship");
+      expect(productForDay(a.nextDay!)?.kind).toBe("app");
+      expect(b.nextDay).toBe(a.nextDay);
+    });
+
+    it("keeps the streak and pay, moves the day number on, and never repeats a product", async () => {
+      const u = await verified();
+      const seen = new Set<number>();
+      for (let i = 0; i < 4; i++) {
+        const { st, n } = await finishDrawn(u, day(i));
+        expect(st.position).toBe(i + 1);
+        expect(seen.has(n)).toBe(false);
+        seen.add(n);
+      }
+      const after = await dailyStatus(db, u.id, day(4), QENV);
+      expect(after.streak).toBe(4);
+      expect(after.position).toBe(5);
+      expect(after.quest?.type).toBe("connect");
+      expect(after.todayNaira).toBe(450);
+      expect(seen.has(after.nextDay!)).toBe(false);
+    });
+
+    it("someone who built days 1 to 3 in the old order goes on to day 4, with a product they haven't built", async () => {
+      const u = await verified();
+      for (let n = 1; n <= 3; n++) await finishDay(u, n, day(n - 1));
+      const st = await dailyStatus(db, u.id, day(3), QENV);
+      expect(st.position).toBe(4);
+      expect(st.streak).toBe(3);
+      expect([1, 2, 3]).not.toContain(st.nextDay);
+    });
+
+    it("a day started before the draw keeps its product", async () => {
+      const u = await verified();
+      // DAILY_QUESTS=off (the test default) starts day 1 the old way, as someone did before the switch.
+      const { projectId } = await startDay(db, u, { day: 1, changes: {} }, { readIdentity: identity(u.root), env: ENV, now: day(0) });
+      expect(projectId).toBeTruthy();
+      await db.update(dailySources).set({ createdAt: day(0) }).where(eq(dailySources.projectId, projectId));
+      const st = await dailyStatus(db, u.id, day(0), QENV);
+      expect(st.nextDay).toBe(1);
+    });
+
+    it("says done today with no product drawn for tomorrow yet", async () => {
+      const u = await verified();
+      await finishDrawn(u, day(0));
+      const st = await dailyStatus(db, u.id, day(0), QENV);
+      expect(st.doneToday).toBe(true);
+      expect(st.nextDay).toBe(0);
+      expect(st.position).toBe(2);
     });
   });
 });
