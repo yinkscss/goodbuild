@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Pointer masters live on Celo (21 Dec 2026, D253, branch `claude/streak-masters-live`)
+- `src/server/daily-build/masters.json` lists the 4 masters and their pot templates (all exact match on Sourcify). `scripts/daily-masters.ts`: nonce from mined transactions, reads retried at the receipt block. Run `--send` only with `gas_grants` off.
+- **Not verified:** the first real pointer app day (days 1, 7, 9, 13) on mainnet: 45-byte pointer, about 0.3M gas, counted as source-checked on /stats.
+
 ## Pointer apps for the 28-day app days (21 Dec 2026, D252, branch `claude/streak-pointer-apps`)
 - `src/server/daily-build/pointer.ts` (creation code, `masterFor`, `POINTER_SETUP`), `masters.json` (empty: pointer days are off until the owner deploys the masters), `service.ts` (`prepareDay` picks a pointer, `completeDay` records `master`), `deploy/verify.ts` (`verifyPointer`, `sourcifyHasMatch`), `verify-sweep.ts`, `daily-build/verify.ts`, `scripts/daily-masters.ts` (`pnpm daily:masters`). Contracts: `app-contracts.ts` (pool), `crowdfund.ts`, `savings-circle.ts`. Migration `0054_daily_pointer_master` (`pnpm db:migrate`).
 - Tests: `pointer.test.ts` (local EVM through GoodBuildDaily: gas, the person's own working app, attacks on setUp, fallbacks, /stats counts). **Not verified:** a pointer day on mainnet; Celo Blockscout and Celoscan showing a pointer with the master's source. **Owner steps (Daniel's yes):** deploy the masters (`CONFIRM_MAINNET=yes pnpm daily:masters -- --send`), commit `masters.json`, then Sourcify (`CONFIRM_SOURCIFY=yes pnpm daily:masters -- --verify`).
