@@ -22,7 +22,8 @@ pragma solidity ^0.8.28;
  * Not audited.
  */
 contract GoodBuildTap {
-    event Tapped(address indexed account, address indexed app, bytes4 indexed selector, uint64 day);
+    /// No day field: GoodDollar days start at noon UTC, so the server works the day out from the block's time.
+    event Tapped(address indexed account, address indexed app, bytes4 indexed selector);
 
     error NotAnApp(address app);
 
@@ -35,7 +36,7 @@ contract GoodBuildTap {
                 revert(add(result, 32), mload(result))
             }
         }
-        emit Tapped(msg.sender, app, data.length >= 4 ? bytes4(data[:4]) : bytes4(0), uint64(block.timestamp / 1 days));
+        emit Tapped(msg.sender, app, data.length >= 4 ? bytes4(data[:4]) : bytes4(0));
     }
 
     /** True when `app` has code and names this contract as its trusted forwarder. */

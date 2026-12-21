@@ -49,3 +49,11 @@ Written 21 Dec 2026. Pitch page: https://claude.ai/artifact/DU9W5kU9Weum92snpgDd
 
 ## Open questions for Daniel
 - The tip jar and class poll are still in the fallback pool. They go once enough new quests are live, so nobody near day 28 is left with nothing to draw.
+
+## Every tap counts: GoodBuildTap (D255)
+- Every tap in a GoodBuild app goes through `contracts/GoodBuildTap.sol`, so it is the person's own transaction to our registered address (owner's rule, 21 Dec 2026).
+- **Before mainnet:** run one real tap on Sepolia. Ask the S5 organisers whether a tap sent to it counts (UNVERIFIED).
+- **Templates and AI rules (next PR):** apps take the tap address as a constructor argument, a new `${TAP}` manifest reference next to `${GOODDOLLAR}`, so each chain gets its own address. `withConstructorArgs` in `service.ts` must allow it. Apps inherit `ERC2771Context` and use `_msgSender()`. OpenZeppelin is pinned at 5.1.0, which already fixes the Multicall plus ERC-2771 spoofing bug. A build check still flags `Multicall` in apps that trust tap.
+- **App writes:** the generated ABI modules and the write helper send every write through tap automatically.
+- **Pointer masters:** the four deployed today (D254) don't trust tap. They need new versions before those days count, which costs CELO.
+- **Known gap:** paying in G$ needs an `approve`, and that transaction goes to the G$ token, not to us. Options: accept it, pay with CELO through tap, or use `permit` if G$ on Celo supports it (UNVERIFIED).
