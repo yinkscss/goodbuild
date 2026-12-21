@@ -231,7 +231,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
       {share && result.url && result.name && (
         // The post bonus (D216) right where people are proudest of the build, not only on the streak page.
         <ul className="mt-4 rounded-[20px] bg-surface p-4 text-left shadow-card">
-          <ShareRow app={{ name: result.name, url: result.url }} day={product.day} paidToday={share.paidToday} pending={share.pending} />
+          <ShareRow app={{ name: result.name, url: result.url }} day={dayNumber ?? product.day} paidToday={share.paidToday} pending={share.pending} />
         </ul>
       )}
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">

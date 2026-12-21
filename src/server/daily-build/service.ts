@@ -403,9 +403,9 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
       .insert(projects)
       .values({ ownerId: user.id, name: chosen.name, templateId: `${DAILY_TEMPLATE_PREFIX}${build.id}`, chainId: CHAIN_ID, status: "draft" })
       .returning();
-    await checkpoint(t, { projectId: created.id, files, summary: `Day ${build.day}: ${chosen.name}, as designed` });
+    await checkpoint(t, { projectId: created.id, files, summary: `Day ${status.position ?? build.day}: ${chosen.name}, as designed` });
     await t.insert(dailySources).values({ projectId: created.id, userId: user.id, day: build.day, contractHash: contractHash(files), changesKey });
-    await t.insert(messages).values({ projectId: created.id, role: "system", content: `Day ${build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
+    await t.insert(messages).values({ projectId: created.id, role: "system", content: `Day ${status.position ?? build.day} of the 28-day build: ${chosen.name}. ${build.tagline}`, status: "done" });
     return { project: created };
   });
   if (saved.raced) return resume(saved.raced);
