@@ -20,7 +20,7 @@ Yes:
 Open Cash out on the 28-day page. You can send your G$ to a Nigerian bank account (through GoodCash), or buy airtime with G$ (through Jara, from ₦100). Fees are shown before you confirm. Cash out opens once you have earned about ₦1,000.
 
 ## My reward hasn't arrived. Is it lost?
-No. Sometimes rewards wait while the rewards wallet is being topped up. Nothing is lost: they are paid automatically shortly after the top-up, in the order they were earned. You don't need to do anything. If a reward is missing for more than a day, ask in the group with your wallet address.
+No. Sometimes rewards wait while the rewards wallet is being topped up. Nothing is lost: they are paid automatically after the top-up, in the order they were earned. You don't need to build again. To see exactly what happened to yours, message GoodBuild Helper privately with your wallet address (only the address, never your secret words). It checks what is paid, waiting or stuck, and tells the team if a person needs to look.
 
 ## What does "Today's rewards are used up" mean?
 The daily reward budget ran out for today. Your streak still counts. Try claiming again later or tomorrow.
