@@ -255,3 +255,26 @@ export const dailyFollowClaims = pgTable(
   },
   (t) => [index("daily_follow_claims_root").on(t.root, t.createdAt), index("daily_follow_claims_hash").on(t.imageHash), index("daily_follow_claims_kind_root").on(t.kind, t.root, t.createdAt)],
 );
+
+/**
+ * `daily_draws`: the quest a person drew for a GoodDollar day (D253). One per root per day, written the first time the
+ * day is shown, so a refresh never changes it. `quest_id` is a quest from the pool of 50; `product_id` is the live
+ * 28-day product the day builds (the fallback while the quest's own product isn't ready).
+ */
+export const dailyDraws = pgTable(
+  "daily_draws",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    root: text("root").notNull(),
+    gdDay: text("gd_day").notNull(),
+    /** The person's own day number, 1 to 28. */
+    position: integer("position").notNull(),
+    /** ship, own, play, move, connect, grow, show, launch */
+    questType: text("quest_type").notNull(),
+    questId: text("quest_id").notNull(),
+    productId: text("product_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("daily_draws_root_day").on(t.root, t.gdDay)],
+);
+export type DailyDraw = typeof dailyDraws.$inferSelect;
