@@ -42,9 +42,9 @@ export const compileClaims = () => compileFile("contracts/GoodBuildClaims.sol", 
 export const compileDaily = () => compileFile("contracts/GoodBuildDaily.sol", "GoodBuildDaily");
 /** One-tap cash out (D201): G$ to exactly the USDC Paycrest asked for, in one transaction. */
 export const compileCashout = () => compileFile("contracts/GoodBuildCashout.sol", "GoodBuildCashout");
-/** The tap router (D255): every tap in a GoodBuild app goes through it, so it counts as GoodBuild activity. */
+/** The tap router (D256): every tap in a GoodBuild app goes through it, so it counts as GoodBuild activity. */
 export const compileTap = () => compileFile("contracts/GoodBuildTap.sol", "GoodBuildTap");
-/** Its fixed address: an upgradeable proxy whose admin is the owner's wallet (D255). */
+/** Its fixed address: an upgradeable proxy whose admin is the owner's wallet (D256). */
 export const compileTapProxy = () => compileFile("contracts/GoodBuildTapProxy.sol", "GoodBuildTapProxy");
 /** Test apps for the tap router: one that trusts it, one that doesn't. */
 export const compileTapTestApp = (name) => compileFile("scripts/solidity/goodbuild/TapTestApps.sol", name);

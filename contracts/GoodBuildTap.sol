@@ -2,7 +2,7 @@
 pragma solidity ^0.8.28;
 
 /**
- * GoodBuild Tap on Celo (D255).
+ * GoodBuild Tap on Celo (D256).
  *
  * Every tap inside a GoodBuild app goes through this contract, so it is a transaction the person sent to a registered
  * GoodBuild address and counts as GoodBuild activity. The person's own wallet calls `tap(app, data)`. This contract
