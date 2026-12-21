@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## GoodBuildTap: every app tap goes through a GoodBuild contract (21 Dec 2026, D255, branch `claude/tap-router`)
+- `contracts/GoodBuildTap.sol`, compiled by `scripts/compile-credits.mjs` (`compileTap`), deploy with `scripts/deploy-tap.mjs` (dry run by default; mainnet needs `CONFIRM_MAINNET=yes`). Test apps: `scripts/solidity/goodbuild/TapTestApps.sol`. No migration, nothing in the app uses it yet.
+- Tests: `src/server/tap/tap-contract.test.ts` (7, local EVM: the app sees the person, a direct call still works, no posing as someone else, CELO passes through, errors pass back, refuses apps that don't trust it, tokens, wallets and itself). **Not verified:** on Sepolia or mainnet; that S5 counts a tap sent to it (ask the organisers). **Owner steps (Daniel's yes):** deploy on mainnet, verify on Sourcify, register the address with S5.
+
 ## Pointer masters live on Celo (21 Dec 2026, D254, branch `claude/streak-masters-live`)
 - `src/server/daily-build/masters.json` lists the 4 masters and their pot templates (all exact match on Sourcify). `scripts/daily-masters.ts`: nonce from mined transactions, reads retried at the receipt block. Run `--send` only with `gas_grants` off.
 - **Not verified:** the first real pointer app day (days 1, 7, 9, 13) on mainnet: 45-byte pointer, about 0.3M gas, counted as source-checked on /stats.
