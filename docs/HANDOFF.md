@@ -2,6 +2,9 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Bonuses paused (22 Dec 2026, D260, branch `claude/pause-bonuses`)
+Referral pay (server setting `REFERRAL_PAY_DAY_FRIENDS=0`), the X post bonus and the hackathon bonus (off by default in code) are paused to save the rewards wallet. Build rewards and the X follow bonus still pay. Bring them back with the settings in D260.
+
 ## The reward window (21 Dec 2026, D258, branch `claude/reward-window`)
 - `rules.ts` (`rewardWindow`, `inRewardWindow`, window and stipend settings), `service.ts` (`payDay` judges the window and carries owed ₦100s, `OWED_REASONS`, `dailyStatus` returns `window`, `owedNaira`, `heldBefore`), migration `0056` (adds `finished_at`, converts held rewards to ₦100), `reward-window.tsx` (card and live line), bot `rewards-check.ts`/`live.ts`, `docs/kb/06`.
 - Tests: `service.test.ts` ("the reward window"). Preview: `/dev/preview?daily=home-window|window|window-closed`.

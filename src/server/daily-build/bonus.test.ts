@@ -25,7 +25,7 @@ import type { RewardChain } from "./payout";
 import { dailyStatus } from "./service";
 import { claimShareBonus, parseShareVerdict, shareSystem } from "./share";
 
-const ENV = { DAILY_BUILD: "on" };
+const ENV = { DAILY_BUILD: "on", DAILY_BONUS_SHARE: "on", DAILY_BONUS_HACKATHON: "on" };
 const signer = privateKeyToAccount(generatePrivateKey());
 const rewardSigner = { address: signer.address, signTransaction: (tx: Parameters<typeof signer.signTransaction>[0]) => signer.signTransaction(tx) };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2, 3]);
@@ -310,6 +310,23 @@ describe("the share-on-X bonus (D216)", () => {
     expect(await claimShareBonus(db, u, PNG2, { ...d, model: posted(), now: tomorrow })).toMatchObject({ status: "confirmed" });
     expect(d.chain.sent).toHaveLength(2);
     expect(await db.select().from(dailyRewards).where(eq(dailyRewards.kind, "share_x"))).toHaveLength(2);
+  });
+
+  it("is paused by default (D260): new posts and hackathon entries pay nothing, but a post already checked yes is paid", async () => {
+    await setSwitch("on");
+    const PAUSED = { DAILY_BUILD: "on" };
+    const { u } = await sharer();
+    const d = { ...deps(u.root, { env: PAUSED }), model: posted() };
+    await expect(claimShareBonus(db, u, PNG, d)).rejects.toMatchObject({ code: "off" });
+    expect(await db.select().from(dailyFollowClaims)).toHaveLength(0);
+    const e = await person();
+    await enteredWith(e);
+    await expect(claimHackathonPostBonus(db, e, deps(e.root, { env: PAUSED }))).rejects.toMatchObject({ code: "off" });
+    expect(await db.select().from(dailyRewards)).toHaveLength(0);
+    expect(await dailyStatus(db, u.id, new Date(), PAUSED)).toMatchObject({ shareBonusOn: false, hackathonBonusOn: false });
+    expect(await dailyStatus(db, u.id, new Date(), ENV)).toMatchObject({ shareBonusOn: true, hackathonBonusOn: true });
+    await db.insert(dailyFollowClaims).values({ userId: u.id, root: u.root!.toLowerCase(), kind: "share_x", status: "verified", imageHash: "x", createdAt: new Date() });
+    expect(await claimShareBonus(db, u, null, d)).toMatchObject({ status: "confirmed", naira: 75 });
   });
 
   it("refuses a person with no live 28-day app, and yesterday's screenshot again", async () => {

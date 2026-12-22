@@ -105,7 +105,7 @@ export interface ScreenshotSpec {
   /** Pay it (idempotent). */
   pay: (db: Db, user: { id: string; wallet: string }, root: string, deps: BonusDeps) => Promise<FollowResult>;
   /** Is the person allowed to claim at all right now? Throws a DailyError when not; returns facts the check needs. */
-  precheck?: (db: Db, user: { id: string; wallet: string }) => Promise<Record<string, string>>;
+  precheck?: (db: Db, user: { id: string; wallet: string }, env: Record<string, string | undefined>) => Promise<Record<string, string>>;
   /** A daily kind: only today's pending claim waits for the owner; an older one doesn't block today. */
   daily?: boolean;
 }
@@ -154,7 +154,7 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   // Already earned (paid, in flight, or checked yes but not paid because rewards were off, no price or over the day
   // cap): pay now, no new screenshot needed.
   if (await spec.earned(db, root, now)) return spec.pay(db, user, root, deps);
-  const facts = (await spec.precheck?.(db, user)) ?? {};
+  const facts = (await spec.precheck?.(db, user, env)) ?? {};
 
   await purgeOldImages(db, now);
   // A daily kind counts today's tries only, so a bad evening doesn't block the next GoodDollar day.

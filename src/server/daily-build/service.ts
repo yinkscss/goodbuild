@@ -39,7 +39,7 @@ import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { growSettings, WAITING_FRIENDS, growGate } from "./grow";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
-import { dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
+import { bonusOn, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
  * The 28-day build (D196, D197). The chain decides: a day counts only after the person's own `GoodBuildDaily.complete`
@@ -151,6 +151,9 @@ export interface DailyStatus {
   sharePaidToday: boolean;
   /** A share screenshot from today is waiting for the owner. */
   sharePending: boolean;
+  /** The X post and hackathon bonuses are being paid (D260). */
+  shareBonusOn: boolean;
+  hackathonBonusOn: boolean;
   /** The live 28-day app the share post is about (the latest), or null when none is live. */
   shareApp: { name: string; url: string } | null;
   cashOutMinNaira: number;
@@ -205,6 +208,8 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     sharePending: root
       ? (await db.select({ createdAt: dailyFollowClaims.createdAt }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "share_x"), eq(dailyFollowClaims.status, "pending")))).some((c) => gdDayKey(c.createdAt) === today)
       : false,
+    shareBonusOn: bonusOn("share_x", env),
+    hackathonBonusOn: bonusOn("hackathon_post", env),
     shareApp: root ? await latestLiveDailyApp(db, userId) : null,
     hackathonPaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:hackathon_post:${root}:${today}`)).limit(1))[0]) : false,
     cashOutMinNaira: s.cashOutMinNaira,

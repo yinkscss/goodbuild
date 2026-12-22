@@ -7,7 +7,7 @@ import { CashOutButton, CashOutLine, type CashOutSummary } from "./cash-out";
 
 type Referral = { id: string; joinedAt: string; qualifiedAt: string | null; amountG: number | null };
 type Payout = { id: string; wallet: string; amountG: number; status: string; createdAt: string; paidAt: string | null; reason: string | null; txHash: string | null; cashOut?: CashOutSummary | null };
-type Auto = { payNaira: number; sentGd: number; sentNaira: number; sentCount: number; waitingCount: number };
+type Auto = { paused?: boolean; payNaira: number; sentGd: number; sentNaira: number; sentCount: number; waitingCount: number };
 type Dashboard = { enabled: boolean; wallet: string; auto: Auto; counts: { joined: number; verified: number; qualified: number }; cashOutEnabled?: boolean; availableG: number; requestedG: number; paidG: number; referrals: Referral[]; payouts: Payout[] };
 const button = "rounded-full bg-violet px-5 py-2 text-sm font-medium text-white disabled:opacity-50";
 const naira = (n: number) => `₦${n.toLocaleString("en-US")}`;
@@ -40,7 +40,7 @@ export function AmbassadorDashboard() {
   if (!data) return error ? <p role="alert" className="mt-6 text-danger">{error}</p> : <div className="skeleton mt-6 h-40 rounded-card motion-reduce:animate-none" />;
   const ready = data.cashOutEnabled ? data.payouts.find(canCashOut) : undefined;
   const earned = data.referrals.filter(r => r.qualifiedAt);
-  const tiles: [string, string][] = [["Friends who joined", data.counts.joined.toLocaleString("en-US")], ["Friends who earned you money", data.counts.qualified.toLocaleString("en-US")], ["Paid to your wallet", naira(data.auto.sentNaira)], ["On the way", `${data.auto.waitingCount.toLocaleString("en-US")} ${data.auto.waitingCount === 1 ? "friend" : "friends"}`]];
+  const tiles: [string, string][] = [["Friends who joined", data.counts.joined.toLocaleString("en-US")], ["Friends who earned you money", data.counts.qualified.toLocaleString("en-US")], ["Paid to your wallet", naira(data.auto.sentNaira)], [data.auto.paused ? "Waiting" : "On the way", `${data.auto.waitingCount.toLocaleString("en-US")} ${data.auto.waitingCount === 1 ? "friend" : "friends"}`]];
   return <div className="mt-6 space-y-6">
     {error && <p role="alert" className="text-danger">{error}</p>}
     {!data.enabled && <p>Ambassador rewards have not launched yet.</p>}
@@ -53,8 +53,8 @@ export function AmbassadorDashboard() {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{tiles.map(([label, value]) => <div key={label} className="rounded-card bg-tint p-4"><p className="text-sm">{label}</p><p className="mt-2 text-2xl font-bold tabular-nums">{value}</p></div>)}</div>
     <section className="rounded-card bg-surface p-5 shadow-card">
       <h2 className="text-lg font-bold">How you get paid</h2>
-      <p className="my-3 text-sm">You get {naira(data.auto.payNaira)} in G$ for every friend who finishes the steps. It goes straight to your wallet {shortAddress(data.wallet)}, usually within minutes. Nothing to ask for.</p>
-      {data.auto.waitingCount > 0 && <p className="rounded-block bg-tint p-3 text-sm">{data.auto.waitingCount === 1 ? "1 friend's pay is" : `${data.auto.waitingCount} friends' pay is`} on the way. If it&apos;s busy, it can take a day.</p>}
+      {data.auto.paused ? <p className="my-3 text-sm">Friend rewards are paused for now while we refill the rewards wallet. What you&apos;ve already earned is saved.</p> : <p className="my-3 text-sm">You get {naira(data.auto.payNaira)} in G$ for every friend who finishes the steps. It goes straight to your wallet {shortAddress(data.wallet)}, usually within minutes. Nothing to ask for.</p>}
+      {!data.auto.paused && data.auto.waitingCount > 0 && <p className="rounded-block bg-tint p-3 text-sm">{data.auto.waitingCount === 1 ? "1 friend's pay is" : `${data.auto.waitingCount} friends' pay is`} on the way. If it&apos;s busy, it can take a day.</p>}
       {data.auto.sentCount > 0 && <Link className={`${button} mt-3 inline-block`} href="/home/daily?cashout=1">Cash out to your bank</Link>}
     </section>
     {data.payouts.length > 0 && <section>

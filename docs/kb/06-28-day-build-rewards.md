@@ -9,7 +9,7 @@ Day 1 is worth about ₦250, and each day of your streak adds about ₦50, up to
 ## When do I have to build to get my reward? (the reward window)
 Since 21 Dec 2026, a day pays its full reward only if your build finishes between 1:00 and 2:30 p.m. Nigeria time. That is the first 90 minutes of the GoodDollar day. What counts is when your build lands on Celo, not when you start it, so start a few minutes early.
 
-If you build at any other time, your streak still counts, and ₦100 is added to your next full reward instead. Several days outside the window add up: two such days add ₦200 to your next in-window reward. Bonuses (X post, follow, invites) are not affected.
+If you build at any other time, your streak still counts, and ₦100 is added to your next full reward instead. Several days outside the window add up: two such days add ₦200 to your next in-window reward. The window does not apply to bonuses.
 
 ## Why is there a reward window now?
 So many people built in the 28-day build that the rewards wallet ran low on 20 and 21 Dec. A set time keeps rewards going for everyone. We're sorry for the wait.
@@ -25,10 +25,13 @@ Your streak starts again from day 1. Do your build every GoodDollar day. The Goo
 
 ## Can I earn more?
 Yes:
-- Post about your build on X and upload a screenshot: about ₦75 of G$ a day.
 - Follow GoodBuildIt on X: a one-time bonus.
-- Invite friends: about ₦300 of G$ for each friend who finishes the steps, paid automatically.
 - Your first cash out of the week gets ₦300 extra.
+
+Paused since 22 Dec 2026, until further notice: the daily bonus for posting on X (₦75), the bonus for adding a build to the hackathon (₦15), and pay for inviting friends (₦300 a friend).
+
+## Are referral rewards, X post or hackathon bonuses still paid?
+Not right now. They were paused on 22 Dec 2026 so the rewards wallet can go to people's daily builds first. Friend rewards you already earned are saved and still owed; there is no date yet. You can still post on X, invite friends and add builds to the hackathon, but they don't pay G$ for now.
 
 ## How do I get my rewards out?
 Open Cash out on the 28-day page. You can send your G$ to a Nigerian bank account (through GoodCash), or buy airtime with G$ (through Jara, from ₦100). Fees are shown before you confirm. Cash out opens once you have earned about ₦1,000.

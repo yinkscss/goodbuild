@@ -27,6 +27,9 @@ export interface DailyStatusJson {
   followPending?: boolean;
   sharePaidToday?: boolean;
   sharePending?: boolean;
+  /** Those bonuses are being paid (D260). Older servers don't send these. */
+  shareBonusOn?: boolean;
+  hackathonBonusOn?: boolean;
   shareApp?: { name: string; url: string } | null;
   cashOutMinNaira: number;
   /** The reward window (D258): today's, ISO, or null when the rule is off. Older servers don't send these. */

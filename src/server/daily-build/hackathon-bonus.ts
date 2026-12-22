@@ -8,7 +8,7 @@ import { projects } from "@/server/db/schema";
 import { HACKATHON_ID } from "@/server/hackathon/ids";
 
 import { payBonus, type BonusDeps } from "./bonus";
-import { dailyBuildEnabled } from "./rules";
+import { bonusOn, dailyBuildEnabled } from "./rules";
 import { DAILY_TEMPLATE_PREFIX, DailyError, verifiedRoot } from "./service";
 
 /**
@@ -44,6 +44,7 @@ export async function entryIsDailyBuild(db: Db, userId: string): Promise<boolean
 export async function claimHackathonPostBonus(db: Db, user: { id: string; wallet: string }, deps: BonusDeps) {
   const env = deps.env ?? process.env;
   if (!dailyBuildEnabled(env)) throw new DailyError("off", "The 28-day build isn't open yet.");
+  if (!bonusOn("hackathon_post", env)) throw new DailyError("off", "The hackathon bonus is paused for now.");
   const root = await verifiedRoot(db, user, deps.readIdentity, deps.now ?? new Date());
   if (!(await entryIsDailyBuild(db, user.id))) throw new DailyError("not_entered", "Add one of your 28-day builds to the hackathon first.");
   return payBonus(db, user, root, "hackathon_post", deps);
