@@ -6,6 +6,7 @@ import { dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema"
 
 import { bonusKey } from "./bonus";
 import { askVision, claimScreenshotBonus, payKind, X_HANDLE, type FollowDeps, type FollowResult, type ScreenshotSpec } from "./follow";
+import { bonusOn } from "./rules";
 import { DailyError, latestLiveDailyApp } from "./service";
 
 /**
@@ -84,7 +85,9 @@ const SHARE: ScreenshotSpec = {
     return recent.some((r) => gdDayKey(r.createdAt) === today);
   },
   pay: (db, user, root, deps) => payKind(db, user, root, "share_x", deps),
-  async precheck(db, user) {
+  async precheck(db, user, env) {
+    // After `earned`, so a post already checked yes today is still paid.
+    if (!bonusOn("share_x", env)) throw new DailyError("off", "The X post bonus is paused for now.");
     const app = await latestLiveDailyApp(db, user.id);
     if (!app) throw new DailyError("not_live", "Put one of your 28-day builds live first, then post about it.");
     return { appName: app.name };

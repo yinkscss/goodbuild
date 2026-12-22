@@ -67,6 +67,13 @@ describe("BonusCards", () => {
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull();
   });
 
+  it("while the bonuses are paused (D260), hides the X post and keeps the hackathon row without an amount", () => {
+    render(<BonusCards status={status({ bonusesClaimed: ["follow_x"], doneToday: true, shareApp: { name: "A", url: "https://a.goodbuildit.xyz" }, shareBonusOn: false, hackathonBonusOn: false })} />);
+    expect(screen.getByText(/Add today's build to the hackathon/)).toBeInTheDocument();
+    expect(screen.queryByText(/₦/)).toBeNull();
+    expect(screen.queryByText(/Post about your build on X/)).toBeNull();
+  });
+
   it("shows nothing when not verified", () => {
     render(<BonusCards status={status({ verified: false, doneToday: true })} />);
     expect(screen.queryByRole("region", { name: "Bonuses" })).toBeNull();

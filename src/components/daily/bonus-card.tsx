@@ -14,6 +14,7 @@ import { naira, type DailyStatusJson } from "./use-daily";
  *    "Following". The server checks it (or the owner does) and pays once per verified person.
  *  - +₦15 a day for adding today's build to the hackathon. Nothing to claim here: it is paid by the server right after the
  *    hackathon entry is saved, and this row only points the way and shows it was paid.
+ * The X post and hackathon bonuses can be paused (D260): the post row is then hidden, and the hackathon row stays without an amount.
  * Each shows until it is paid, never blocks the streak, and says nothing when there is nothing to do.
  */
 export const X_PROFILE = "https://x.com/goodbuildit";
@@ -87,7 +88,7 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
   const showFollow = follow || paid;
   const showHackathon = status.doneToday || status.hackathonPaidToday;
   const todayProjectId = status.doneToday ? status.completed[0]?.projectId : null;
-  const showShare = Boolean(status.shareApp) || Boolean(status.sharePaidToday);
+  const showShare = (status.shareBonusOn !== false && Boolean(status.shareApp)) || Boolean(status.sharePending) || Boolean(status.sharePaidToday);
   if (!showFollow && !showHackathon && !showShare) return null;
 
   const addToHackathon = async () => {
@@ -124,7 +125,7 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
         {showHackathon && (
           <li className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
             <p className="min-w-0 flex-1 text-sm font-semibold">
-              Add today&apos;s build to the hackathon<span className="text-violet"> · +{naira(HACKATHON_NAIRA)}</span>
+              Add today&apos;s build to the hackathon{status.hackathonBonusOn !== false && <span className="text-violet"> · +{naira(HACKATHON_NAIRA)}</span>}
             </p>
             {status.hackathonPaidToday ? (
               <span className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-success">

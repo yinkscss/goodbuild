@@ -9,7 +9,8 @@ import { celo } from "viem/chains";
 import type { Db } from "@/server/db/client";
 import { gasGrants } from "@/server/db/gas-grant-schema";
 import { appSettings } from "@/server/db/settings-schema";
-import { dailySettings } from "@/server/daily-build/rules";
+import { bonusOn, dailySettings } from "@/server/daily-build/rules";
+import { referralPayPaused, referralPaySettings } from "@/server/ambassador/pay";
 import { bonusNaira } from "@/server/daily-build/bonus";
 import { GAS_DEPLOY_GRANTS_KEY } from "@/server/gas-grant/deploy-grant";
 import { grantsEnabled } from "@/server/gas-grant/grant";
@@ -88,7 +89,8 @@ export async function rewardsFacts(deps: LiveDeps & { health?: () => Promise<Pay
   return [
     `LIVE: 28-day build pays ₦${s.startNaira} of G$ on day 1, +₦${s.stepNaira} each next streak day, at most ₦${s.capNaira} a day.`,
     s.windowMinutes > 0 ? WINDOW_FACT : "",
-    `LIVE: Bonuses: post on X about your build ₦${bonusNaira("share_x", env)} a day; follow on X ₦${bonusNaira("follow_x", env)} once. Cash out opens from ₦${s.cashOutMinNaira}.`,
+    `LIVE: Bonuses: ${bonusOn("share_x", env) ? `post on X about your build ₦${bonusNaira("share_x", env)} a day` : "the X post bonus is PAUSED for now, posting pays nothing"}; ${bonusOn("hackathon_post", env) ? `adding a daily build to the hackathon ₦${bonusNaira("hackathon_post", env)} a day` : "the hackathon bonus is PAUSED for now, adding a build pays nothing"}; follow on X ₦${bonusNaira("follow_x", env)} once. Cash out opens from ₦${s.cashOutMinNaira}.`,
+    referralPayPaused(env) ? "LIVE: Referral (invite) pay is PAUSED for now. What people already earned from friends is saved and still owed; there is no date yet." : `LIVE: Referral (invite) pay is ON: ₦${referralPaySettings(env).naira} of G$ for each friend who finishes the steps.`,
     on ? "LIVE: Daily reward payouts are ON." : "LIVE: Daily reward payouts are PAUSED right now; earned rewards wait and are paid later, nothing is lost.",
     // The switch alone says "on" while payouts wait for a top-up (21 Dec 2026), so say how they are really going.
     deps.health ? await deps.health().then((h) => healthFact(h)).catch(() => "") : "",

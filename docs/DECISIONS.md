@@ -3037,3 +3037,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Off until switched on:** `DAILY_GROW_FROM` (a GoodDollar day such as `2026-12-27`). Grow days before it, and everything while it is unset, are paid as before. The Grow card on the streak page shows only once it is on (or the builder already has friends).
 - **With the reward window (D258):** the friends check comes first. Once friends are in, the reward window decides the amount: a Grow day built inside the window gets the full reward, one built outside it the small owed amount.
 - **Checked:** GoodBuildClaims' `claim(bytes32 kind)` takes any kind and only emits `Claimed`. **Not checked yet:** a real friend flow on mainnet.
+
+### D260. Referral pay, the X post bonus and the hackathon bonus are paused (22 Dec 2026; decided by the owner; changes D209, D216, D217)
+- **Why:** after the 21 Dec top-up of 290,000 G$, bonuses used about 226,000 G$ and 7 CELO before the first reward window opened. The reward window (D258) never covered them, so the wallet ran low before any build reward was due.
+- **What:** `REFERRAL_PAY_DAY_FRIENDS=0` on the server pauses referral pay; earnings stay owed. The ₦75 X post bonus and the ₦15 hackathon bonus are off by default in code. The ₦200 X follow bonus stays on. Build rewards are unchanged.
+- **Kept fair:** an X post already checked yes, or waiting for the owner's review, can still be paid. New ones are refused.
+- **Screens and bot:** the X post row is hidden, the hackathon row stays without an amount, the referrals page says friend rewards are paused, and the helper bot has it as a live fact.
+- **Way back:** `DAILY_BONUS_SHARE=on`, `DAILY_BONUS_HACKATHON=on`, and `REFERRAL_PAY_DAY_FRIENDS=200`.

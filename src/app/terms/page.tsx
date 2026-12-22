@@ -25,7 +25,7 @@ export default function TermsPage() {
         <li>Each build is published to GoodBuild&apos;s app listing, so anyone can open it.</li>
         <li>By taking part, your FlowState voting points for each weekly round are allocated to GoodBuildIt as part of each build. This includes points you had given to other projects. Your wallet signs that vote; GoodBuild never holds your keys.</li>
         <li>G$ rewards are how GoodBuild pays people for taking part.</li>
-        <li>Adding one of your 28-day builds to the hackathon earns a small G$ bonus, once a day.</li>
+        <li>Adding one of your 28-day builds to the hackathon earns a small G$ bonus, once a day, while that bonus is running.</li>
         <li>If you send a screenshot to claim the follow bonus, an automated AI model checks it. If it can&apos;t tell, someone at GoodBuild looks at it. We delete the picture as soon as the claim is decided, or after 14 days, and never keep it otherwise.</li>
       </ul>
       <h2>Hackathon approvals</h2>

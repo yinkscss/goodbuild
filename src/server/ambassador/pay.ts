@@ -35,6 +35,9 @@ export function referralPaySettings(env: Env = process.env) {
   };
 }
 
+/** The owner paused referral pay with REFERRAL_PAY_DAY_FRIENDS=0 (D260). What is earned stays owed. */
+export const referralPayPaused = (env: Env = process.env) => referralPaySettings(env).dayFriends <= 0;
+
 export const REFERRAL_KIND = "referral";
 export const referralPayKey = (earningId: string) => `referral-pay:${earningId}`;
 const LIVE = ["claimed", "signed", "confirmed", "needs_review"];
@@ -154,5 +157,5 @@ export async function referralPaySummary(db: Db, userId: string, env: Env = proc
   const sentRows = rows.filter((r) => r.status === "confirmed" || r.status === "signed");
   const gd = (list: typeof rows) => Number(list.reduce((n, r) => n + BigInt(r.wei), BigInt(0)) / BigInt(10) ** BigInt(18));
   const waiting = (await owed(db, userId, 1000)).length;
-  return { payNaira: referralPaySettings(env).naira, sentGd: gd(sentRows), sentNaira: sentRows.reduce((n, r) => n + r.naira, 0), sentCount: sentRows.length, waitingCount: waiting };
+  return { paused: referralPayPaused(env), payNaira: referralPaySettings(env).naira, sentGd: gd(sentRows), sentNaira: sentRows.reduce((n, r) => n + r.naira, 0), sentCount: sentRows.length, waitingCount: waiting };
 }
