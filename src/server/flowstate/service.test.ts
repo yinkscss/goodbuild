@@ -10,6 +10,7 @@ import {
 } from "@/lib/flowstate/config";
 import {
   flowstateStatus,
+  prepareFlowstateMove,
   prepareFlowstateVote,
   confirmFlowstateVote,
   confirmExistingFlowstateSupport,
@@ -201,4 +202,28 @@ it("waits for three confirmations for both transaction and existing-support proo
   await expect(
     confirmExistingFlowstateSupport(settled as unknown as PublicClient, wallet),
   ).rejects.toThrow(/three/);
+});
+
+it("moves the whole ballot to GoodBuildIt, other projects to 0 first, and confirms that vote (D262)", async () => {
+  const other = "0x2222222222222222222222222222222222222222";
+  const c = client();
+  const original = c.readContract.getMockImplementation()!;
+  // Every point sits on another project: nothing is free.
+  c.readContract.mockImplementation(async (args) => args.functionName === "getVotes" ? [{ recipient: other, amount: BigInt(10) }] : original(args));
+  const prepared = await prepareFlowstateMove(c as unknown as PublicClient, wallet);
+  expect(prepared).toMatchObject({ available: "0", short: false });
+  expect(prepared.votes.map((v) => [v.recipient.toLowerCase(), v.amount])).toEqual([[other, "0"], [GOODBUILDIT_RECIPIENT, "10"]]);
+  expect(c.simulateContract).toHaveBeenCalledOnce();
+
+  const hash = ("0x" + "a".repeat(64)) as `0x${string}`;
+  const sent = async (votes: { recipient: `0x${string}`; amount: bigint }[]) => ({ ...(await client().getTransaction()), input: encodeFunctionData({ abi: FLOWSTATE_ABI, functionName: "vote", args: [votes] }) });
+  c.readContract.mockImplementation(async (args) => args.functionName === "getVotes" ? [{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) }] : original(args));
+  c.getTransaction.mockResolvedValue((await sent([{ recipient: other, amount: BigInt(0) }, { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) }])) as never);
+  expect(await confirmFlowstateVote(c as unknown as PublicClient, wallet, hash)).toMatchObject({ support: "10", hash });
+  // Points for a stranger, or none for us, is not our vote.
+  for (const votes of [[{ recipient: other, amount: BigInt(1) }, { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) }], [{ recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(0) }]] as const) {
+    c.getTransaction.mockResolvedValue((await sent([...votes])) as never);
+    await expect(confirmFlowstateVote(c as unknown as PublicClient, wallet, hash)).rejects.toThrow(/expected GoodBuildIt/);
+  }
+  await expect(prepareFlowstateMove(c as unknown as PublicClient, wallet)).rejects.toThrow(/already with GoodBuild/);
 });

@@ -9,6 +9,7 @@ import { getParticipant, saveParticipant } from "@/server/hackathon/community";
 const mocks = vi.hoisted(() => ({
   status: vi.fn(),
   prepare: vi.fn(),
+  move: vi.fn(),
   confirm: vi.fn(),
   existing: vi.fn(),
   claim: vi.fn(),
@@ -37,6 +38,7 @@ vi.mock("@/server/flowstate/service", async (original) => ({
   ...(await original<typeof import("@/server/flowstate/service")>()),
   flowstateStatus: mocks.status,
   prepareFlowstateVote: mocks.prepare,
+  prepareFlowstateMove: mocks.move,
   confirmFlowstateVote: mocks.confirm,
   confirmExistingFlowstateSupport: mocks.existing,
 }));
@@ -132,6 +134,14 @@ it("lets a wallet with no email on the account prepare a vote", async () => {
   mocks.prepare.mockResolvedValue({ ...state, short: false, feeCapWei: "1" });
   expect((await post({ action: "prepare", additional: "1" })).status).toBe(200);
   expect(mocks.prepare).toHaveBeenCalledOnce();
+});
+it("prepares a whole-ballot move, and still answers pages opened before D262", async () => {
+  mocks.move.mockResolvedValue({ ...state, short: false, feeCapWei: "1", votes: [] });
+  mocks.prepare.mockResolvedValue({ ...state, short: false, feeCapWei: "1", after: "1" });
+  expect(await (await post({ action: "move_all" })).json()).toMatchObject({ votes: [] });
+  expect(mocks.prepare).not.toHaveBeenCalled();
+  expect(await (await post({ action: "prepare", additional: "1", goodBuildOnly: true })).json()).toMatchObject({ after: "1" });
+  expect(mocks.move).toHaveBeenCalledOnce();
 });
 it("only accepts existing support after a fresh on-chain positive check", async () => {
   expect((await post({ action: "existing" })).status).toBe(409);
