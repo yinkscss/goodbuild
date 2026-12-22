@@ -109,7 +109,9 @@ export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain"
   const open = current?.state === "open" ? current : null;
   const bankDay = open ? today : await upcomingBankDay(db, settings, now);
   const bankGd = open ? open.targetGd : (settings?.bankGd ?? 100_000) + (await rolloverGd(db));
-  const paybackGd = Math.min(settings?.paybackGd ?? 20_000, price > 0 ? Math.ceil(debt.naira / price) : 0);
+  // What already went to old rewards today isn't asked for again.
+  const paybackLeft = Math.max(0, (settings?.paybackGd ?? 20_000) - Math.floor(await paidBackToday(db, today)));
+  const paybackGd = Math.min(paybackLeft, price > 0 ? Math.ceil(debt.naira / price) : 0);
   const walletGd = Math.max(0, wholeGd(b.gdWei - pending.gdWei - justSent));
   const sharesGd = wholeGd(shares.wei);
   const need = held.gd + sharesGd + bankGd + paybackGd;

@@ -324,6 +324,19 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     expect(fundingMessage({ ...f, addGd: 5 }, "0xabc")).toContain("100,000 G$ for the bank");
   });
 
+  it("doesn't ask again for old rewards already sent today", async () => {
+    await start();
+    for (let i = 0; i < 6; i++) await owe(await person(), 100, "outside_window", `2027-01-0${i + 1}`);
+    await db.update(dailyBankSettings).set({ paybackGd: 1_300 });
+    const now = at(DAY, "15:00:00");
+    gd = BigInt(101_300) * E18;
+    expect(await bankFunding(db, deps(now), now)).toMatchObject({ paybackGd: 1_300, addGd: 0 });
+    expect((await payBack(db, (await bankSettings(db))!, deps(now), now)).paid).toBe(2);
+    // 1,284 of the 1,300 went out and people are still owed: only the 16 left of today's amount counts.
+    gd = BigInt(100_016) * E18;
+    expect(await bankFunding(db, deps(now), now)).toMatchObject({ paybackGd: 16, addGd: 0, debtNaira: 400 });
+  });
+
   it("shows the bank before it opens, live, and after it is shared, and only money that is really there", async () => {
     await start();
     const p = await person();
