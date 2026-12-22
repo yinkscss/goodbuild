@@ -5,6 +5,8 @@
  */
 import { and, desc, eq, gte, inArray, or, sql } from "drizzle-orm";
 
+import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankView } from "@/server/daily-build/bank-store";
+import type { DailySettings } from "@/server/daily-build/rules";
 import type { Db } from "@/server/db/client";
 import { dailyCompletions, dailyFollowClaims, dailyRewards } from "@/server/db/daily-build-schema";
 import { users } from "@/server/db/schema";
@@ -16,7 +18,7 @@ export function extractWallet(text: string): string | null {
 }
 
 /** Day rewards held for a later try: the rewards wallet is low, or the day's budget ran out (HELD_REASONS). */
-const HELD = ["wallet_low", "day_cap"];
+const HELD = ["wallet_low", "day_cap", BANK_SHARE, BANK_LATE];
 /** D258: ₦100 owed and added to the next in-window reward (a day outside 1:00 to 2:30 p.m., or a reward held before the rule). */
 const OWED = ["outside_window", "held_stipend"];
 
@@ -24,7 +26,27 @@ const OWED = ["outside_window", "held_stipend"];
 export const WINDOW_FACT =
   "RULE (since 21 Dec 2026): a 28-day build day pays its full reward only if the build finishes between 1:00 and 2:30 p.m. Nigeria time (the first 90 minutes of the GoodDollar day). Any other time the streak still counts, and ₦100 is added to the person's next full (in-window) reward; several such days add up. Rewards held before 21 Dec, when the rewards wallet ran low after a huge number of builds, are not paid in full: each became ₦100, added to the person's next in-window reward. Bonuses (X post, follow, invites) are not affected.";
 
-export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "friends" | "review" | "not_paid" | "none";
+/** D261, for the model: the reward bank's rules, said instead of WINDOW_FACT once the bank is on. */
+export const BANK_FACT =
+  "RULE: 28-day build rewards come from one daily reward bank. The team decides how much G$ goes in, and the app shows it before 1:00 p.m. Everyone whose build finishes between 1:00 and 2:30 p.m. Nigeria time shares it EQUALLY, at most ₦500 each: the more people build, the smaller each share, and a long streak doesn't get more. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets; nobody has to claim. A build at any other time keeps the streak but earns no G$ and adds no ₦100. On a day with no bank the app says so before anyone builds, and the streak still counts. Never promise an amount: a share is only known after 2:30 p.m. Rewards people were already owed from before the bank (older ₦100s, friend rewards) are saved and paid separately, a few people each day; there is no exact date for one person.";
+
+/** The bank right now, for the model, or null while the bank isn't on (the older rule then applies). */
+export async function bankFacts(db: Db, s: DailySettings, now = new Date()): Promise<string | null> {
+  const b = await readOnly(db)((tx) => bankView(tx, null, s, now));
+  if (!b) return null;
+  const gd = (n: number) => `${n.toLocaleString("en-US")} G$`;
+  const day = new Date(b.opensAt).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Africa/Lagos" });
+  const live = {
+    before: b.amountGd > 0 ? `The next bank is for ${day} at 1:00 p.m. and has ${gd(b.amountGd)} so far.` : `The next bank is for ${day} at 1:00 p.m. It is still being filled; the amount shows in the app.`,
+    open: `Today's bank is OPEN with ${gd(b.amountGd)}. ${b.builders} people have built in time so far. It closes at 2:30 p.m.`,
+    sharing: `Today's bank (${gd(b.amountGd)}) has closed and is being shared between ${b.builders} people now.`,
+    shared: `Today's bank is shared: ${b.builders} people got about ₦${b.shareNaira} each (${gd(b.shareGd)}). Shares go out one after another.`,
+    none: "There is NO reward bank today: the rewards wallet is being refilled. Building still keeps the streak.",
+  }[b.phase];
+  return `${BANK_FACT}\nLIVE: ${live}`;
+}
+
+export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "friends" | "in_bank" | "streak_only" | "no_bank" | "review" | "not_paid" | "none";
 
 export interface RewardLine {
   kind: string;
@@ -56,6 +78,10 @@ export function rewardState(status: string | null | undefined, error: string | n
   if (status === "needs_review") return "review";
   if (status === "skipped" && HELD.includes(error ?? "")) return "held";
   if (status === "skipped" && OWED.includes(error ?? "")) return "owed";
+  // D261: a bank day. In time and not split yet; built outside the window; a day whose bank was empty.
+  if (status === "skipped" && error === BANK_PENDING) return "in_bank";
+  if (status === "skipped" && error === BANK_CLOSED) return "streak_only";
+  if (status === "skipped" && error === BANK_EMPTY) return "no_bank";
   if (status === "skipped" && error === "stipend_paid") return "carried";
   // D259: a Grow day waiting for the builder's verified friends.
   if (status === "skipped" && error === "waiting_friends") return "friends";
@@ -148,7 +174,7 @@ const hoursAgo = (d: Date, now: Date) => Math.max(1, Math.round((now.getTime() -
 /** Plain words for the model, for everyone's payouts. Never the rewards wallet's balance. */
 export function healthFact(h: PayoutHealth, now = new Date()): string {
   if (delayed(h, now))
-    return `LIVE: 28-day build rewards are DELAYED right now: ${h.held} in-window rewards are waiting for the rewards wallet to be topped up, the oldest for about ${hoursAgo(h.oldestHeld!, now)} hours. The team has been told. They are paid automatically after the top-up, in the order they were earned. People don't need to build again.`;
+    return `LIVE: 28-day build rewards are DELAYED right now: ${h.held} in-window rewards are still waiting to be sent, usually because the rewards wallet needs a top-up, the oldest for about ${hoursAgo(h.oldestHeld!, now)} hours. The team has been told. They are paid automatically after the top-up, in the order they were earned. People don't need to build again.`;
   if (h.held > 0) return "LIVE: A few 28-day build rewards are waiting a short while to be sent. They are paid automatically within the hour, in order.";
   return "LIVE: 28-day build rewards are being sent normally right now.";
 }
@@ -158,6 +184,7 @@ const KIND_WORDS: Record<string, string> = {
   share_x: "X post bonus",
   follow_x: "X follow bonus",
   referral: "invite bonus",
+  payback: "older rewards",
   vote: "vote bonus",
   hackathon_post: "hackathon post bonus",
 };
@@ -165,7 +192,7 @@ const kindWords = (k: string) => KIND_WORDS[k] ?? `${k.replace(/_/g, " ")} bonus
 const tx = (hash: string | null) => (hash ? ` https://celoscan.io/tx/${hash}` : "");
 
 /** The reply for one wallet: what was paid, what is waiting and why, and what happens next. Exact, no model. */
-export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()): string {
+export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date(), bankIsOn = false): string {
   const short = `${r.wallet.slice(0, 6)}…${r.wallet.slice(-4)}`;
   if (!r.known)
     return `I can't find any GoodBuildIt rewards for ${short} in the last ${DAYS_BACK} days. Check it's the same wallet you sign in to GoodBuildIt with (you'll see it on your Profile), and send me that one. If you're sure it is, I've told the team.`;
@@ -174,6 +201,9 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
   const owed = r.days.filter((l) => l.state === "owed");
   const carried = r.days.filter((l) => l.state === "carried");
   const friends = r.days.filter((l) => l.state === "friends");
+  const inBank = r.days.filter((l) => l.state === "in_bank");
+  const streakOnly = r.days.filter((l) => l.state === "streak_only");
+  const noBank = r.days.filter((l) => l.state === "no_bank");
   const sending = all.filter((l) => l.state === "sending");
   const review = all.filter((l) => l.state === "review");
   const notPaid = all.filter((l) => l.state === "not_paid");
@@ -187,13 +217,18 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date()):
     out.push(
       `⏳ ${held.length} reward${held.length > 1 ? "s" : ""} waiting to be sent (about ₦${sum(held)} of G$): ${held.map((l) => `${kindWords(l.kind)} for ${l.gdDay}`).join(", ")}. ${delayed(h, now) ? "Rewards are delayed for many people right now while the team tops up and fixes payouts." : "The rewards wallet is being topped up."} Nothing is lost: they're sent automatically in the order they were earned.`,
     );
-  if (owed.length)
+  if (owed.length && bankIsOn)
+    out.push(`➕ ₦${sum(owed)} from earlier days (${owed.map((l) => l.gdDay).join(", ")}) is saved for you. Older rewards are paid separately from the reward bank, a few people each day, straight to your wallet.`);
+  else if (owed.length)
     out.push(
       `➕ ₦${sum(owed)} is waiting to be added to your next full reward (₦100 for each of: ${owed.map((l) => (l.reason === "held_stipend" ? `${l.gdDay}, held when the rewards wallet ran low` : `${l.gdDay}, built outside 1:00 to 2:30 p.m.`)).join("; ")}). Finish your next build between 1:00 and 2:30 p.m. Nigeria time and it comes with that day's reward.`,
     );
+  if (inBank.length) out.push(`🏦 You're in the reward bank for ${inBank.map((l) => l.gdDay).join(", ")}. Your equal share is worked out a few minutes after 2:30 p.m. Nigeria time and sent straight to your wallet.`);
+  if (streakOnly.length) out.push(`🔥 ${streakOnly.map((l) => l.gdDay).join(", ")} counted for your streak, but the build finished outside 1:00 to 2:30 p.m. Nigeria time, so it had no share of that day's reward bank.`);
+  if (noBank.length) out.push(`🔥 ${noBank.map((l) => l.gdDay).join(", ")} counted for your streak. There was no reward bank that day.`);
   if (friends.length)
     out.push(
-      `👥 ${friends.length === 1 ? "Your Grow day" : `${friends.length} Grow days`} (${friends.map((l) => l.gdDay).join(", ")}) counted for your streak. Its G$ is paid as soon as enough verified friends join your apps: the full reward for a day built between 1:00 and 2:30 p.m. Nigeria time, otherwise ₦100 added to your next full reward. Open the 28-day build in GoodBuildIt and use "Grow your app" to share your friend link.`,
+      `👥 ${friends.length === 1 ? "Your Grow day" : `${friends.length} Grow days`} (${friends.map((l) => l.gdDay).join(", ")}) counted for your streak. Its G$ is paid as soon as enough verified friends join your apps, if you built between 1:00 and 2:30 p.m. Nigeria time. Open the 28-day build in GoodBuildIt and use "Grow your app" to share your friend link.`,
     );
   if (carried.length) out.push(`✔️ ₦${sum(carried)} owed from ${carried.map((l) => l.gdDay).join(", ")} was added to a later full reward.`);
   if (lateDays.length) out.push(`⌛ You built on ${lateDays.map((l) => l.gdDay).join(", ")}, but that day's reward hasn't started sending yet. That isn't normal, so I've told the team to look.`);

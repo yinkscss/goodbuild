@@ -85,7 +85,8 @@ export function BonusCards({ status, onClaimed }: { status: DailyStatusJson; onC
   };
 
   const follow = !(status.bonusesClaimed ?? []).includes("follow_x") && (!status.followPending || waiting || paid);
-  const showFollow = follow || paid;
+  // D261: while the follow bonus is paused, only someone whose screenshot is already with us still sees the row.
+  const showFollow = (follow && (status.followBonusOn !== false || waiting)) || paid;
   const showHackathon = status.doneToday || status.hackathonPaidToday;
   const todayProjectId = status.doneToday ? status.completed[0]?.projectId : null;
   const showShare = (status.shareBonusOn !== false && Boolean(status.shareApp)) || Boolean(status.sharePending) || Boolean(status.sharePaidToday);

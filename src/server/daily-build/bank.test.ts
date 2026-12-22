@@ -1,0 +1,379 @@
+// @vitest-environment node
+import { randomUUID } from "node:crypto";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { decodeFunctionData, getAddress, keccak256, parseAbi, parseTransaction, type Hex } from "viem";
+import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
+
+import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/test-backends";
+import { ambassadorEarnings } from "@/server/db/ambassador-schema";
+import type { Db } from "@/server/db/client";
+import { appFriends, dailyBanks, dailyBankSettings, dailyCompletions, dailyDraws, dailyRewards } from "@/server/db/daily-build-schema";
+import { referrals } from "@/server/db/referral-schema";
+import { appSettings } from "@/server/db/settings-schema";
+import { users } from "@/server/db/schema";
+
+vi.mock("server-only", () => ({}));
+
+import { bankFunding, bankTick, fundingMessage, payBack, payShares, setBank } from "./bank";
+import { bankFor, bankView, bankSettings, setAside } from "./bank-store";
+import { payBonus } from "./bonus";
+import { dailySettings } from "./rules";
+import { dailyStatus, payDay, releaseGrowDays, repayAllHeld } from "./service";
+
+// D261: one bank a day, shared equally by everyone who built 1:00 to 2:30 p.m. Lagos (12:00 to 13:30 UTC).
+const DAY = "2027-01-10";
+const NEXT = "2027-01-11";
+const PRICE = 0.15581;
+const ENV = { DAILY_BUILD: "on", DAILY_GROW_FROM: "2026-12-27", REFERRAL_PAY_DAY_FRIENDS: "0" };
+const at = (day: string, utc: string) => new Date(`${day}T${utc}Z`);
+const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
+const E18 = BigInt(10) ** BigInt(18);
+const TRANSFER = parseAbi(["function transfer(address to, uint256 amount) returns (bool)"]);
+
+describe.each(testBackends())("the daily reward bank on $name", (backend) => {
+  let database: TestDatabase;
+  let db: Db;
+  /** A wallet that really goes down as payouts land, and refuses what it can't cover, like Celo. */
+  let gd = BigInt(0);
+  let celo = BigInt(0);
+  let sent: Array<{ to: string; gd: number }> = [];
+  const signer = privateKeyToAccount(generatePrivateKey());
+  const rewardSigner = { address: signer.address, signTransaction: (tx: Parameters<typeof signer.signTransaction>[0]) => signer.signTransaction(tx) };
+  const seen = new Set<string>();
+  const chain = {
+    pendingNonce: async () => 0,
+    fees: async () => ({ maxFeePerGas: BigInt(200e9), maxPriorityFeePerGas: BigInt(1e9) }),
+    balances: async () => ({ celoWei: celo, gdWei: gd }),
+    broadcast: async (raw: Hex) => {
+      const h = keccak256(raw);
+      if (seen.has(h)) return h;
+      const tx = parseTransaction(raw);
+      const [to, amount] = decodeFunctionData({ abi: TRANSFER, data: tx.data! }).args;
+      if (amount > gd) throw new Error("the wallet was overspent");
+      seen.add(h);
+      gd -= amount;
+      celo -= BigInt(44e15);
+      sent.push({ to: to.toLowerCase(), gd: Number(amount / E18) });
+      return h;
+    },
+    status: async () => "success" as const,
+  };
+  const alert = vi.fn(async () => true);
+  const deps = (now: Date, more: object = {}) => ({ signer: rewardSigner, chain, price: async () => PRICE as number | null, env: ENV as Record<string, string>, alert, now, ...more });
+  const tick = (now: Date, more: object = {}) => {
+    const d = deps(now, more);
+    return bankTick(db, d, () => repayAllHeld(db, d, { limit: 10 }));
+  };
+
+  beforeEach(async () => {
+    database = await backend.open();
+    db = database.db;
+    await database.migrate(MIGRATIONS);
+    await db.insert(appSettings).values({ key: "daily_rewards", value: "on" }).onConflictDoUpdate({ target: appSettings.key, set: { value: "on" } });
+    gd = BigInt(100_000) * E18;
+    celo = BigInt(50) * E18;
+    sent = [];
+    alert.mockClear();
+  }, 120_000);
+  afterEach(async () => database?.close());
+
+  async function person() {
+    const wallet = privateKeyToAccount(generatePrivateKey()).address.toLowerCase();
+    const root = `0x${randomUUID().replaceAll("-", "").padEnd(40, "3").slice(0, 40)}`;
+    const [u] = await db.insert(users).values({ wallet, goodidRoot: root, displayName: "Ada" }).returning({ id: users.id, wallet: users.wallet });
+    return { ...u, root };
+  }
+  type P = Awaited<ReturnType<typeof person>>;
+  async function build(p: P, finishedAt = at(DAY, "12:30:00"), gdDay = DAY) {
+    const [c] = await db.insert(dailyCompletions).values({ userId: p.id, root: p.root, gdDay, day: 3, wallet: p.wallet, txHash: hash(), streak: 5, finishedAt }).returning();
+    return c;
+  }
+  const row = async (completionId: string) => (await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, completionId)))[0];
+  const owe = (p: P, naira: number, error: string, gdDay: string) => db.insert(dailyRewards).values({ idempotencyKey: `t:${hash()}`, userId: p.id, root: p.root, gdDay, wallet: p.wallet, naira, amountWei: "0", ngnPerGd: "0", status: "skipped", error });
+  /** The owner's button, pressed the day before DAY. */
+  const start = (bankGd = 100_000) => setBank(db, bankGd, "0xOwner", at("2027-01-09", "15:00:00"));
+
+  it("changes nothing until the owner starts it, then starts at the next 1:00 p.m. and never earlier", async () => {
+    const p = await person();
+    const c = await build(p);
+    expect(await dailyStatus(db, p.id, at(DAY, "12:40:00"), ENV)).toMatchObject({ bank: null, bankToday: false });
+    expect(await setAside(db, "other", at(DAY, "12:40:00"))).toEqual({ gdWei: BigInt(0), payouts: 0 });
+    // Pressed inside a window: today keeps the older rule, tomorrow is the first bank.
+    expect((await setBank(db, 100_000, "0xOwner", at(DAY, "12:45:00"))).startDay).toBe(NEXT);
+    expect(await payDay(db, c.id, deps(at(DAY, "12:45:00")))).toMatchObject({ status: "confirmed", amountGd: 2762 });
+    // Pressing it again changes the amount, not the start.
+    expect(await setBank(db, 50_000, "0xOwner", at("2027-01-15", "12:45:00"))).toMatchObject({ startDay: NEXT, bankGd: 50_000 });
+    await expect(setBank(db, -1, "0xOwner")).rejects.toThrow();
+  });
+
+  it("shares the bank equally, once, with everyone who built in time and nobody else", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    expect(await bankFor(db, DAY)).toMatchObject({ state: "open", fundedGd: 100_000 });
+    const people = await Promise.all(Array.from({ length: 40 }, person));
+    const cs = [];
+    for (const p of people) cs.push(await build(p));
+    const late = await build(await person(), at(DAY, "13:30:00"));
+    expect(await payDay(db, cs[0].id, deps(at(DAY, "12:31:00")))).toMatchObject({ status: "skipped", reason: "bank_pending" });
+    expect(await payDay(db, late.id, deps(at(DAY, "13:31:00")))).toMatchObject({ status: "skipped", reason: "bank_closed" });
+    expect((await row(late.id)).naira).toBe(0);
+    // Not before the few minutes' wait is over.
+    await tick(at(DAY, "13:35:00"));
+    expect((await bankFor(db, DAY))!.state).toBe("open");
+    for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${37 + i}:00`));
+    // 100,000 / 40, a new builder and a day-20 builder alike, with no UBI taken off.
+    expect(await bankFor(db, DAY)).toMatchObject({ state: "split", builders: 40, shareGd: 2500, shareNaira: 390, rolloverGd: 0 });
+    expect(sent).toHaveLength(40);
+    expect(new Set(sent.map((s) => s.gd))).toEqual(new Set([2500]));
+    expect(gd).toBe(BigInt(0));
+    expect(await row(cs[7].id)).toMatchObject({ status: "confirmed", naira: 390 });
+    await tick(at(DAY, "14:30:00"));
+    expect(sent).toHaveLength(40);
+  });
+
+  it("opens with only what the wallet holds, grows with a top-up, never shrinks, and stops at the owner's amount", async () => {
+    await start();
+    gd = BigInt(30_000) * E18;
+    await tick(at(DAY, "12:00:30"));
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(30_000);
+    gd = BigInt(70_000) * E18;
+    await tick(at(DAY, "12:20:00"));
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(70_000);
+    await setBank(db, 10_000, "0xOwner", at(DAY, "12:25:00"));
+    await tick(at(DAY, "12:26:00"));
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(70_000);
+    gd = BigInt(500_000) * E18;
+    await tick(at(DAY, "12:40:00"));
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(100_000);
+  });
+
+  it("limits a share to ₦500 and rolls the rest into the next bank, as a day with no builders does", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    await build(await person());
+    await tick(at(DAY, "13:40:00"));
+    expect(sent).toEqual([expect.objectContaining({ gd: 3209 })]);
+    expect((await bankFor(db, DAY))!.rolloverGd).toBe(100_000 - 3209);
+    gd = BigInt(400_000) * E18;
+    await tick(at(NEXT, "12:00:30"));
+    expect((await bankFor(db, NEXT))!.fundedGd).toBe(200_000 - 3209);
+    await tick(at(NEXT, "13:40:00"));
+    expect(await bankFor(db, NEXT)).toMatchObject({ builders: 0, rolloverGd: 200_000 - 3209 });
+  });
+
+  it("says there is no bank when the wallet is empty, and owes nobody for that day", async () => {
+    await start();
+    gd = BigInt(0);
+    const p = await person();
+    await tick(at(DAY, "12:00:30"));
+    const c = await build(p);
+    await payDay(db, c.id, deps(at(DAY, "12:31:00")));
+    expect((await dailyStatus(db, p.id, at(DAY, "12:31:00"), ENV)).bank).toMatchObject({ phase: "none", amountGd: 0 });
+    await tick(at(DAY, "13:40:00"));
+    expect(await row(c.id)).toMatchObject({ error: "bank_empty", naira: 0, amountWei: "0" });
+    gd = BigInt(500_000) * E18;
+    await tick(at(DAY, "15:00:00"));
+    expect(sent).toHaveLength(0);
+  });
+
+  it("never lets bonuses, friends or old ₦100s spend the next bank, an open bank or an unsent share", async () => {
+    await start();
+    const p = await person();
+    const bonus = (now: Date) => payBonus(db, p, p.root, "share_x", { ...deps(now), readIdentity: async () => ({ root: getAddress(p.root), expiresAt: null }) });
+    // The evening before: the top-up for tomorrow is in the wallet, and stays there.
+    expect(await bonus(at("2027-01-09", "20:00:00"))).toMatchObject({ status: "skipped", reason: "wallet_low" });
+    await owe(p, 100, "outside_window", "2027-01-05");
+    await tick(at(DAY, "12:00:30"));
+    expect(await bonus(at(DAY, "12:10:00"))).toMatchObject({ reason: "wallet_low" });
+    const cs = [];
+    for (let i = 0; i < 40; i++) cs.push(await build(await person()));
+    // Split, but the transfers can't go out: the shares stay set aside.
+    celo = BigInt(0);
+    await tick(at(DAY, "13:40:00"));
+    celo = BigInt(50) * E18;
+    expect(sent).toHaveLength(0);
+    expect(await bonus(at(DAY, "13:41:00"))).toMatchObject({ reason: "wallet_low" });
+    for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${45 + i}:00`));
+    expect(sent.map((s) => s.gd)).toEqual(Array(40).fill(2500));
+    // Money beyond what is set aside can be spent.
+    gd = BigInt(101_000) * E18;
+    expect(await bonus(at(DAY, "14:00:00"))).toMatchObject({ status: "confirmed" });
+    expect(gd).toBeGreaterThanOrEqual(BigInt(100_000) * E18);
+  });
+
+  it("pays people held from before the bank first, but never out of a bank that has opened", async () => {
+    await start();
+    const held = await person();
+    const c = await build(held, at("2027-01-08", "12:30:00"), "2027-01-08");
+    await db.insert(dailyRewards).values({ idempotencyKey: `daily-reward:${held.root}:2027-01-08`, completionId: c.id, userId: held.id, root: held.root, gdDay: "2027-01-08", wallet: held.wallet, naira: 450, amountWei: "0", ngnPerGd: "0", status: "skipped", error: "wallet_low" });
+    const f = await bankFunding(db, deps(at(DAY, "08:30:00")), at(DAY, "08:30:00"));
+    expect(f).toMatchObject({ bankDay: DAY, heldPeople: 1, heldGd: 2889, readyGd: 97_111, addGd: 2889 });
+    // Opened before the held day could be sent: it now waits for new money.
+    celo = BigInt(0);
+    await tick(at(DAY, "12:00:30"));
+    celo = BigInt(50) * E18;
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(97_111);
+    gd = BigInt(97_111) * E18;
+    await tick(at(DAY, "12:05:00"));
+    expect(sent).toHaveLength(0);
+    gd = BigInt(102_889) * E18;
+    await tick(at(DAY, "12:10:00"));
+    // The older rules still set its amount (₦450 less the UBI part).
+    expect(sent).toEqual([{ to: held.wallet, gd: 2762 }]);
+    expect((await bankFor(db, DAY))!.fundedGd).toBe(100_000);
+  });
+
+  it("gives a build counted after the split the same share, from outside the bank", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    for (let i = 0; i < 40; i++) await build(await person());
+    for (let i = 0; i < 3; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    expect(sent).toHaveLength(40);
+    const c = await build(await person(), at(DAY, "13:29:50"));
+    expect(await payDay(db, c.id, deps(at(DAY, "13:50:00")))).toMatchObject({ status: "skipped", reason: "bank_late" });
+    expect(await row(c.id)).toMatchObject({ naira: 390, amountWei: (BigInt(2500) * E18).toString() });
+    gd = BigInt(2500) * E18;
+    await tick(at(DAY, "13:55:00"));
+    expect(await row(c.id)).toMatchObject({ status: "confirmed" });
+    expect((await bankFor(db, DAY))!.shareGd).toBe(2500);
+  });
+
+  it("splits after a restart, a day late, from the builds themselves, and never works a share out twice", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    const cs = [];
+    for (let i = 0; i < 40; i++) cs.push(await build(await person()));
+    // No reward rows were ever written and the server was down until the next morning, with no live price either.
+    await tick(at(NEXT, "08:00:00"), { price: async () => null });
+    expect(await bankFor(db, DAY)).toMatchObject({ state: "split", builders: 40, shareGd: 2500 });
+    // Sending was cut off part way: the next run finishes it with the same amounts.
+    const before = sent.length;
+    expect(before).toBe(20);
+    await build(await person(), at(DAY, "13:00:00"));
+    await payShares(db, deps(at(NEXT, "08:01:00")));
+    expect(sent.map((s) => s.gd)).toEqual(Array(40).fill(2500));
+    expect((await bankFor(db, DAY))!.builders).toBe(40);
+  });
+
+  it("keeps a Grow day's share aside until the friends join, then sends exactly that share (D259)", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    const g = await person();
+    const c = await build(g);
+    await db.insert(dailyDraws).values({ root: g.root, gdDay: DAY, position: 6, questType: "grow", questId: "x", productId: "x" });
+    for (let i = 0; i < 39; i++) await build(await person());
+    expect(await payDay(db, c.id, deps(at(DAY, "12:40:00")))).toMatchObject({ reason: "waiting_friends" });
+    for (let i = 0; i < 3; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    expect(sent).toHaveLength(39);
+    expect(await row(c.id)).toMatchObject({ error: "waiting_friends", naira: 390 });
+    expect((await setAside(db, "held", at(DAY, "14:00:00"))).gdWei).toBe(BigInt(2500) * E18);
+    for (let i = 0; i < 3; i++) {
+      const f = await person();
+      await db.insert(appFriends).values({ builderUserId: g.id, friendUserId: f.id, friendRoot: f.root, txHash: hash() });
+    }
+    expect((await releaseGrowDays(db, g.id, deps(at("2027-01-14", "09:00:00"))))[0]).toMatchObject({ status: "confirmed", amountGd: 2500 });
+  });
+
+  it("pays old ₦100s in one payment each, then old friend rewards, up to the day's limit and never from the bank", async () => {
+    await start();
+    const [a, b] = [await person(), await person()];
+    for (const d of ["2027-01-02", "2027-01-03", "2027-01-04"]) await owe(a, 100, "outside_window", d);
+    await owe(b, 100, "held_stipend", "2027-01-03");
+    const invite = async (amountG?: number) => {
+      const friend = await person();
+      const [r] = await db.insert(referrals).values({ referrerUserId: a.id, refereeUserId: friend.id } as typeof referrals.$inferInsert).returning();
+      await db.insert(ambassadorEarnings).values({ referralId: r.id, userId: a.id, root: friend.root, ...(amountG === undefined ? {} : { amountG }) });
+    };
+    for (let i = 0; i < 3; i++) await invite();
+    // A friend who joined after friend pay stopped: recorded, never owed.
+    await invite(0);
+    const settings = (await bankSettings(db))!;
+    const now = at(DAY, "15:00:00");
+    // Exactly the next bank in the wallet: nothing moves.
+    expect(await payBack(db, settings, deps(now), now)).toMatchObject({ paid: 0, stopped: "wallet_low" });
+    gd = BigInt(150_000) * E18;
+    expect(await payBack(db, { ...settings, paybackGd: 5_000 }, deps(now), now)).toMatchObject({ paid: 3, stopped: "payback_day_limit" });
+    expect(sent).toEqual([{ to: a.wallet, gd: 1925 }, { to: b.wallet, gd: 642 }, { to: a.wallet, gd: 1925 }]);
+    await payBack(db, settings, deps(now), now);
+    expect(sent).toHaveLength(5);
+    expect(await payBack(db, settings, deps(now), now)).toEqual({ paid: 0, stopped: null });
+    expect(gd).toBeGreaterThan(BigInt(100_000) * E18);
+  });
+
+  it("tells the owner what to add from 9 a.m., at most every 2 hours, and not when it is covered", async () => {
+    await start();
+    gd = BigInt(40_000) * E18;
+    celo = BigInt(1) * E18;
+    await tick(at("2027-01-09", "20:00:00"));
+    await tick(at(DAY, "07:30:00"));
+    expect(alert).not.toHaveBeenCalled();
+    await tick(at(DAY, "08:01:00"));
+    await tick(at(DAY, "09:00:00"));
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect((alert.mock.calls as unknown as string[][])[0][0]).toMatch(/Add 60,000 G\$ and \d+(\.\d)? CELO to 0x/);
+    await tick(at(DAY, "10:02:00"));
+    expect(alert).toHaveBeenCalledTimes(2);
+    gd = BigInt(200_000) * E18;
+    celo = BigInt(50) * E18;
+    await tick(at(DAY, "11:59:00"));
+    expect(alert).toHaveBeenCalledTimes(2);
+    const f = (await bankFunding(db, deps(at(DAY, "11:59:00")), at(DAY, "11:59:00")))!;
+    expect(f).toMatchObject({ addGd: 0, addCelo: 0 });
+    expect(fundingMessage({ ...f, addGd: 5 }, "0xabc")).toContain("100,000 G$ for the bank");
+  });
+
+  it("shows the bank before it opens, live, and after it is shared, and only money that is really there", async () => {
+    await start();
+    const p = await person();
+    const view = (now: Date) => bankView(db, p.root, dailySettings(ENV), now);
+    gd = BigInt(60_000) * E18;
+    await tick(at("2027-01-09", "15:00:00"));
+    // Yesterday was the older way, so the next bank shows at once.
+    expect(await view(at("2027-01-09", "15:01:00"))).toMatchObject({ gdDay: DAY, phase: "before", amountGd: 60_000 });
+    gd = BigInt(100_000) * E18;
+    await tick(at(DAY, "12:00:30"));
+    for (let i = 0; i < 39; i++) await build(await person());
+    // "Each right now" counts the person looking, so joining never makes it lower than shown.
+    expect(await view(at(DAY, "12:35:00"))).toMatchObject({ phase: "open", builders: 39, shareGd: 2500, shareNaira: 390, mine: "none" });
+    await build(p);
+    expect(await view(at(DAY, "12:36:00"))).toMatchObject({ builders: 40, shareGd: 2500, mine: "in" });
+    expect(await view(at(DAY, "13:32:00"))).toMatchObject({ phase: "sharing", mine: "in" });
+    for (let i = 0; i < 3; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    expect(await view(at(DAY, "14:00:00"))).toMatchObject({ phase: "shared", shareNaira: 390, mine: "paid" });
+    // After midnight in Lagos: tomorrow's.
+    expect(await view(at(DAY, "23:01:00"))).toMatchObject({ gdDay: NEXT, phase: "before", lastShareNaira: 390, mine: "none" });
+  });
+
+  it("holds the bank whole when every kind of payout runs at once", async () => {
+    await start();
+    gd = BigInt(104_000) * E18;
+    const others = await Promise.all(Array.from({ length: 6 }, person));
+    for (const o of others) await owe(o, 100, "outside_window", "2027-01-05");
+    await tick(at(DAY, "12:00:30"));
+    const cs = [];
+    for (let i = 0; i < 30; i++) cs.push(await build(await person()));
+    await db.update(dailyBanks).set({ fundedGd: 90_000 }).where(eq(dailyBanks.gdDay, DAY));
+    const now = at(DAY, "13:40:00");
+    const id = async (p: P) => ({ root: getAddress(p.root), expiresAt: null });
+    await Promise.all([
+      tick(now),
+      tick(now),
+      ...others.map((o) => payBonus(db, o, o.root, "share_x", { ...deps(now), readIdentity: () => id(o) })),
+      ...cs.slice(0, 10).map((c) => payDay(db, c.id, deps(now))),
+    ]);
+    for (let i = 0; i < 3; i++) await tick(at(DAY, `13:${42 + i}:00`));
+    const shares = await db.select().from(dailyRewards).where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.gdDay, DAY), eq(dailyRewards.status, "confirmed")));
+    expect(shares).toHaveLength(30);
+    expect(shares.reduce((sum, r) => sum + Number(BigInt(r.amountWei) / E18), 0)).toBeLessThanOrEqual(90_000);
+    // Nobody was paid twice.
+    expect(new Set(sent.filter((x) => x.gd === 3000).map((x) => x.to)).size).toBe(30);
+  }, 60_000);
+
+  it("keeps the settings to one row", async () => {
+    await start();
+    await start(70_000);
+    expect(await db.select().from(dailyBankSettings)).toHaveLength(1);
+  });
+});

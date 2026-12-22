@@ -12,7 +12,7 @@ import { naira, type DailyStatusJson } from "./use-daily";
  * person's next in-window reward. These are the words and the live line every screen uses for it.
  */
 
-type WindowStatus = Pick<DailyStatusJson, "window" | "stipendNaira" | "owedNaira" | "todayNaira" | "doneToday"> & Partial<Pick<DailyStatusJson, "quest">>;
+type WindowStatus = Pick<DailyStatusJson, "window" | "stipendNaira" | "owedNaira" | "todayNaira" | "doneToday"> & Partial<Pick<DailyStatusJson, "quest" | "bankToday" | "bank">>;
 export type WindowPhase = "off" | "before" | "open" | "closed";
 
 const lagos = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: "Africa/Lagos" }).replace(" AM", " a.m.").replace(" PM", " p.m.");
@@ -39,6 +39,14 @@ export function rewardLine(status: WindowStatus, now: number): string {
   const phase = windowPhase(status, now);
   // D259: once Grow is on, a Grow day's reward also waits for the builder's verified friends (the quest then has a target).
   const grow = status.quest?.type === "grow" && status.quest.target !== null ? ", paid once your friends join" : "";
+  // D261: on a bank day there is no fixed amount and no ₦100 later: an equal share, or the streak alone.
+  if (status.bankToday && phase !== "off") {
+    if (status.bank?.phase === "none") return "Builds your streak. No reward bank today";
+    if (status.bank?.phase === "shared") return "Builds your streak. Today's reward bank is already shared";
+    if (phase === "open") return `Reward bank open, ${minutesLeft(status.window!.closesAt, now)}m left: finish now for an equal share${grow}`;
+    if (phase === "before") return `Finish between ${windowWords(status.window!).replace(" to ", " and ")} for an equal share of the reward bank${grow}`;
+    return "Builds your streak. Today's reward bank has closed";
+  }
   if (phase === "off") return `Worth about ${naira(status.todayNaira)} in G$${grow}`;
   const w = status.window!;
   if (phase === "open") return `Reward window open, ${minutesLeft(w.closesAt, now)}m left: ${naira(status.todayNaira)}${owed}${grow}`;
@@ -60,7 +68,8 @@ export function useNow(every = 30_000): number {
 export function RewardWindowLine({ status, className }: { status: WindowStatus; className?: string }) {
   const now = useNow();
   if (status.doneToday) return null;
-  const phase = windowPhase(status, now);
+  // Green only while a build now really earns: a day with no bank (D261) doesn't.
+  const phase = status.bankToday && status.bank && status.bank.phase !== "open" ? "closed" : windowPhase(status, now);
   return (
     <p className={cn("min-w-0 text-xs", phase === "open" ? "font-semibold text-success" : "text-grey-600", className)} aria-live="polite">
       {rewardLine(status, now)}

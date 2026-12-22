@@ -1,5 +1,6 @@
 "use client";
 
+import { BankForm } from "@/components/hackathon/bank-form";
 import { SendGateProvider } from "@/components/auth/send-gate";
 import { NudgeOverride } from "@/components/daily/cashout-nudge";
 import { DailyHome } from "@/components/daily/daily-home";
@@ -65,6 +66,12 @@ const STATES: Record<string, DailyJson> = {
   window: dataFor({ window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, stipendNaira: 100, owedNaira: 200, heldBefore: 2 }),
   /** The reward window, closed for today, for someone with nothing held: the new-times card. */
   "window-closed": dataFor({ window: { opensAt: new Date(Date.now() - 4 * 3600_000).toISOString(), closesAt: new Date(Date.now() - 150 * 60_000).toISOString() }, stipendNaira: 100, owedNaira: 0, heldBefore: 0 }),
+  /** The daily reward bank (D261), in each state. */
+  "bank-before": dataFor({ bankToday: true, window: { opensAt: "2027-01-10T12:00:00.000Z", closesAt: "2027-01-10T13:30:00.000Z" }, owedNaira: 200, bank: { gdDay: "2026-12-23", phase: "before", opensAt: "2027-01-10T12:00:00.000Z", closesAt: "2027-01-10T13:30:00.000Z", amountGd: 100_000, builders: 106, shareGd: 943, shareNaira: 147, lastShareNaira: 161, mine: "none" } }),
+  "bank-open": dataFor({ bankToday: true, window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, owedNaira: 200, bank: { gdDay: "2026-12-23", phase: "open", opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString(), amountGd: 100_000, builders: 106, shareGd: 943, shareNaira: 147, lastShareNaira: 161, mine: "none" } }),
+  "bank-in": dataFor({ bankToday: true, window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, owedNaira: 200, bank: { gdDay: "2026-12-23", phase: "open", opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString(), amountGd: 100_000, builders: 106, shareGd: 943, shareNaira: 147, lastShareNaira: 161, mine: "in" }, doneToday: true, nextDay: 0 }),
+  "bank-shared": dataFor({ bankToday: true, window: { opensAt: new Date(Date.now() - 4 * 3600_000).toISOString(), closesAt: new Date(Date.now() - 150 * 60_000).toISOString() }, owedNaira: 200, bank: { gdDay: "2026-12-23", phase: "shared", opensAt: new Date(Date.now() - 4 * 3600_000).toISOString(), closesAt: new Date(Date.now() - 150 * 60_000).toISOString(), amountGd: 100_000, builders: 106, shareGd: 943, shareNaira: 147, lastShareNaira: 161, mine: "paid" }, doneToday: true, nextDay: 0 }),
+  "bank-none": dataFor({ bankToday: true, window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, owedNaira: 200, bank: { gdDay: "2026-12-23", phase: "none", opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString(), amountGd: 0, builders: 106, shareGd: 943, shareNaira: 147, lastShareNaira: 161, mine: "none" } }),
   fresh: dataFor({ streak: 0, nextDay: 4, position: 1, quest: { type: "ship", label: "Ship", line: "Ship a working app on Celo.", target: null, productId: "p4" }, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
 };
 
@@ -77,7 +84,11 @@ export function DailyPreview({ state: raw }: { state: string }) {
   const data = STATES[state] ?? STATES.path;
   const reward = { projectId: "00000000-0000-0000-0000-000000000000", streak: 3, naira: 350, url: "https://class-poll-7k2q.goodbuildit.xyz", reward: { status: "confirmed" as const, amountGd: 2161 } };
   const body =
-    state === "home" ? (
+    state === "bank-admin" ? (
+      <div className="mx-auto max-w-[560px] p-4">
+        <BankForm started bankGd={100_000} price={0.15581} capNaira={500} funding={{ bankDay: "2026-12-23", bankGd: 100_000, heldGd: 96_000, heldPeople: 33, sharesGd: 0, paybackGd: 20_000, walletGd: 1_700, walletCelo: 0.43, addGd: 214_300, addCelo: 9.8, debtNaira: 54_000, builders: 106 }} />
+      </div>
+    ) : state === "home" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
         <TodayBuildCard initial={STATES.path} />
         <h1 className="display mt-8 text-[36px] font-extrabold">What are we building today?</h1>
@@ -85,6 +96,10 @@ export function DailyPreview({ state: raw }: { state: string }) {
     ) : state === "home-window" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
         <TodayBuildCard initial={STATES.window} />
+      </div>
+    ) : state.startsWith("home-bank") ? (
+      <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>
+        <TodayBuildCard initial={STATES[state.slice(5)]} />
       </div>
     ) : state === "home-saved" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>

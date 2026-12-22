@@ -407,6 +407,13 @@
       "when": 1797873247743,
       "tag": "0057_app_friends",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797961286909,
+      "tag": "0058_daily_reward_bank",
+      "breakpoints": true
     }
   ]
 }

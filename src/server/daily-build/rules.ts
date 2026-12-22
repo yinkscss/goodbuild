@@ -145,9 +145,10 @@ export function nextProductDay(lastProductDay: number | null): number | null {
 
 /**
  * Is this bonus being paid (D260)? The X post and hackathon bonuses are off by default since 22 Dec 2026, because they
- * drained the rewards wallet. `DAILY_BONUS_SHARE=on` / `DAILY_BONUS_HACKATHON=on` brings each back. The follow is always on.
+ * drained the rewards wallet. The X follow bonus joined them with the daily reward bank (D261). `DAILY_BONUS_SHARE=on`,
+ * `DAILY_BONUS_HACKATHON=on` and `DAILY_BONUS_FOLLOW=on` bring each back.
  */
-const BONUS_SWITCH: Record<string, string> = { hackathon_post: "DAILY_BONUS_HACKATHON", share_x: "DAILY_BONUS_SHARE" };
+const BONUS_SWITCH: Record<string, string> = { hackathon_post: "DAILY_BONUS_HACKATHON", share_x: "DAILY_BONUS_SHARE", follow_x: "DAILY_BONUS_FOLLOW" };
 export const bonusOn = (kind: string, env: Env = process.env): boolean => {
   const name = BONUS_SWITCH[kind];
   return !name || env[name]?.trim() === "on";

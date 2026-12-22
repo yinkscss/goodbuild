@@ -26,6 +26,7 @@ import { publications } from "@/server/db/publish-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 
+import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankFor, bankOn, bankSettings, bankView, builtInTime, gdWei, setAside, TYPICAL_PAYOUT_GAS, type BankView, type PayClaim } from "./bank-store";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
@@ -166,6 +167,11 @@ export interface DailyStatus {
   /** Naira waiting to be added to this person's next in-window reward, and how many of those were rewards held before D258. */
   owedNaira: number;
   heldBefore: number;
+  /** The reward bank to show (D261), or null while days are paid the older way. */
+  bank: BankView | null;
+  /** Today's build is paid from the bank, so the older amounts and the ₦100s don't apply to it. */
+  bankToday: boolean;
+  followBonusOn: boolean;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
 
@@ -189,6 +195,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
   const owed = root ? await db.select({ naira: dailyRewards.naira, error: dailyRewards.error }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS))) : [];
   const win = rewardWindow(today, s);
+  const bankToday = bankOn(await bankSettings(db), today);
   return {
     enabled: dailyBuildEnabled(env),
     verified: Boolean(root),
@@ -202,7 +209,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today, grace), s),
     earnedGd: Number(earnedWei / BigInt(10) ** BigInt(18)),
-    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x" && k !== "referral") : [],
+    bonusesClaimed: root ? (await db.select({ kind: dailyRewards.kind }).from(dailyRewards).where(and(eq(dailyRewards.root, root), ne(dailyRewards.kind, "day")))).map((r) => r.kind).filter((k) => k !== "hackathon_post" && k !== "share_x" && k !== "referral" && k !== "payback") : [],
     followPending: root ? Boolean((await db.select({ id: dailyFollowClaims.id }).from(dailyFollowClaims).where(and(eq(dailyFollowClaims.root, root), eq(dailyFollowClaims.kind, "follow_x"), eq(dailyFollowClaims.status, "pending"))).limit(1))[0]) : false,
     sharePaidToday: root ? Boolean((await db.select({ id: dailyRewards.id }).from(dailyRewards).where(eq(dailyRewards.idempotencyKey, `daily-bonus:share_x:${root}:${today}`)).limit(1))[0]) : false,
     sharePending: root
@@ -217,6 +224,9 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     stipendNaira: s.stipendNaira,
     owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
     heldBefore: owed.filter((r) => r.error === "held_stipend").length,
+    bank: await bankView(db, root, s, now),
+    bankToday,
+    followBonusOn: bonusOn("follow_x", env),
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
   };
 }
@@ -718,12 +728,16 @@ export interface PayDeps {
   /** Tells the owner when the rewards wallet runs low (D209). Absent in tests that don't care. */
   alert?: SendAlert;
   env?: Env;
+  /** The time, for tests. */
+  now?: Date;
 }
 
 /** After a payout: a cheap look at the rewards wallet, and one throttled message to the owner if it is low. Never throws. */
 export async function checkRewardsLow(db: Db, deps: Pick<PayDeps, "signer" | "chain" | "alert" | "env">): Promise<void> {
   if (!deps.signer || !deps.chain.balances || !deps.alert) return;
   try {
+    // D261: with a bank, the wallet is meant to run down each day. Its own check asks for exactly what the next bank needs.
+    if ((await bankSettings(db))?.startDay) return;
     await checkRewardsWallet(db, deps.signer.address, await deps.chain.balances(deps.signer.address), deps.alert, deps.env ?? process.env);
   } catch (error) {
     console.error("[daily-build] rewards balance check failed:", (error as Error).message);
@@ -750,16 +764,31 @@ export const OWED_REASONS = ["outside_window", "held_stipend"];
  * per payout including this one. 15 Dec 2026: 24 held payouts went out in a minute after a G$ top-up, and payout 867
  * was signed against CELO the one before it then spent. A balance that can't be read now holds the payout as well.
  */
-export async function walletShort(deps: Pick<PayDeps, "signer" | "chain">, wei: bigint, db?: Db): Promise<boolean> {
+export async function walletShort(deps: Pick<PayDeps, "signer" | "chain" | "now">, wei: bigint, db?: Db, claim: PayClaim = "other"): Promise<boolean> {
   if (!deps.signer || !deps.chain.balances) return false;
   try {
+    // D261: what the reward bank has set aside is never this payout's to spend, unless it is a share of that bank.
+    const keep = db ? await setAside(db, claim, deps.now ?? new Date()) : { gdWei: BigInt(0), payouts: 0 };
+    const justSent = db ? await justSentWei(db, deps) : BigInt(0);
     const [b, fees, pending] = await Promise.all([deps.chain.balances(deps.signer.address), deps.chain.fees(), db ? unminedPayouts(db, deps) : { count: 0, gdWei: BigInt(0) }]);
-    if (b.gdWei < wei + pending.gdWei) return true;
-    return b.celoWei < rewardFeeWei(fees) * BigInt(pending.count + 1);
+    if (b.gdWei < wei + pending.gdWei + justSent + keep.gdWei) return true;
+    return b.celoWei < rewardFeeWei(fees) * BigInt(pending.count + 1) + fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(keep.payouts);
   } catch (error) {
     console.warn("[daily-build] rewards balance unreadable, payout held:", (error as Error).message);
     return true;
   }
+}
+
+/**
+ * G$ sent in the last few seconds. The public node is several machines, and one can still answer with the balance from
+ * before the last payout: on 22 Dec 2026 a ₦400 payout was signed against 1,717 G$ and reverted. So a payout confirmed
+ * moments ago is counted as if the balance didn't show it yet. That only ever makes the next one wait a little.
+ */
+export const BALANCE_LAG_MS = 20_000;
+export async function justSentWei(db: Db, deps: Pick<PayDeps, "chain">): Promise<bigint> {
+  if (!deps.chain.minedNonce) return BigInt(0); // test chains answer at once
+  const rows = await db.select({ amountWei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.status, "confirmed"), gt(dailyRewards.confirmedAt, new Date(Date.now() - BALANCE_LAG_MS))));
+  return rows.reduce((sum, r) => sum + BigInt(r.amountWei), BigInt(0));
 }
 
 /**
@@ -784,6 +813,8 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const s = dailySettings(env);
   const [c] = await db.select().from(dailyCompletions).where(eq(dailyCompletions.id, completionId)).limit(1);
   if (!c) throw new DailyError("not_found", "No such completed day.");
+  // D261: a day paid from a reward bank has its own rules, decided by the day itself, so older held days keep theirs.
+  if (bankOn(await bankSettings(db), c.gdDay) || (await bankFor(db, c.gdDay))) return payBankDay(db, c, deps);
   const key = `daily-reward:${c.root}:${c.gdDay}`;
   const naira = nairaFor(c.streak, s);
 
@@ -839,7 +870,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     // No day limit over everyone (D220). A wallet that can't cover this waits instead of sending a transfer that
     // would fail on chain, and the owner hears about it on Telegram (checkRewardsLow).
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
-    if (await walletShort(deps, wei, t)) return skip("wallet_low", String(price));
+    if (await walletShort(deps, wei, t, "held")) return skip("wallet_low", String(price));
     // The nonce: after anything this wallet already signed, and never below what the chain has seen.
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
@@ -865,6 +896,52 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
   const sent = await sendSigned(db, row.id, deps);
   await checkRewardsLow(db, deps);
   return sent;
+}
+
+/**
+ * One counted day on a bank day (D261). Built in time: a row that waits for the split, which fixes its G$ (bank.ts).
+ * Built outside the window: the streak counts and nothing is owed. Once a row's amount is fixed this sends exactly that,
+ * once: the same key, lock and signed-before-sent rule as every payout.
+ */
+async function payBankDay(db: Db, c: typeof dailyCompletions.$inferSelect, deps: PayDeps): Promise<PayResult> {
+  const env = deps.env ?? process.env;
+  const s = dailySettings(env);
+  const key = `daily-reward:${c.root}:${c.gdDay}`;
+  const row = await db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
+    const [found] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
+    let row = found;
+    if (!row) {
+      const bank = await bankFor(t, c.gdDay);
+      const split = bank?.state === "split" ? bank : null;
+      const waits = (await growGate(t, c, env)).waits;
+      const fixed = split && split.shareGd > 0;
+      const error = !builtInTime(c, s) ? BANK_CLOSED : split && !fixed ? BANK_EMPTY : waits ? WAITING_FRIENDS : split ? BANK_LATE : BANK_PENDING;
+      const owed = fixed && error !== BANK_CLOSED;
+      [row] = await t
+        .insert(dailyRewards)
+        .values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: owed ? split.shareNaira : 0, amountWei: owed ? gdWei(split.shareGd).toString() : "0", ngnPerGd: owed ? (split.ngnPerGd ?? "0") : "0", status: "skipped", error })
+        .returning();
+    }
+    if (row.status !== "skipped") return row;
+    if (row.error === WAITING_FRIENDS) {
+      if ((await growGate(t, c, env)).waits) return row;
+      // The friends came before the split: it is an ordinary share now.
+      if (BigInt(row.amountWei) === BigInt(0)) return (await t.update(dailyRewards).set({ error: BANK_PENDING }).where(eq(dailyRewards.id, row.id)).returning())[0];
+    } else if (row.error !== BANK_SHARE && row.error !== BANK_LATE) return row;
+    const wei = BigInt(row.amountWei);
+    if (wei <= BigInt(0) || !deps.signer || !(await settingOn(t, REWARDS_SWITCH))) return row;
+    if (await walletShort(deps, wei, t, row.error === BANK_LATE ? "held" : "bank")) return row;
+    const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
+    const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
+    const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
+    return (await t.update(dailyRewards).set({ status: "signed", nonce, rawTx, error: null }).where(eq(dailyRewards.id, row.id)).returning())[0];
+  });
+  const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
+  if (row.status === "skipped") return { status: "skipped", amountGd: 0, reason: row.error ?? undefined };
+  if (row.status === "signed") return sendSigned(db, row.id, deps);
+  return { status: row.status === "confirmed" ? "confirmed" : "needs_review", amountGd, txHash: row.txHash ?? undefined };
 }
 
 /** D259: pay this builder's Grow days that were waiting for friends, now that they may have enough. Never throws. */
@@ -907,7 +984,7 @@ export async function repayAllHeld(db: Db, deps: PayDeps, opts: { limit?: number
   const rows = await db
     .select({ completionId: dailyRewards.completionId })
     .from(dailyRewards)
-    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, HELD_REASONS)))
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, [...HELD_REASONS, BANK_LATE])))
     .orderBy(dailyRewards.createdAt)
     .limit(opts.limit ?? 100);
   let paid = 0;

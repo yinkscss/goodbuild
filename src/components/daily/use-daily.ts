@@ -37,6 +37,22 @@ export interface DailyStatusJson {
   stipendNaira?: number;
   owedNaira?: number;
   heldBefore?: number;
+  /** The daily reward bank (D261), or null while days are paid the older way. Older servers don't send these. */
+  bank?: {
+    gdDay: string;
+    phase: "before" | "open" | "sharing" | "shared" | "none";
+    opensAt: string;
+    closesAt: string;
+    amountGd: number;
+    builders: number;
+    shareGd: number;
+    shareNaira: number;
+    lastShareNaira: number | null;
+    mine: "none" | "in" | "sending" | "paid" | "outside" | "friends";
+  } | null;
+  /** Today's build is paid from the bank: the older amounts don't apply to it. */
+  bankToday?: boolean;
+  followBonusOn?: boolean;
   completed: Array<{ day: number; projectId: string | null; gdDay: string; deployed: string | null }>;
 }
 

@@ -3044,3 +3044,17 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Kept fair:** an X post already checked yes, or waiting for the owner's review, can still be paid. New ones are refused.
 - **Screens and bot:** the X post row is hidden, the hackathon row stays without an amount, the referrals page says friend rewards are paused, and the helper bot has it as a live fact.
 - **Way back:** `DAILY_BONUS_SHARE=on`, `DAILY_BONUS_HACKATHON=on`, and `REFERRAL_PAY_DAY_FRIENDS=200`.
+
+### D261. The daily reward bank: one amount a day, shared equally (22 Dec 2026; decided by the owner; changes D196, D209, D217, D220, D232, D258)
+- **Why:** rewards were a fixed amount per person, so cost grew with every new builder and nobody saw when the wallet couldn't cover it. People built for rewards that weren't there, and the owner kept topping up without a limit.
+- **What:** the owner sets one number, 100,000 G$ a day to start. The bank opens at 1:00 p.m. Lagos with what the wallet really holds, up to that number; a top-up can raise it until 2:30, nothing lowers it. Six minutes after 2:30 everyone who built in time gets the same share, at most ₦500. What the limit leaves over goes into the next bank. No UBI part is taken off.
+- **Outside the window:** the streak counts, no G$, and no new ₦100s.
+- **Protected money:** bonuses, friend pay and older debts can't spend an open bank, unsent shares or the next bank. Days held from before the bank come before a bank that hasn't opened, never out of one that has.
+- **Older debts:** ₦100s first, one payment a person, then friend rewards, up to 20,000 G$ a day from money beyond the bank.
+- **Friends and follow:** a friend who joins while friend pay is paused, from the start day on, is recorded at 0 and is never owed. The X follow bonus is off by default (`DAILY_BONUS_FOLLOW=on` restores it); one already checked yes is still paid.
+- **Grow days (D259):** the share is fixed with everyone's and kept aside until the friends join.
+- **Counted late:** someone who built in time but was counted after the split gets the same share from other money, so nobody's share changes.
+- **Owner:** `/hackathon/admin/reward-bank` has one number and one button, and says what to add in G$ and CELO. A Telegram alert goes out from 9:00 a.m. if the wallet is short, at most every 2 hours.
+- **Start:** nothing changes until the owner presses the button; it then starts at the next 1:00 p.m. A day is judged by its own date, so earlier days keep the rules they were built under.
+- **Replay of the real builds, 14 to 22 Dec, at 100,000 G$ and ₦0.15581 per G$:** shares from ₦147 (106 people) to ₦500 (30 people); no day sent more than its bank.
+- **Not settled:** the ₦1,000 cash-out minimum, which small shares take longer to reach.

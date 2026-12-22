@@ -53,7 +53,7 @@ export function AmbassadorDashboard() {
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">{tiles.map(([label, value]) => <div key={label} className="rounded-card bg-tint p-4"><p className="text-sm">{label}</p><p className="mt-2 text-2xl font-bold tabular-nums">{value}</p></div>)}</div>
     <section className="rounded-card bg-surface p-5 shadow-card">
       <h2 className="text-lg font-bold">How you get paid</h2>
-      {data.auto.paused ? <p className="my-3 text-sm">Friend rewards are paused for now while we refill the rewards wallet. What you&apos;ve already earned is saved.</p> : <p className="my-3 text-sm">You get {naira(data.auto.payNaira)} in G$ for every friend who finishes the steps. It goes straight to your wallet {shortAddress(data.wallet)}, usually within minutes. Nothing to ask for.</p>}
+      {data.auto.paused ? <p className="my-3 text-sm">Friend rewards are paused. New friends don&apos;t earn G$ for now. What you&apos;ve already earned is saved and sent a little each day.</p> : <p className="my-3 text-sm">You get {naira(data.auto.payNaira)} in G$ for every friend who finishes the steps. It goes straight to your wallet {shortAddress(data.wallet)}, usually within minutes. Nothing to ask for.</p>}
       {!data.auto.paused && data.auto.waitingCount > 0 && <p className="rounded-block bg-tint p-3 text-sm">{data.auto.waitingCount === 1 ? "1 friend's pay is" : `${data.auto.waitingCount} friends' pay is`} on the way. If it&apos;s busy, it can take a day.</p>}
       {data.auto.sentCount > 0 && <Link className={`${button} mt-3 inline-block`} href="/home/daily?cashout=1">Cash out to your bank</Link>}
     </section>

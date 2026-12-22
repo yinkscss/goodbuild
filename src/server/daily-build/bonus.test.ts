@@ -25,7 +25,7 @@ import type { RewardChain } from "./payout";
 import { dailyStatus } from "./service";
 import { claimShareBonus, parseShareVerdict, shareSystem } from "./share";
 
-const ENV = { DAILY_BUILD: "on", DAILY_BONUS_SHARE: "on", DAILY_BONUS_HACKATHON: "on" };
+const ENV = { DAILY_BUILD: "on", DAILY_BONUS_SHARE: "on", DAILY_BONUS_HACKATHON: "on", DAILY_BONUS_FOLLOW: "on" };
 const signer = privateKeyToAccount(generatePrivateKey());
 const rewardSigner = { address: signer.address, signTransaction: (tx: Parameters<typeof signer.signTransaction>[0]) => signer.signTransaction(tx) };
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 1, 2, 3]);

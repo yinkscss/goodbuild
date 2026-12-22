@@ -15,7 +15,9 @@ import { adminWallets } from "@/server/settings/mainnet-access";
 import { sendTelegram } from "@/server/support/ticket";
 import { ambassadorCashouts as cashouts } from "@/server/db/ambassador-schema";
 import { cashOutMode } from "@/server/goodcash/client";
-import { referralPaySummary } from "./pay";
+import { bankSettings } from "@/server/daily-build/bank-store";
+import { gdDayStartUtc } from "@/server/daily-build/rules";
+import { referralPayPaused, referralPaySummary } from "./pay";
 
 export class AmbassadorError extends Error {}
 const launch = () => {
@@ -40,7 +42,11 @@ export async function qualifyAmbassador(db: Db, userId: string, identity: string
     if (!inviter?.goodidRoot || inviter.goodidRoot.toLowerCase() === root) return null;
     const [oldIdentity] = await tx.select({ id: users.id }).from(users).where(and(sql`lower(${users.goodidRoot}) = ${root}`, lt(users.verifiedAt, ref.createdAt))).limit(1);
     if (oldIdentity) return null;
-    const inserted = await tx.insert(earnings).values({ referralId: ref.id, userId: ref.referrerUserId, root, voteHash }).onConflictDoNothing().returning();
+    // D261: from the first bank day, a friend who qualifies while friend pay is paused earns nothing, for good. The row is
+    // still written (with 0) so neither a retry nor turning the pay back on can make it owed later.
+    const bankStart = (await bankSettings(tx))?.startDay;
+    const unpaid = referralPayPaused() && !!bankStart && new Date() >= gdDayStartUtc(bankStart);
+    const inserted = await tx.insert(earnings).values({ referralId: ref.id, userId: ref.referrerUserId, root, voteHash, ...(unpaid ? { amountG: 0 } : {}) }).onConflictDoNothing().returning();
     if (!inserted.length) return null;
     // amountG stays as recorded for old payouts; what is paid now is referralPaySettings().naira of G$ (D217).
     await record(tx, userId, "qualified", JSON.stringify({ earningId: inserted[0].id, referralId: ref.id, auto: true }));
