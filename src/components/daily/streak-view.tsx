@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
 import { CashOutWeekCard } from "./cashout-nudge";
 import { useNameGuard } from "./name-gate";
+import { RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
@@ -34,7 +35,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} className="bg-surface shadow-card" />}
-      {status.verified && <RewardRulesCard status={status} />}
+      {status.bank ? <RewardBankCard status={status} onRefresh={onReload} /> : status.verified && <RewardRulesCard status={status} />}
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
       <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
@@ -120,7 +121,7 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
       )}
       <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
-          <p className="min-w-0 text-sm text-grey-600">{status.nextDay !== null ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}${status.owedNaira ? ` + ${naira(status.owedNaira)} owed` : ""}` : "All 28 days built"}</p>
+          <p className="min-w-0 text-sm text-grey-600">{status.nextDay !== null && (status.bankToday || (status.doneToday && status.bank)) ? (status.doneToday ? "Next reward: a share of the next bank" : "Today's reward: a share of the bank") : status.nextDay !== null ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}${status.owedNaira ? ` + ${naira(status.owedNaira)} owed` : ""}` : "All 28 days built"}</p>
           {status.nextDay !== null && <RewardWindowLine status={status} className="mt-0.5" />}
         </div>
         <button type="button" onClick={onCashOut} className="min-h-11 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus">

@@ -1,0 +1,376 @@
+import "server-only";
+
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+
+import { owed as owedFriends, payReferral, REFERRAL_KIND, referralPaySettings } from "@/server/ambassador/pay";
+import { gdDayKey } from "@/server/credits/free-grants";
+import type { Db } from "@/server/db/client";
+import { dailyBanks, dailyBankSettings, dailyRewards, type DailyBank, type DailyBankSettings } from "@/server/db/daily-build-schema";
+import { users } from "@/server/db/schema";
+
+import {
+  BANK_EMPTY,
+  BANK_GRACE_MINUTES,
+  BANK_PENDING,
+  BANK_SHARE,
+  bankFor,
+  bankOn,
+  bankSettings,
+  bankWindow,
+  expectedBuilders,
+  gdWei,
+  heldRows,
+  onTimeBuilders,
+  rolloverGd,
+  shareOf,
+  TYPICAL_PAYOUT_GAS,
+  unsentShares,
+  upcomingBankDay,
+  wholeGd,
+} from "./bank-store";
+import { payKeyed } from "./bonus";
+import { growGate, WAITING_FRIENDS } from "./grow";
+import { rewardFeeWei } from "./payout";
+import { addDays, dailySettings, type DailySettings } from "./rules";
+import { justSentWei, OWED_REASONS, payDay, unminedPayouts, type PayDeps } from "./service";
+
+/**
+ * The daily reward bank (D261). The owner sets how much G$ goes in; everyone who builds from 1:00 to 2:30 p.m. Lagos
+ * shares it equally. One tick a minute, in the only process with the rewards key:
+ *   1. opens the day's bank with what the wallet really holds, and lets it grow (never shrink) until 2:30;
+ *   2. a few minutes after 2:30, splits it once and fixes every share;
+ *   3. sends the shares, then days held from before the bank, then a little of the older debts each day.
+ * Every step can be cut off by a restart and picked up by the next tick.
+ */
+const ZERO = BigInt(0);
+export const PAYBACK_KIND = "payback";
+const LIVE = ["claimed", "signed", "confirmed", "needs_review"];
+const lock = (t: Db) => t.execute(sql`select pg_advisory_xact_lock(hashtext('daily-rewards'))`);
+
+// ---------------------------------------------------------------- what the wallet needs
+
+export interface BankFunding {
+  /** The bank being funded: the open one, or the next. */
+  bankDay: string | null;
+  bankGd: number;
+  /** Whole G$, rounded up, that each part needs. */
+  heldGd: number;
+  heldPeople: number;
+  sharesGd: number;
+  sharesCount: number;
+  paybackGd: number;
+  walletGd: number;
+  walletCelo: number;
+  /** What is missing for all of it. 0 when the wallet covers it. */
+  addGd: number;
+  addCelo: number;
+  /** G$ the bank itself could have now, once what comes before it is taken out. */
+  readyGd: number;
+  /** What is still owed from before the bank: ₦100s and friend rewards. */
+  debtNaira: number;
+  builders: number;
+}
+
+/** What everyone held from before the bank is owed, in G$, at this price. Slightly high: the UBI part isn't taken off. */
+async function heldNeed(db: Db, price: number): Promise<{ gd: number; people: number }> {
+  const rows = await heldRows(db);
+  if (!rows.length) return { gd: 0, people: 0 };
+  // A held day also carries that person's older ₦100s when it is paid (D258).
+  const carried = await db
+    .select({ naira: sql<number>`coalesce(sum(${dailyRewards.naira}), 0)::int` })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS), inArray(dailyRewards.root, [...new Set(rows.map((r) => r.root))])));
+  const fixed = rows.reduce((sum, r) => sum + wholeGd(BigInt(r.wei)), 0);
+  const naira = rows.filter((r) => BigInt(r.wei) === ZERO).reduce((sum, r) => sum + r.naira, 0) + (carried[0]?.naira ?? 0);
+  return { gd: fixed + (price > 0 ? Math.ceil(naira / price) : 0), people: rows.length };
+}
+
+async function debts(db: Db) {
+  const [hundreds] = await db
+    .select({ naira: sql<number>`coalesce(sum(${dailyRewards.naira}), 0)::int`, people: sql<number>`count(distinct ${dailyRewards.root})::int` })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS)));
+  const friends = (await owedFriends(db, undefined, 5_000)).length;
+  return { naira: hundreds.naira + friends * referralPaySettings().naira, payments: hundreds.people + friends };
+}
+
+/** The one place that works out what the rewards wallet needs: the owner's screen, the alert and the opening all use it. */
+export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain" | "price" | "env">, now: Date): Promise<BankFunding | null> {
+  if (!deps.signer || !deps.chain.balances) return null;
+  const s = dailySettings(deps.env ?? process.env);
+  const settings = await bankSettings(db);
+  const price = (await deps.price(s)) ?? Number(settings?.lastNgnPerGd ?? 0);
+  // Read first, so a payout landing meanwhile is counted twice at worst, never missed.
+  const justSent = await justSentWei(db, deps);
+  const [b, fees, pending] = await Promise.all([deps.chain.balances(deps.signer.address), deps.chain.fees(), unminedPayouts(db, deps)]);
+  const [held, shares, debt, builders] = [await heldNeed(db, price), await unsentShares(db), await debts(db), await expectedBuilders(db)];
+  const today = gdDayKey(now);
+  const current = await bankFor(db, today);
+  const open = current?.state === "open" ? current : null;
+  const bankDay = open ? today : await upcomingBankDay(db, settings, now);
+  const bankGd = open ? open.targetGd : (settings?.bankGd ?? 100_000) + (await rolloverGd(db));
+  // What already went to old rewards today isn't asked for again.
+  const paybackLeft = Math.max(0, (settings?.paybackGd ?? 20_000) - Math.floor(await paidBackToday(db, today)));
+  const paybackGd = Math.min(paybackLeft, price > 0 ? Math.ceil(debt.naira / price) : 0);
+  const walletGd = Math.max(0, wholeGd(b.gdWei - pending.gdWei - justSent));
+  const sharesGd = wholeGd(shares.wei);
+  const need = held.gd + sharesGd + bankGd + paybackGd;
+  const perPay = price > 0 && debt.payments > 0 ? debt.naira / debt.payments / price : 0;
+  const payouts = held.people + shares.count + builders + (perPay > 0 ? Math.ceil(paybackGd / perPay) : 0);
+  // Every payout's own fee, plus the larger amount Celo wants to see in the wallet for the last one.
+  const celoWei = fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(payouts) + rewardFeeWei(fees);
+  const addCeloWei = celoWei > b.celoWei ? celoWei - b.celoWei : ZERO;
+  return {
+    bankDay,
+    bankGd,
+    heldGd: held.gd,
+    heldPeople: held.people,
+    sharesGd,
+    sharesCount: shares.count,
+    paybackGd,
+    walletGd,
+    walletCelo: Number(b.celoWei) / 1e18,
+    addGd: Math.max(0, need - walletGd),
+    addCelo: Math.ceil((Number(addCeloWei) / 1e18) * 10) / 10,
+    readyGd: Math.max(0, walletGd - held.gd - sharesGd),
+    debtNaira: debt.naira,
+    builders,
+  };
+}
+
+// ---------------------------------------------------------------- open and split
+
+/** Open today's bank, or let an open one grow to what has been added since. It never goes down. */
+async function openOrGrow(db: Db, settings: DailyBankSettings, today: string, deps: PayDeps, now: Date): Promise<DailyBank | null> {
+  const f = await bankFunding(db, deps, now);
+  if (!f) return bankFor(db, today);
+  return db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await lock(t);
+    const bank = await bankFor(t, today);
+    if (bank?.state === "split") return bank;
+    if (!bank) {
+      const target = settings.bankGd + (await rolloverGd(t));
+      const [row] = await t.insert(dailyBanks).values({ gdDay: today, targetGd: target, fundedGd: Math.min(target, f.readyGd) }).returning();
+      return row;
+    }
+    const target = Math.max(bank.targetGd, settings.bankGd);
+    const funded = Math.max(bank.fundedGd, Math.min(target, f.readyGd));
+    if (target === bank.targetGd && funded === bank.fundedGd) return bank;
+    return (await t.update(dailyBanks).set({ targetGd: target, fundedGd: funded }).where(eq(dailyBanks.gdDay, today)).returning())[0];
+  });
+}
+
+/**
+ * Split a closed bank, once. In one transaction under the payouts' lock: everyone who built in time gets a row with the
+ * same fixed G$, and the bank is marked split. A Grow day still waiting for friends keeps its share aside (D259).
+ */
+export async function splitBank(db: Db, gdDay: string, price: number, s: DailySettings, env: Record<string, string | undefined>): Promise<DailyBank | null> {
+  return db.transaction(async (raw) => {
+    const t = raw as unknown as Db;
+    await lock(t);
+    const bank = await bankFor(t, gdDay);
+    if (!bank || bank.state === "split") return bank;
+    const people = await onTimeBuilders(t, gdDay, s);
+    const share = shareOf(bank.fundedGd, people.length, price, s);
+    const naira = Math.round(share * price);
+    for (const c of people) {
+      const key = `daily-reward:${c.root}:${c.gdDay}`;
+      const [row] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
+      if (row && !(row.status === "skipped" && (row.error === BANK_PENDING || row.error === WAITING_FRIENDS))) continue;
+      const error = share <= 0 ? BANK_EMPTY : (await growGate(t, c, env)).waits ? WAITING_FRIENDS : BANK_SHARE;
+      const values = { naira, amountWei: gdWei(share).toString(), ngnPerGd: String(price), error };
+      if (row) await t.update(dailyRewards).set(values).where(eq(dailyRewards.id, row.id));
+      else await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, status: "skipped", ...values });
+    }
+    // Only a real remainder rolls over (the ₦500 limit, or nobody built); the few G$ lost to rounding just stay in the wallet.
+    const left = bank.fundedGd - share * people.length;
+    const rollover = left >= Math.max(1, people.length) ? left : 0;
+    const [done] = await t
+      .update(dailyBanks)
+      .set({ state: "split", builders: people.length, shareGd: share, shareNaira: naira, ngnPerGd: String(price), rolloverGd: rollover, splitAt: new Date() })
+      .where(eq(dailyBanks.gdDay, gdDay))
+      .returning();
+    return done;
+  });
+}
+
+// ---------------------------------------------------------------- the owner's alert
+
+/** Ask from 9:00 a.m. Lagos on the day, again every 2 hours while it is short. */
+const ALERT_BEFORE_MS = 4 * 3_600_000;
+const ALERT_AGAIN_MS = 2 * 3_600_000;
+const n = (v: number) => v.toLocaleString("en-US");
+
+export function fundingMessage(f: BankFunding, address: string): string {
+  const add = [f.addGd > 0 && `${n(f.addGd)} G$`, f.addCelo > 0 && `${f.addCelo} CELO`].filter(Boolean).join(" and ");
+  const parts = [f.heldGd > 0 && `${n(f.heldGd)} G$ for ${f.heldPeople} people paid first`, f.sharesGd > 0 && `${n(f.sharesGd)} G$ of shares still going out`, `${n(f.bankGd)} G$ for the bank`, f.paybackGd > 0 && `${n(f.paybackGd)} G$ for old rewards`].filter(Boolean).join(", ");
+  return `GoodBuild: today's reward bank opens at 1:00 p.m. and is short. Add ${add} to ${address}.\n\nThat covers ${parts}. The wallet has ${n(f.walletGd)} G$ and ${f.walletCelo.toFixed(2)} CELO.`;
+}
+
+async function alertIfShort(db: Db, settings: DailyBankSettings, f: BankFunding, deps: PayDeps, now: Date): Promise<void> {
+  if (!deps.alert || !deps.signer || !f.bankDay || (f.addGd <= 0 && f.addCelo <= 0)) return;
+  const opens = bankWindow(f.bankDay, dailySettings(deps.env ?? process.env)).opensAt.getTime();
+  if (now.getTime() < opens - ALERT_BEFORE_MS || now.getTime() >= opens) return;
+  if (settings.lastAlertAt && now.getTime() - settings.lastAlertAt.getTime() < ALERT_AGAIN_MS) return;
+  const sent = await deps.alert(fundingMessage(f, deps.signer.address)).catch(() => false);
+  if (sent !== false) await db.update(dailyBankSettings).set({ lastAlertAt: now }).where(eq(dailyBankSettings.id, 1));
+}
+
+// ---------------------------------------------------------------- paying
+
+/** Send fixed shares, first built first. Stops at the first that doesn't land, and carries on at the next tick. */
+export async function payShares(db: Db, deps: PayDeps, limit = 200): Promise<{ paid: number; stopped: string | null }> {
+  const rows = await db
+    .select({ completionId: dailyRewards.completionId })
+    .from(dailyRewards)
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), eq(dailyRewards.error, BANK_SHARE)))
+    .orderBy(asc(dailyRewards.gdDay), asc(dailyRewards.createdAt))
+    .limit(limit);
+  let paid = 0;
+  for (const r of rows) {
+    const result = await payDay(db, r.completionId!, deps);
+    if (result.status !== "confirmed") return { paid, stopped: result.reason ?? result.status };
+    paid++;
+  }
+  return { paid, stopped: null };
+}
+
+/** G$ of older debts already paid this GoodDollar day. */
+async function paidBackToday(db: Db, gdDay: string): Promise<number> {
+  const rows = await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(inArray(dailyRewards.kind, [PAYBACK_KIND, REFERRAL_KIND]), eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, LIVE)));
+  return wholeGd(rows.reduce((sum, r) => sum + BigInt(r.wei), ZERO));
+}
+
+/**
+ * What was owed before the bank, a little each day (D261): people's ₦100s first, all of one person's in one payment,
+ * then friend rewards earned before friend pay stopped. Never more than the day's pay-back amount, never from the bank.
+ */
+export async function payBack(db: Db, settings: DailyBankSettings, deps: PayDeps, now: Date, limit = 5): Promise<{ paid: number; stopped: string | null }> {
+  const s = dailySettings(deps.env ?? process.env);
+  const today = gdDayKey(now);
+  const price = await deps.price(s);
+  if (!price) return { paid: 0, stopped: "no_price" };
+  let left = settings.paybackGd - (await paidBackToday(db, today));
+  let paid = 0;
+  /** The most naira one payment can carry and still fit the payout maximum. */
+  const most = Math.min(s.stipendMaxNaira, Math.floor(s.payoutMaxGd * price));
+  const people = await db
+    .select({ root: dailyRewards.root, userId: dailyRewards.userId, wallet: users.wallet, first: sql<string>`min(${dailyRewards.createdAt})` })
+    .from(dailyRewards)
+    .innerJoin(users, eq(users.id, dailyRewards.userId))
+    .where(and(eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS), sql`not exists (select 1 from daily_rewards p where p.idempotency_key = 'payback:' || ${dailyRewards.root} || ':' || ${today})`))
+    .groupBy(dailyRewards.root, dailyRewards.userId, users.wallet)
+    .orderBy(sql`min(${dailyRewards.createdAt})`)
+    .limit(limit);
+  for (const p of people) {
+    const rows = await db.select({ id: dailyRewards.id, naira: dailyRewards.naira }).from(dailyRewards).where(and(eq(dailyRewards.root, p.root), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS))).orderBy(asc(dailyRewards.createdAt));
+    const ids: string[] = [];
+    let naira = 0;
+    for (const r of rows) {
+      if (naira + r.naira > most) break;
+      naira += r.naira;
+      ids.push(r.id);
+    }
+    if (!ids.length) continue;
+    if (naira / price > left) return { paid, stopped: "payback_day_limit" };
+    const r = await payKeyed(
+      db,
+      {
+        user: { id: p.userId, wallet: p.wallet },
+        root: p.root,
+        kind: PAYBACK_KIND,
+        key: `payback:${p.root}:${today}`,
+        naira,
+        gdDay: today,
+        // Checked again under the lock: a held day paid a moment ago may already have carried them.
+        precheck: async (t) => ((await t.select({ id: dailyRewards.id }).from(dailyRewards).where(and(inArray(dailyRewards.id, ids), inArray(dailyRewards.error, OWED_REASONS)))).length === ids.length ? null : "changed"),
+        onSigned: async (t) => void (await t.update(dailyRewards).set({ error: "stipend_paid" }).where(inArray(dailyRewards.id, ids))),
+      },
+      deps,
+    );
+    if (r.reason === "changed") continue;
+    if (r.status !== "confirmed") return { paid, stopped: r.reason ?? r.status };
+    left -= r.amountGd;
+    paid++;
+  }
+  if (paid >= limit) return { paid, stopped: null };
+  for (const e of await owedFriends(db, undefined, limit * 4)) {
+    if (paid >= limit) break;
+    if (referralPaySettings(deps.env ?? process.env).naira / price > left) return { paid, stopped: "payback_day_limit" };
+    const r = await payReferral(db, e.id, deps, { payback: true });
+    // One inviter's daily maximum or missing face check is about that person only.
+    if (r.reason === "referral_daily_max" || r.reason === "inviter_not_verified" || r.reason === "in_payout") continue;
+    if (r.status !== "confirmed") return { paid, stopped: r.reason ?? r.status };
+    left -= r.amountGd;
+    paid++;
+  }
+  return { paid, stopped: null };
+}
+
+// ---------------------------------------------------------------- one tick
+
+export interface BankTick {
+  on: boolean;
+  bank: DailyBank | null;
+  sharesPaid: number;
+  paidBack: number;
+}
+
+/** Everything the bank does by itself, safe to run every minute. Held days are paid between the shares and the pay-back. */
+export async function bankTick(db: Db, deps: PayDeps, payHeld: () => Promise<{ stopped: string | null }>): Promise<BankTick> {
+  const now = deps.now ?? new Date();
+  const env = deps.env ?? process.env;
+  const s = dailySettings(env);
+  const settings = await bankSettings(db);
+  if (!settings?.startDay) {
+    await payHeld();
+    return { on: false, bank: null, sharesPaid: 0, paidBack: 0 };
+  }
+  const live = await deps.price(s);
+  if (live) await db.update(dailyBankSettings).set({ lastNgnPerGd: String(live) }).where(eq(dailyBankSettings.id, 1));
+  const price = live ?? Number(settings.lastNgnPerGd ?? 0);
+
+  const today = gdDayKey(now);
+  let bank: DailyBank | null = null;
+  if (bankOn(settings, today)) {
+    // Opened late (the server was down)? Still opened with what the wallet holds, then split: nobody who built is lost.
+    const closes = bankWindow(today, s).closesAt.getTime();
+    bank = now.getTime() < closes || !(await bankFor(db, today)) ? await openOrGrow(db, settings, today, deps, now) : await bankFor(db, today);
+  }
+  // Any bank past its time, including yesterday's if the server was down over the split.
+  for (const b of await db.select().from(dailyBanks).where(eq(dailyBanks.state, "open")).orderBy(asc(dailyBanks.gdDay))) {
+    if (now.getTime() < bankWindow(b.gdDay, s).closesAt.getTime() + BANK_GRACE_MINUTES * 60_000 || !(price > 0)) continue;
+    const done = await splitBank(db, b.gdDay, price, s, env);
+    if (b.gdDay === today) bank = done;
+  }
+
+  const f = await bankFunding(db, deps, now);
+  if (f) {
+    await db.update(dailyBankSettings).set({ readyGd: f.readyGd, readyAt: now }).where(eq(dailyBankSettings.id, 1));
+    await alertIfShort(db, settings, f, deps, now);
+  }
+
+  const shares = await payShares(db, deps, 20);
+  if (shares.stopped) return { on: true, bank, sharesPaid: shares.paid, paidBack: 0 };
+  const held = await payHeld();
+  // Older debts wait until nobody is held, and start on the first bank day.
+  const back = held.stopped === null && bankOn(settings, today) && !(await heldRows(db)).length ? await payBack(db, settings, deps, now) : { paid: 0 };
+  return { on: true, bank, sharesPaid: shares.paid, paidBack: back.paid };
+}
+
+// ---------------------------------------------------------------- the owner's button
+
+export const MAX_BANK_GD = 2_000_000;
+
+/** Set the amount every bank from the next one holds. The first time, it also starts the bank at the next 1:00 p.m. */
+export async function setBank(db: Db, bankGd: number, by: string, now = new Date()): Promise<DailyBankSettings> {
+  if (!Number.isInteger(bankGd) || bankGd < 0 || bankGd > MAX_BANK_GD) throw new Error("bad_amount");
+  const first = addDays(gdDayKey(now), 1);
+  const [row] = await db
+    .insert(dailyBankSettings)
+    .values({ id: 1, startDay: first, bankGd, updatedBy: by.toLowerCase(), updatedAt: now })
+    .onConflictDoUpdate({ target: dailyBankSettings.id, set: { bankGd, startDay: sql`coalesce(${dailyBankSettings.startDay}, ${first})`, updatedBy: by.toLowerCase(), updatedAt: now } })
+    .returning();
+  return row;
+}

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 
 import { gdDayKey } from "@/server/credits/free-grants";
 import { ambassadorAudit as audit, ambassadorEarnings as earnings, ambassadorPayouts as payouts } from "@/server/db/ambassador-schema";
@@ -45,15 +45,16 @@ const LIVE = ["claimed", "signed", "confirmed", "needs_review"];
 const STOPS_ALL = new Set(["rewards_off", "no_rewards_key", "no_price", "referral_day_total", "referral_budget"]);
 
 /** Pay one earning, if it is still owed. Safe to call twice or at once: the second call returns the first one's payment. */
-export async function payReferral(db: Db, earningId: string, deps: PayDeps): Promise<PayResult & { naira: number }> {
+export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts: { payback?: boolean } = {}): Promise<PayResult & { naira: number }> {
   const s = referralPaySettings(deps.env ?? process.env);
   const [e] = await db
-    .select({ id: earnings.id, userId: earnings.userId, wallet: users.wallet, root: users.goodidRoot })
+    .select({ id: earnings.id, userId: earnings.userId, wallet: users.wallet, root: users.goodidRoot, amountG: earnings.amountG })
     .from(earnings)
     .innerJoin(users, eq(users.id, earnings.userId))
     .where(eq(earnings.id, earningId))
     .limit(1);
   if (!e) return { naira: s.naira, status: "skipped", amountGd: 0, reason: "not_found" };
+  if (e.amountG <= 0) return { naira: s.naira, status: "skipped", amountGd: 0, reason: "earned_while_off" };
   if (!e.root) return { naira: s.naira, status: "skipped", amountGd: 0, reason: "inviter_not_verified" };
   const gdDay = gdDayKey(new Date());
   return payKeyed(
@@ -74,6 +75,8 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps): Pro
           .from(dailyRewards)
           .where(and(eq(dailyRewards.kind, REFERRAL_KIND), eq(dailyRewards.userId, e.userId), eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, LIVE)));
         if ((mine?.n ?? 0) >= s.dailyMax) return "referral_daily_max";
+        // D261: old friend rewards are paid from the pay-back money, which has its own daily limit, while new pay is paused.
+        if (opts.payback) return null;
         const [today] = await t
           .select({ n: sql<number>`count(*)::int` })
           .from(dailyRewards)
@@ -112,13 +115,13 @@ export async function closeOpenRequests(db: Db, userId?: string): Promise<number
   });
 }
 
-/** Earnings still owed: not in a payout and not paid by `payReferral` yet. Oldest first. */
-async function owed(db: Db, userId: string | undefined, limit: number) {
+/** Earnings still owed (a friend who joined while pay was off is recorded with nothing owed, D261): not in a payout and not paid by `payReferral` yet. Oldest first. */
+export async function owed(db: Db, userId: string | undefined, limit: number) {
   return db
     .select({ id: earnings.id, userId: earnings.userId })
     .from(earnings)
     .leftJoin(dailyRewards, eq(dailyRewards.idempotencyKey, sql`'referral-pay:' || ${earnings.id}::text`))
-    .where(and(isNull(earnings.payoutId), isNull(dailyRewards.id), userId ? eq(earnings.userId, userId) : undefined))
+    .where(and(isNull(earnings.payoutId), isNull(dailyRewards.id), gt(earnings.amountG, 0), userId ? eq(earnings.userId, userId) : undefined))
     .orderBy(asc(earnings.qualifiedAt))
     .limit(limit);
 }

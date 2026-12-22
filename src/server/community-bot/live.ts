@@ -15,7 +15,7 @@ import { bonusNaira } from "@/server/daily-build/bonus";
 import { GAS_DEPLOY_GRANTS_KEY } from "@/server/gas-grant/deploy-grant";
 import { grantsEnabled } from "@/server/gas-grant/grant";
 
-import { healthFact, WINDOW_FACT, type PayoutHealth } from "./rewards-check";
+import { bankFacts, healthFact, WINDOW_FACT, type PayoutHealth } from "./rewards-check";
 
 /** The gas wallet's public address (D157). Only its balance is read. */
 export const GAS_WALLET: Address = (process.env.GAS_WALLET_ADDRESS as Address) || "0x26B0C612e2073c368557929861D1EB665c5924CB";
@@ -86,11 +86,13 @@ export async function rewardsFacts(deps: LiveDeps & { health?: () => Promise<Pay
   const s = dailySettings(env);
   const [row] = await deps.db.select({ value: appSettings.value }).from(appSettings).where(eq(appSettings.key, "daily_rewards")).limit(1);
   const on = row ? row.value === "on" : false;
+  // D261: once the reward bank is on, its rules replace the fixed amounts and the ₦100s.
+  const bank = await bankFacts(deps.db, s).catch(() => null);
   return [
-    `LIVE: 28-day build pays ₦${s.startNaira} of G$ on day 1, +₦${s.stepNaira} each next streak day, at most ₦${s.capNaira} a day.`,
-    s.windowMinutes > 0 ? WINDOW_FACT : "",
-    `LIVE: Bonuses: ${bonusOn("share_x", env) ? `post on X about your build ₦${bonusNaira("share_x", env)} a day` : "the X post bonus is PAUSED for now, posting pays nothing"}; ${bonusOn("hackathon_post", env) ? `adding a daily build to the hackathon ₦${bonusNaira("hackathon_post", env)} a day` : "the hackathon bonus is PAUSED for now, adding a build pays nothing"}; follow on X ₦${bonusNaira("follow_x", env)} once. Cash out opens from ₦${s.cashOutMinNaira}.`,
-    referralPayPaused(env) ? "LIVE: Referral (invite) pay is PAUSED for now. What people already earned from friends is saved and still owed; there is no date yet." : `LIVE: Referral (invite) pay is ON: ₦${referralPaySettings(env).naira} of G$ for each friend who finishes the steps.`,
+    bank ?? `LIVE: 28-day build pays ₦${s.startNaira} of G$ on day 1, +₦${s.stepNaira} each next streak day, at most ₦${s.capNaira} a day.`,
+    !bank && s.windowMinutes > 0 ? WINDOW_FACT : "",
+    `LIVE: Bonuses: ${bonusOn("share_x", env) ? `post on X about your build ₦${bonusNaira("share_x", env)} a day` : "the X post bonus is PAUSED for now, posting pays nothing"}; ${bonusOn("hackathon_post", env) ? `adding a daily build to the hackathon ₦${bonusNaira("hackathon_post", env)} a day` : "the hackathon bonus is PAUSED for now, adding a build pays nothing"}; ${bonusOn("follow_x", env) ? `follow on X ₦${bonusNaira("follow_x", env)} once` : "the X follow bonus is PAUSED for now, following pays nothing"}. Cash out opens from ₦${s.cashOutMinNaira}.`,
+    referralPayPaused(env) ? "LIVE: Referral (invite) pay is PAUSED: new friends earn no G$ for now. What people already earned from friends is saved and still owed, and is paid a little each day; there is no exact date." : `LIVE: Referral (invite) pay is ON: ₦${referralPaySettings(env).naira} of G$ for each friend who finishes the steps.`,
     on ? "LIVE: Daily reward payouts are ON." : "LIVE: Daily reward payouts are PAUSED right now; earned rewards wait and are paid later, nothing is lost.",
     // The switch alone says "on" while payouts wait for a top-up (21 Dec 2026), so say how they are really going.
     deps.health ? await deps.health().then((h) => healthFact(h)).catch(() => "") : "",
@@ -104,6 +106,6 @@ export function needsLive(question: string): { fees: boolean; rewards: boolean }
   const q = question.toLowerCase();
   return {
     fees: /\b(gas|fee|fees|celo|sponsor|free fee|network|deploy|top.?up|grant)\b/.test(q),
-    rewards: /\b(rewards?|streak|earn(ed|ings?)?|naira|cash ?out|payouts?|paid|pay|bonus(es)?|28|daily|airtime|referr\w*|invites?|credited|window|stipend|held|g\$?|gd)\b|₦|g\$|what time|1 ?pm|2:30/.test(q),
+    rewards: /\b(rewards?|streak|earn(ed|ings?)?|naira|cash ?out|payouts?|paid|pay|bonus(es)?|28|daily|airtime|referr\w*|invites?|credited|window|stipend|held|bank|share|pool|g\$?|gd)\b|₦|g\$|what time|1 ?pm|2:30/.test(q),
   };
 }

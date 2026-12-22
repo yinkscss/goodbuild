@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The daily reward bank (22 Dec 2026, D261, branch `claude/daily-reward-bank`)
+- `src/server/daily-build/bank-store.ts` (reading, what is set aside, what people see), `bank.ts` (open, grow, split, send, pay back, alert, `bankFunding`, `setBank`), run every minute from `held-sweep.ts`. `service.ts` `payBankDay` and `walletShort` claims. Migration `0058_daily_reward_bank.sql`. Card `src/components/daily/reward-bank.tsx`; owner page `/hackathon/admin/reward-bank`; bot facts in `rewards-check.ts`.
+- Tests: `bank.test.ts` (also run on real Postgres with `TEST_DATABASE_URL`). Preview: `/dev/preview?daily=home-bank-before|home-bank-open|home-bank-in|home-bank-shared|home-bank-none|bank-admin`.
+- **To switch on:** an admin wallet presses the button on the owner page. **Not verified:** a real bank on mainnet.
+
 ## Bonuses paused (22 Dec 2026, D260, branch `claude/pause-bonuses`)
 Referral pay (server setting `REFERRAL_PAY_DAY_FRIENDS=0`), the X post bonus and the hackathon bonus (off by default in code) are paused to save the rewards wallet. Build rewards and the X follow bonus still pay. Bring them back with the settings in D260.
 

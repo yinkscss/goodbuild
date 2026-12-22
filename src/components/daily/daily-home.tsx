@@ -196,7 +196,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
       </p>
       <div className="mt-5 grid grid-cols-2 gap-2">
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
-          <b className="display block text-[20px] text-violet">{paid ? `+${Math.round(result.reward.amountGd).toLocaleString("en-US")}` : naira(result.naira)}</b>
+          <b className="display block text-[20px] text-violet">{paid ? `+${Math.round(result.reward.amountGd).toLocaleString("en-US")}` : result.naira > 0 ? naira(result.naira) : result.reward.reason === "bank_closed" || result.reward.reason === "bank_empty" ? "Streak +1" : "You're in"}</b>
           <small className="text-[11px] text-grey-600">{paid ? `G$, about ${naira(result.naira)}` : `Today counts. ${rewardNote(result.reward)}`}</small>
         </div>
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">

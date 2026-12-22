@@ -310,3 +310,49 @@ export const appFriends = pgTable(
   ],
 );
 export type AppFriend = typeof appFriends.$inferSelect;
+
+/**
+ * `daily_bank_settings` (D261): the owner's one row (id 1). The bank repeats every GoodDollar day from `start_day` until
+ * the owner changes it. No `start_day` means the reward bank isn't on and the older rules (D258) apply.
+ */
+export const dailyBankSettings = pgTable("daily_bank_settings", {
+  id: integer("id").primaryKey().default(1),
+  /** The first GoodDollar day paid from a bank, `2026-12-23` style. */
+  startDay: text("start_day"),
+  /** Whole G$ each day's bank is. */
+  bankGd: integer("bank_gd").notNull().default(100_000),
+  /** The most G$ a day that goes to what was owed before the bank. */
+  paybackGd: integer("payback_gd").notNull().default(20_000),
+  /** What the wallet could put in the next bank at the last check, so a page never shows money that isn't there. */
+  readyGd: integer("ready_gd").notNull().default(0),
+  readyAt: timestamp("ready_at", { withTimezone: true }),
+  /** The last good price seen, used for the split only when the live price is down. */
+  lastNgnPerGd: text("last_ngn_per_gd"),
+  lastAlertAt: timestamp("last_alert_at", { withTimezone: true }),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedBy: text("updated_by"),
+});
+
+/**
+ * `daily_banks` (D261): one GoodDollar day's reward bank. Written when the window opens (1:00 p.m. Lagos) with what the
+ * wallet really holds; `funded_gd` only goes up while it is open. The split freezes `share_gd` once and it is never
+ * worked out again.
+ */
+export const dailyBanks = pgTable("daily_banks", {
+  gdDay: text("gd_day").primaryKey(),
+  /** The owner's amount plus what rolled over. */
+  targetGd: integer("target_gd").notNull(),
+  fundedGd: integer("funded_gd").notNull(),
+  /** open, split */
+  state: text("state").notNull().default("open"),
+  builders: integer("builders").notNull().default(0),
+  shareGd: integer("share_gd").notNull().default(0),
+  shareNaira: integer("share_naira").notNull().default(0),
+  ngnPerGd: text("ngn_per_gd"),
+  /** G$ left by the ₦500 limit or a day with no builders, added to the next bank. */
+  rolloverGd: integer("rollover_gd").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  splitAt: timestamp("split_at", { withTimezone: true }),
+});
+export type DailyBank = typeof dailyBanks.$inferSelect;
+export type DailyBankSettings = typeof dailyBankSettings.$inferSelect;

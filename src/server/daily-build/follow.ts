@@ -10,7 +10,7 @@ import { users } from "@/server/db/schema";
 import { gdDayKey, gdDayStart } from "@/server/credits/free-grants";
 
 import { bonusKey, payBonus, type BonusDeps } from "./bonus";
-import { dailyBuildEnabled } from "./rules";
+import { bonusOn, dailyBuildEnabled } from "./rules";
 import { DailyError, verifiedRoot } from "./service";
 
 /**
@@ -154,6 +154,8 @@ export async function claimScreenshotBonus(db: Db, user: { id: string; wallet: s
   // Already earned (paid, in flight, or checked yes but not paid because rewards were off, no price or over the day
   // cap): pay now, no new screenshot needed.
   if (await spec.earned(db, root, now)) return spec.pay(db, user, root, deps);
+  // D261: while a bonus is paused nobody new can earn it. What was already checked yes was paid just above.
+  if (!bonusOn(kind, env)) throw new DailyError("off", "This bonus is paused for now.");
   const facts = (await spec.precheck?.(db, user, env)) ?? {};
 
   await purgeOldImages(db, now);

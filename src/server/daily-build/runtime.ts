@@ -14,6 +14,7 @@ import { ensureGas } from "@/server/gas-grant/grant";
 import { sendTelegram } from "@/server/support/ticket";
 import { gasGrantDeps } from "@/server/gas-grant/runtime";
 
+import { bankOn, bankSettings } from "./bank-store";
 import { claimHackathonPostBonus } from "./hackathon-bonus";
 import { dailyBuildEnabled, dailySettings } from "./rules";
 import { DAILY_ABI, findCompletions, readCompletion } from "./contract";
@@ -180,8 +181,10 @@ export async function payAndExtras(db: Db, user: { id: string; wallet: string },
   }
   // After the day is counted and paid, so neither can be held up or undone by what follows (D208). Never throws.
   const extras = await tapExtras(db, user, done, options);
+  // D261: a bank day has no fixed worth: the share is set when the bank is split.
+  const bankDay = bankOn(await bankSettings(db), done.completion.gdDay);
   // Outside the reward window (D258) the day is worth the small flat amount, added to the next in-window reward.
-  const naira = reward.status === "skipped" && reward.reason === "outside_window" ? dailySettings().stipendNaira : done.naira;
+  const naira = reward.status === "skipped" && reward.reason === "outside_window" ? dailySettings().stipendNaira : bankDay ? 0 : done.naira;
   return { projectId: done.completion.projectId, streak: done.completion.streak, day: done.completion.day, naira, deployed: done.completion.deployed, reward, url: extras.url, vote: extras.vote };
 }
 

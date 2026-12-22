@@ -5,13 +5,17 @@ import { sendTelegram } from "@/server/support/ticket";
 
 import { loadRewardSigner, viemRewardChain } from "./payout";
 import { ngnPerGd } from "./price";
+import { bankTick } from "./bank";
 import { repayAllHeld } from "./service";
 
-const HELD_SWEEP_MS = 5 * 60 * 1000;
+/** Every minute since the reward bank (D261), which has to open and split on time. */
+const HELD_SWEEP_MS = 60 * 1000;
+/** Held days paid in one tick, so a long queue never delays the bank by more than about a minute. */
+const HELD_PER_TICK = 10;
 const g = globalThis as { __gbHeldPayouts?: ReturnType<typeof setInterval> };
 
 /**
- * Pay held 28-day build days every 5 minutes, so a top-up of the rewards wallet pays everyone waiting without them
+ * Runs the daily reward bank (D261) and pays held 28-day build days every minute, so a top-up of the rewards wallet pays everyone waiting without them
  * coming back (D232). Starts only in a process that has the rewards key (the web server), once per process.
  */
 export function startHeldPayoutSweep(): void {
@@ -24,8 +28,13 @@ export function startHeldPayoutSweep(): void {
     running = true;
     try {
       const deps = { signer, chain: viemRewardChain(), price: ngnPerGd, alert: (text: string) => sendTelegram(text, process.env, fetch) };
-      const r = await repayAllHeld(await getDb(), deps);
-      if (r.paid) console.log(`[daily-build] paid ${r.paid} held day(s)${r.stopped ? `, stopped: ${r.stopped}` : ""}`);
+      const db = await getDb();
+      const r = await bankTick(db, deps, async () => {
+        const held = await repayAllHeld(db, deps, { limit: HELD_PER_TICK });
+        if (held.paid) console.log(`[daily-build] paid ${held.paid} held day(s)${held.stopped ? `, stopped: ${held.stopped}` : ""}`);
+        return held;
+      });
+      if (r.sharesPaid || r.paidBack) console.log(`[daily-build] bank ${r.bank?.gdDay ?? ""}: sent ${r.sharesPaid} share(s), paid back ${r.paidBack}`);
     } catch (error) {
       console.error("[daily-build] held payout sweep failed:", (error as Error).message);
     } finally {

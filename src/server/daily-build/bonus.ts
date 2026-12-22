@@ -63,11 +63,12 @@ export type PayPrecheck = (t: Db, pay: { wei: bigint }) => Promise<string | null
 
 /**
  * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
- * reward. Shared by the bonuses and the referral pay (D217). A payment that can't go out now is not recorded.
+ * reward. Shared by the bonuses, the referral pay (D217) and the pay-back of old ₦100s (D261). A payment that can't go
+ * out now is not recorded. `onSigned` runs in the same transaction, once the payment is saved.
  */
 export async function payKeyed(
   db: Db,
-  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck },
+  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck; onSigned?: (t: Db) => Promise<void> },
   deps: PayDeps,
 ): Promise<PayResult & { naira: number }> {
   const { user, root, kind, key, naira, gdDay } = input;
@@ -97,6 +98,7 @@ export async function payKeyed(
       .insert(dailyRewards)
       .values({ idempotencyKey: key, completionId: null, kind, userId: user.id, root, gdDay, wallet: user.wallet.toLowerCase(), naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx })
       .returning();
+    await input.onSigned?.(t);
     return { row, skipped: null };
   });
 

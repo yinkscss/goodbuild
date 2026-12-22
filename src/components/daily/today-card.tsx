@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import { CASH_OUT_HREF } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
@@ -27,7 +28,7 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
 
   return (
     <div className={cn("grid min-w-0 grid-cols-1 gap-3", className)}>
-    {status.verified && <RewardRulesCard status={status} />}
+    {status.bank ? <RewardBankCard status={status} onRefresh={() => void reload()} /> : status.verified && <RewardRulesCard status={status} />}
     <section aria-label="Your streak" className="grid min-w-0 gap-4 rounded-card bg-surface p-5 shadow-card">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} />}
       <div className="flex min-w-0 items-center gap-4">
