@@ -6,6 +6,7 @@ import { gdDayKey, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
 
+import type { PayClaim } from "./bank-store";
 import { signGdTransfer } from "./payout";
 import { dailySettings } from "./rules";
 import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, walletShort, type PayDeps, type PayResult } from "./service";
@@ -64,11 +65,12 @@ export type PayPrecheck = (t: Db, pay: { wei: bigint }) => Promise<string | null
 /**
  * Send `naira` of G$ from the rewards wallet, once per `key`, with the same lock, switch, price and day cap as every
  * reward. Shared by the bonuses, the referral pay (D217) and the pay-back of old ₦100s (D261). A payment that can't go
- * out now is not recorded. `onSigned` runs in the same transaction, once the payment is saved.
+ * out now is not recorded. `claim` says what it must leave in the wallet for
+ * the reward bank (D261), "other" unless given. `onSigned` runs in the same transaction, once the payment is saved.
  */
 export async function payKeyed(
   db: Db,
-  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; precheck?: PayPrecheck; onSigned?: (t: Db) => Promise<void> },
+  input: { user: { id: string; wallet: string }; root: string; kind: string; key: string; naira: number; gdDay: string; claim?: PayClaim; precheck?: PayPrecheck; onSigned?: (t: Db) => Promise<void> },
   deps: PayDeps,
 ): Promise<PayResult & { naira: number }> {
   const { user, root, kind, key, naira, gdDay } = input;
@@ -90,7 +92,7 @@ export async function payKeyed(
     const held = input.precheck ? await input.precheck(t, { wei }) : null;
     if (held) return { row: null, skipped: held };
     // No day limit over everyone (D220). A wallet that can't cover this waits (tried again on the next tap or sweep).
-    if (await walletShort(deps, wei, t)) return { row: null, skipped: "wallet_low" };
+    if (await walletShort(deps, wei, t, input.claim)) return { row: null, skipped: "wallet_low" };
     const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
     const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
     const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(user.wallet), amountWei: wei, nonce });

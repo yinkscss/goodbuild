@@ -3072,5 +3072,5 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 **Decided by:** owner ("I've sent the referrals money. Distribute it."). The method is Claude's.
 - **Why:** D260's pause also stopped "Pay waiting referrals", and D261's pay-back sends the older ₦100s first, at 20,000 G$ a day, so money sent for referrals couldn't reach them.
 - **What:** the button on `/home/referrals/admin` pays every friend earned before the pause (126 friends, ₦37,800 on 23 Dec). New friends still earn nothing, and a person opening their own referrals page still triggers nothing while paused.
-- **Kept:** one payment per friend ever, 10 friends an inviter a day, and the reward bank's G$ and CELO are never used. A short wallet stops the run; pressing again carries on.
+- **Kept:** one payment per friend ever, 10 friends an inviter a day, and an open bank or unsent shares are never touched. It does go before a bank that hasn't opened (the owner sent the money for this), so the next bank may need a top-up. The automatic pay-back still leaves the next bank alone. A short wallet stops the run; pressing again carries on.
 - **Side effect:** these payments count toward the day's 20,000 G$ of older rewards, so the ₦100s wait until the next day.

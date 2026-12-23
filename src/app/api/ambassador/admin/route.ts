@@ -28,7 +28,7 @@ export async function POST(request: Request) {
     const s = await requireSession();
     if (!isAdminWallet(s.user.wallet)) return new NextResponse(null, { status: 404 });
     const json = await request.json().catch(() => null);
-    // Pay every friend still owed (D217), including while friend pay is paused (D263). Never from the reward bank's money.
+    // Pay every friend still owed (D217), including while friend pay is paused (D263). Before a reward bank that hasn't opened, never out of an open one.
     if (json && typeof json === "object" && (json as { action?: unknown }).action === "pay_waiting") {
       // Each payment waits for Celo, so the sweep runs on after the reply.
       void sweepReferralPay(await getDb(), payDeps(), { limit: 200, alreadyOwed: true });

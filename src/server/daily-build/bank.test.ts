@@ -13,6 +13,7 @@ import { appFriends, dailyBanks, dailyBankSettings, dailyCompletions, dailyDraws
 import { referrals } from "@/server/db/referral-schema";
 import { appSettings } from "@/server/db/settings-schema";
 import { users } from "@/server/db/schema";
+import { sweepReferralPay } from "@/server/ambassador/pay";
 
 vi.mock("server-only", () => ({}));
 
@@ -300,6 +301,31 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     expect(sent).toHaveLength(5);
     expect(await payBack(db, settings, deps(now), now)).toEqual({ paid: 0, stopped: null });
     expect(gd).toBeGreaterThan(BigInt(100_000) * E18);
+  });
+
+  it("the owner's button pays referrals before the next bank, with 23 Dec 2026's wallet, but never out of an open one (D263)", async () => {
+    await start();
+    await db.insert(dailyBanks).values({ gdDay: DAY, targetGd: 100_000, fundedGd: 100_000, state: "split", builders: 107, shareGd: 934, shareNaira: 141 });
+    const a = await person();
+    for (let i = 0; i < 3; i++) {
+      const friend = await person();
+      const [r] = await db.insert(referrals).values({ referrerUserId: a.id, refereeUserId: friend.id } as typeof referrals.$inferInsert).returning();
+      await db.insert(ambassadorEarnings).values({ referralId: r.id, userId: a.id, root: friend.root });
+    }
+    gd = BigInt(285_691) * E18;
+    celo = BigInt(3_396) * BigInt(10) ** BigInt(15);
+    const real = { chain: { ...chain, fees: async () => ({ maxFeePerGas: BigInt(2425e8), maxPriorityFeePerGas: BigInt(25e8) }) } };
+    const now = at(DAY, "21:00:00");
+    // By itself the wallet keeps the next bank's fees, so the automatic pay-back waits.
+    expect(await payBack(db, (await bankSettings(db))!, deps(now, real), now)).toMatchObject({ paid: 0, stopped: "wallet_low" });
+    // While a bank is open its money is not for referrals.
+    await db.update(dailyBanks).set({ state: "open", fundedGd: 285_000 });
+    expect(await sweepReferralPay(db, deps(now, real), { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 0, reason: "wallet_low" });
+    await db.update(dailyBanks).set({ state: "split" });
+    expect(await sweepReferralPay(db, deps(now, real), { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 3, waiting: 0 });
+    expect(sent.every((s) => s.to === a.wallet && s.gd === 1925)).toBe(true);
+    expect(await sweepReferralPay(db, deps(now, real), { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 0 });
+    expect(sent).toHaveLength(3);
   });
 
   it("tells the owner what to add from 9 a.m., at most every 2 hours, and not when it is covered", async () => {

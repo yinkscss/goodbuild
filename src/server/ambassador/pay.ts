@@ -45,7 +45,7 @@ const LIVE = ["claimed", "signed", "confirmed", "needs_review"];
 const STOPS_ALL = new Set(["wallet_low", "rewards_off", "no_rewards_key", "no_price", "referral_day_total", "referral_budget"]);
 
 /** Pay one earning, if it is still owed. Safe to call twice or at once: the second call returns the first one's payment. */
-export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts: { payback?: boolean } = {}): Promise<PayResult & { naira: number }> {
+export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts: { payback?: boolean; ownerFunded?: boolean } = {}): Promise<PayResult & { naira: number }> {
   const s = referralPaySettings(deps.env ?? process.env);
   const [e] = await db
     .select({ id: earnings.id, userId: earnings.userId, wallet: users.wallet, root: users.goodidRoot, amountG: earnings.amountG })
@@ -66,6 +66,8 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts
       key: referralPayKey(e.id),
       naira: s.naira,
       gdDay,
+      // The owner sent this money for referrals: it goes before a bank that hasn't opened, never out of one that has (D263).
+      claim: opts.ownerFunded ? "held" : "other",
       async precheck(t) {
         // Read again under the lock: an earning the owner already took into a payout is not paid twice.
         const [now] = await t.select({ payoutId: earnings.payoutId }).from(earnings).where(eq(earnings.id, e.id)).limit(1);
@@ -76,7 +78,7 @@ export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts
           .where(and(eq(dailyRewards.kind, REFERRAL_KIND), eq(dailyRewards.userId, e.userId), eq(dailyRewards.gdDay, gdDay), inArray(dailyRewards.status, LIVE)));
         if ((mine?.n ?? 0) >= s.dailyMax) return "referral_daily_max";
         // D261: old friend rewards are paid from the pay-back money, which has its own daily limit, while new pay is paused.
-        if (opts.payback) return null;
+        if (opts.payback || opts.ownerFunded) return null;
         const [today] = await t
           .select({ n: sql<number>`count(*)::int` })
           .from(dailyRewards)
@@ -139,7 +141,7 @@ export async function sweepReferralPay(db: Db, deps: PayDeps, opts: { userId?: s
     const fullUp = new Set<string>();
     for (const r of rows) {
       if (fullUp.has(r.userId)) continue;
-      const res = await payReferral(db, r.id, deps, { payback: opts.alreadyOwed });
+      const res = await payReferral(db, r.id, deps, { ownerFunded: opts.alreadyOwed });
       if (res.status !== "skipped") paid++;
       else if (res.reason === "referral_daily_max") fullUp.add(r.userId);
       else if (res.reason && STOPS_ALL.has(res.reason)) {
