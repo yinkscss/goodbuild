@@ -29,7 +29,7 @@ export default function TermsPage() {
         <li>If you send a screenshot to claim the follow bonus, an automated AI model checks it. If it can&apos;t tell, someone at GoodBuild looks at it. We delete the picture as soon as the claim is decided, or after 14 days, and never keep it otherwise.</li>
       </ul>
       <h2>Voting for GoodBuild</h2>
-      <p>When you tap to vote for or support GoodBuild on FlowState, all your FlowState voting points move to GoodBuildIt. This includes points you had given to other projects. Your wallet signs that vote; GoodBuild never holds your keys. You can change your votes on FlowState at any time.</p>
+      <p>When you tap to vote for or support GoodBuild on FlowState, all your FlowState voting points move to GoodBuildIt. This includes points you had given to other projects. If you already support GoodBuildIt and have no points left to give, your votes stay as they are. Your wallet signs any vote; GoodBuild never holds your keys. You can change your votes on FlowState at any time.</p>
       <h2>Hackathon approvals</h2>
       <p>{APPROVAL_RULES}</p>
       <h2>Published apps</h2>

@@ -248,7 +248,7 @@ export function FlowstateVote({
       {/* D262: said before the tap, because an email wallet may sign without asking. */}
       {!confirmed && (
         <p className="mt-1 w-full text-xs text-grey-600">
-          All your FlowState votes move to GoodBuild, including any you gave to other projects.
+          All your FlowState votes move to GoodBuild, including any you gave to other projects. If you already support GoodBuild and have no votes left to give, nothing changes.
         </p>
       )}
       <Dialog
@@ -267,7 +267,7 @@ export function FlowstateVote({
             Support GoodBuild
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Vote on FlowState with your signed-in wallet. All your votes move to GoodBuildIt, including any you gave to other projects.
+            Vote on FlowState with your signed-in wallet. All your votes move to GoodBuildIt, including any you gave to other projects. If you already support GoodBuildIt and have no votes left to give, nothing changes.
           </DialogDescription>
           {busy && (
             <p role="status" className="rounded-block bg-tint p-3 text-sm text-violet">
