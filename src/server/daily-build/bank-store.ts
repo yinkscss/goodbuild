@@ -142,7 +142,9 @@ export interface BankView {
   /** The last split's share, in naira, or null before the first one. */
   lastShareNaira: number | null;
   /** Streak level (D264), counting that day's build. Null on a bank shared equally, or for nobody in particular. */
-  level: { level: number; streak: number; daysToNext: number | null } | null;
+  level: { level: number; streak: number; daysToNext: number | null; keep: number | null } | null;
+  /** Was the last bank shared by level? Then `lastShareNaira` is for this person's level. */
+  lastByLevel: boolean;
   /** What each level gets, in naira, Level 1 first. Null on a bank shared equally or not open yet. */
   levelNaira: number[] | null;
   /** This person: not built that day, built in time, share on its way, paid, built outside the window, waiting for friends. */
@@ -177,11 +179,11 @@ export async function lastLevelCounts(db: Db, s: Pick<DailySettings, "windowMinu
   return counts;
 }
 
-/**
- * The bank to show now: today's until midnight in Lagos, then the next one. Null while the bank isn't on.
- * `streakOn` says what this person's streak would be with a build on a given day.
- */
-export async function bankView(db: Db, root: string | null, s: DailySettings, now: Date, streakOn: (gdDay: string) => number = () => 1): Promise<BankView | null> {
+/** This person's streak with a build on a given day. `keep`: a live streak that ends unless they build before that day starts. */
+export type StreakOn = (gdDay: string) => { streak: number; keep: number | null };
+
+/** The bank to show now: today's until midnight in Lagos, then the next one. Null while the bank isn't on. */
+export async function bankView(db: Db, root: string | null, s: DailySettings, now: Date, streakOn: StreakOn = () => ({ streak: 1, keep: null })): Promise<BankView | null> {
   const settings = await bankSettings(db);
   if (!settings?.startDay) return null;
   const today = gdDayKey(now);
@@ -190,15 +192,17 @@ export async function bankView(db: Db, root: string | null, s: DailySettings, no
   if (!bankOn(settings, gdDay)) return null;
   const w = bankWindow(gdDay, s);
   const times = { gdDay, opensAt: w.opensAt.toISOString(), closesAt: w.closesAt.toISOString() };
-  const levelFor = (streak: number) => (root ? { level: levelOf(streak), streak, daysToNext: daysToNextLevel(streak) } : null);
+  const next = streakOn(gdDay);
+  const levelFor = (streak: number, keep: number | null) => (root ? { level: levelOf(streak), streak, daysToNext: daysToNextLevel(streak), keep } : null);
   const [last] = await db.select().from(dailyBanks).where(and(eq(dailyBanks.state, "split"), gt(dailyBanks.builders, 0), lt(dailyBanks.gdDay, gdDay))).orderBy(desc(dailyBanks.gdDay)).limit(1);
-  const lastShareNaira = last ? bankShare(last, streakOn(gdDay), s).naira : null;
+  const lastByLevel = !!last?.levels;
+  const lastShareNaira = last && (root || !lastByLevel) ? bankShare(last, next.streak, s).naira : null;
   const bank = await bankFor(db, gdDay);
   const price = Number(bank?.ngnPerGd ?? settings.lastNgnPerGd ?? 0);
   if (!bank) {
     const amountGd = Math.min(settings.bankGd + (await rolloverGd(db)), settings.readyGd);
     // The minute between opening and the first check still reads as "before", never as an empty day.
-    return { ...times, phase: "before", amountGd, builders: 0, shareGd: 0, shareNaira: 0, lastShareNaira, level: levelFor(streakOn(gdDay)), levelNaira: null, mine: "none" };
+    return { ...times, phase: "before", amountGd, builders: 0, shareGd: 0, shareNaira: 0, lastShareNaira, lastByLevel, level: levelFor(next.streak, next.keep), levelNaira: null, mine: "none" };
   }
   const people = bank.state === "split" ? [] : await onTimeBuilders(db, gdDay, s);
   const builders = bank.state === "split" ? bank.builders : people.length;
@@ -206,7 +210,7 @@ export async function bankView(db: Db, root: string | null, s: DailySettings, no
   const [row] = c ? await db.select({ status: dailyRewards.status, error: dailyRewards.error }).from(dailyRewards).where(and(eq(dailyRewards.completionId, c.id), eq(dailyRewards.kind, "day"))).limit(1) : [];
   const mine: BankView["mine"] = !c ? "none" : !builtInTime(c, s) ? "outside" : row?.status === "confirmed" ? "paid" : row?.error === WAITING ? "friends" : bank.state === "split" ? "sending" : "in";
   const open = now.getTime() < w.closesAt.getTime();
-  const streak = c?.streak ?? streakOn(gdDay);
+  const streak = c?.streak ?? next.streak;
   const joining = mine === "none" && open;
   // The bank as it would split now, counting this person if they can still join.
   const total = (bank.levels ? totalHalfParts(people) : builders) + (joining ? (bank.levels ? halfPartsOf(streak) : 1) : 0);
@@ -218,7 +222,7 @@ export async function bankView(db: Db, root: string | null, s: DailySettings, no
   const { gd: shareGd, naira: shareNaira } = share(streak);
   const levelNaira = bank.levels ? LEVEL_HALF_PARTS.map((_, i) => share(i * LEVEL_DAYS).naira) : null;
   const phase: BankView["phase"] = bank.fundedGd <= 0 ? "none" : bank.state === "split" ? "shared" : open ? "open" : "sharing";
-  return { ...times, phase, amountGd: bank.fundedGd, builders, shareGd, shareNaira, lastShareNaira, level: bank.levels ? levelFor(streak) : null, levelNaira, mine };
+  return { ...times, phase, amountGd: bank.fundedGd, builders, shareGd, shareNaira, lastShareNaira, lastByLevel, level: bank.levels ? levelFor(streak, c ? null : next.keep) : null, levelNaira, mine };
 }
 
 /** Rows owed from before the bank, still waiting for the wallet: paid first. */

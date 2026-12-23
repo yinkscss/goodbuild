@@ -34,6 +34,8 @@ describe("the reward bank's words (D261)", () => {
     const at = (streak: number, level: number, daysToNext: number | null, mine: BankJson["mine"] = "in") => levelWords(bank({ level: { level, streak, daysToNext }, mine }))!;
     expect(at(5, 1, 2)).toMatchObject({ title: "Level 1, day 5 of your streak", filled: 5 });
     expect(at(5, 1, 2).note).toBe("2 more days in a row to Level 2, which gets one and a half times a Level 1 share.");
+    expect(at(5, 1, 2, "none").note).toBe("After that build, 2 more days in a row to Level 2, which gets one and a half times a Level 1 share.");
+    expect(at(17, 3, 4, "outside").note).not.toContain("You get");
     expect(at(5, 1, 2, "none")).toMatchObject({ title: "Level 1, day 5 of your streak with your next build", filled: 4 });
     expect(at(7, 2, 7)).toMatchObject({ title: "You reached Level 2", filled: 7 });
     expect(at(7, 2, 7, "none")).toMatchObject({ title: "Your next build takes you to Level 2", filled: 6 });
@@ -41,5 +43,18 @@ describe("the reward bank's words (D261)", () => {
     expect(at(28, 4, null)).toMatchObject({ title: "Level 4, day 28 of your streak", filled: 7 });
     expect(at(28, 4, null).note).toContain("That's the top level.");
     expect(levelWords(bank({ level: null }))).toBeNull();
+  });
+
+  it("never lets someone wait for 1:00 p.m. and lose their streak (D264)", () => {
+    const w = levelWords(bank({ phase: "before", mine: "none", level: { level: 2, streak: 7, daysToNext: 7, keep: 5 } }))!;
+    expect(w.title).toBe("Build before 1:00 p.m. today to keep your 5-day streak");
+    expect(w.filled).toBe(5);
+    expect(w.note).toBe("If you miss it, you start again at Level 1. Then build again between 1:00 and 2:30 p.m. for your share.");
+  });
+
+  it("only says 'at your level' about a bank that was shared by level (D264)", () => {
+    const level = { level: 3, streak: 17, daysToNext: 4 };
+    expect(all(bank({ phase: "before", lastShareNaira: 141, level, lastByLevel: false }))).toContain("Last time each person got \u20a6141.");
+    expect(all(bank({ phase: "before", lastShareNaira: 199, level, lastByLevel: true }))).toContain("At your level, the last share was \u20a6199.");
   });
 });

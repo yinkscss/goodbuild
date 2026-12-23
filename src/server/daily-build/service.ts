@@ -224,8 +224,11 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     stipendNaira: s.stipendNaira,
     owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
     heldBefore: owed.filter((r) => r.error === "held_stipend").length,
-    // Tomorrow's bank, seen before today's build: counts on today's being done too.
-    bank: await bankView(db, root, s, now, (day) => (day > today && last?.gdDay !== today ? nextStreak(last, today, grace) + 1 : nextStreak(last, day, grace))),
+    bank: await bankView(db, root, s, now, (day) => {
+      if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), keep: null };
+      // The next day's bank (after midnight), with this day's build still to do: a live streak ends without it.
+      return streak > 0 ? { streak: streak + 2, keep: streak } : { streak: 1, keep: null };
+    }),
     bankToday,
     followBonusOn: bonusOn("follow_x", env),
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),

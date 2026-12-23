@@ -34,7 +34,7 @@ export function bankWords(b: BankJson, now: number): BankWords {
   if (phase === "none")
     return { icon: "sorry", title: "No reward bank today", big: "0 G$", small: "We're refilling it", note: "You can still build, and your streak still counts. We'll show the next bank here as soon as it's filled." };
   if (phase === "before") {
-    const last = b.lastShareNaira ? ` ${b.level ? `At your level, the last share was ${naira(b.lastShareNaira)}` : `Last time each person got ${naira(b.lastShareNaira)}`}.` : "";
+    const last = b.lastShareNaira ? ` ${b.lastByLevel ? `At your level, the last share was ${naira(b.lastShareNaira)}` : `Last time each person got ${naira(b.lastShareNaira)}`}.` : "";
     return b.amountGd > 0
       ? { icon: "window", title: "Next reward bank", big: gd(b.amountGd), small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get your share.${last}` }
       : { icon: "window", title: "Next reward bank", big: "Filling up", small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get your share. The amount shows here before you start.${last}` };
@@ -58,23 +58,26 @@ export function bankWords(b: BankJson, now: number): BankWords {
     title: "Today's reward bank",
     big: gd(b.amountGd),
     small: `Open now, ${minutes(Date.parse(b.closesAt) - now)} minutes left`,
-    note: b.builders > 0 ? `${people(b.builders)} sharing it so far. About ${naira(b.shareNaira)} ${b.level ? "for you" : "each"} if you join now. This goes down as more people build.` : `Be the first in. It's shared by everyone who finishes by 2:30 p.m.`,
+    note: b.builders > 0 ? `${people(b.builders)} sharing it so far. About ${naira(b.shareNaira)} ${b.levelNaira ? "for you" : "each"} if you join now. This goes down as more people build.` : `Be the first in. It's shared by everyone who finishes by 2:30 p.m.`,
   };
 }
 
 /** The streak level strip (D264): where this person is, and what the next level brings. */
 export function levelWords(b: BankJson): { title: string; filled: number; note: string } | null {
   if (!b.level || b.phase === "none") return null;
-  const { level, streak, daysToNext } = b.level;
+  const { level, streak, daysToNext, keep } = b.level;
+  const inLevel = (days: number) => days % LEVEL_DAYS || (days > 0 ? LEVEL_DAYS : 0);
+  // After midnight, before that day's build: waiting for 1:00 p.m. would end the streak, so say only that.
+  if (keep) return { title: `Build before 1:00 p.m. today to keep your ${keep}-day streak`, filled: inLevel(keep), note: `If you miss it, you start again at Level 1. Then build again between ${windowWords(b).replace(" to ", " and ")} for your share.` };
   const built = b.mine !== "none";
   const reached = streak > 0 && streak % LEVEL_DAYS === 0 && streak <= LEVEL_DAYS * 3;
-  const filled = streak % LEVEL_DAYS || (streak > 0 ? LEVEL_DAYS : 0);
-  const gets = level > 1 ? `You get ${LEVEL_WORDS[level - 1]}.` : "";
-  const next = daysToNext === null ? "That's the top level." : `${daysToNext} more ${daysToNext === 1 ? "day" : "days"} in a row to Level ${level + 1}, which gets ${LEVEL_WORDS[level]}.`;
+  const gets = level > 1 && b.mine !== "outside" ? `You get ${LEVEL_WORDS[level - 1]}.` : "";
+  const after = built ? "" : "After that build, ";
+  const next = daysToNext === null ? "That's the top level." : `${after}${daysToNext} more ${daysToNext === 1 ? "day" : "days"} in a row to Level ${level + 1}, which gets ${LEVEL_WORDS[level]}.`;
   return {
     title: reached ? (built ? `You reached Level ${level}` : `Your next build takes you to Level ${level}`) : `Level ${level}, day ${streak} of your streak${built ? "" : " with your next build"}`,
     // Only days really built are filled in.
-    filled: built ? filled : filled - 1,
+    filled: built ? inLevel(streak) : streak % LEVEL_DAYS === 1 ? 0 : inLevel(streak) - 1,
     note: [gets, next, level > 1 ? "Miss a day and you start again at Level 1." : ""].filter(Boolean).join(" "),
   };
 }

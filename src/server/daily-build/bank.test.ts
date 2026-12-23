@@ -466,9 +466,14 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     await start();
     const p = await person();
     await build(p, at("2027-01-08", "12:30:00"), "2027-01-08", 5);
-    // The evening before, today's build still to do: tomorrow would be day 7.
-    expect((await dailyStatus(db, p.id, at("2027-01-09", "23:30:00"), ENV)).bank).toMatchObject({ phase: "before", gdDay: DAY, level: { level: 2, streak: 7, daysToNext: 7 } });
+    // After midnight with that day's build still to do: they are told to keep the streak first.
+    expect((await dailyStatus(db, p.id, at("2027-01-09", "23:30:00"), ENV)).bank).toMatchObject({ phase: "before", gdDay: DAY, level: { level: 2, streak: 7, keep: 5 } });
+    // Someone whose streak already ended would start again at day 1.
+    const gone = await person();
+    await build(gone, at("2027-01-05", "12:30:00"), "2027-01-05", 20);
+    expect((await dailyStatus(db, gone.id, at("2027-01-09", "23:30:00"), ENV)).bank).toMatchObject({ level: { level: 1, streak: 1, keep: null } });
     await build(p, at("2027-01-09", "12:30:00"), "2027-01-09", 6);
+    expect((await dailyStatus(db, p.id, at("2027-01-09", "23:40:00"), ENV)).bank).toMatchObject({ phase: "before", level: { level: 2, streak: 7, daysToNext: 7, keep: null } });
     await tick(at(DAY, "12:00:30"));
     for (let i = 0; i < 41; i++) await build(await person(), at(DAY, "12:10:00"));
     // 41 x 2 half parts and this person's 3.
