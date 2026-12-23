@@ -231,7 +231,7 @@ Claude audited the build screen and found 14 places where developer words, raw e
 The GoodDrops founder asked for two things.
 
 **1. "Neither app ever moves votes a person already gave to another project."**
-- He believes GoodBuild already works this way. That is true of the hackathon one-tap vote (D222), which only adds free points.
+- He believes GoodBuild already works this way. That was true of the hackathon one-tap vote (D222), which only added free points. **Since D262 (22 Dec 2026) it also moves votes given to other projects.**
 - It is **not** true of the 28-day streak vote (D208). Every build moves all of a person's FlowState points 50/50 to GoodBuildIt and GoodCash, and sets every other project to 0. `/terms` says so.
 - So a GoodDrops player who joins the streak would lose their votes for GoodDrops on their first build.
 - Options:

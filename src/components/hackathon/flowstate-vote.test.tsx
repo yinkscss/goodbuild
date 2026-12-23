@@ -7,7 +7,6 @@ import { FlowstateVote } from "./flowstate-vote";
 import {
   FLOWSTATE_COUNCIL,
   GOODBUILDIT_RECIPIENT,
-  GOODCASH_RECIPIENT,
 } from "@/lib/flowstate/config";
 const wallet = "0x1111111111111111111111111111111111111111";
 const hash = "0x" + "a".repeat(64);
@@ -25,9 +24,7 @@ const status = {
 };
 const review = {
   ...status,
-  additional: "10",
-  after: "5",
-  partnerAfter: "5" as string | null,
+  votes: [{ recipient: GOODBUILDIT_RECIPIENT as string, amount: "10" }],
   gas: "100000",
   maxFeePerGas: "2000000000",
   maxPriorityFeePerGas: "1000000000",
@@ -49,8 +46,8 @@ function setup() {
     vi.fn(async (_url, init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       let data = status;
-      if (body?.action === "prepare") data = review;
-      if (body?.action === "confirm") data = { ...status, available: "0", support: "5", partnerSupport: "5" };
+      if (body?.action === "move_all") data = review;
+      if (body?.action === "confirm") data = { ...status, available: "0", support: "10" };
       return new Response(JSON.stringify(data));
     }),
   );
@@ -69,7 +66,7 @@ function setup() {
   );
   return { client, onConfirmed };
 }
-it("votes with one tap: Celo first, then all available points split with GoodCash, then confirms", async () => {
+it("votes with one tap: Celo first, then every point to GoodBuildIt, then confirms", async () => {
   const { client, onConfirmed } = setup();
   await userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
   await screen.findByText("✓ Thank you for voting!");
@@ -77,16 +74,15 @@ it("votes with one tap: Celo first, then all available points split with GoodCas
   expect(screen.queryByRole("slider")).not.toBeInTheDocument();
   const prepares = vi.mocked(fetch).mock.calls
     .map(([, init]) => (init?.body ? JSON.parse(String(init.body)) : null))
-    .filter((b) => b?.action === "prepare");
-  expect(prepares).toEqual([{ action: "prepare", additional: "10" }]);
+    .filter((b) => b?.action === "move_all");
+  expect(prepares).toEqual([{ action: "move_all" }]);
   expect(client.writeContract).toHaveBeenCalledWith(
     expect.objectContaining({
       address: FLOWSTATE_COUNCIL,
       functionName: "vote",
       args: [
         [
-          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(5) },
-          { recipient: GOODCASH_RECIPIENT, amount: BigInt(5) },
+          { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) },
         ],
       ],
       gas: BigInt(100000),
@@ -132,7 +128,7 @@ it("turns voting on and then votes, all from one tap", async () => {
     vi.fn(async (_url, init?: RequestInit) => {
       const body = init?.body ? JSON.parse(String(init.body)) : null;
       if (body?.action === "eligibility") return new Response(JSON.stringify(status));
-      if (body?.action === "prepare") return new Response(JSON.stringify(review));
+      if (body?.action === "move_all") return new Response(JSON.stringify(review));
       if (body?.action === "confirm") return new Response(JSON.stringify({ ...status, support: "10" }));
       return new Response(JSON.stringify({ ...status, registered: false, votingPower: "0", available: "0" }));
     }),
@@ -199,13 +195,13 @@ it("never asks someone who already used every vote to vote again: it confirms th
   expect(onConfirmed).toHaveBeenCalledOnce();
 });
 
-it("an earlier partial vote doesn't stop the tap: the points left are split and cast", async () => {
+it("an earlier partial vote doesn't stop the tap: every point is cast", async () => {
   const { client } = setup();
   const remaining = { ...status, allocated: "1", available: "9", support: "1" };
   const fetcher = vi.fn(async (_url, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
-    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...remaining, additional: body.additional, after: "6", partnerAfter: "4" }));
-    if (body?.action === "confirm") return new Response(JSON.stringify({ ...remaining, available: "0", support: "6", partnerSupport: "4" }));
+    if (body?.action === "move_all") return new Response(JSON.stringify({ ...review, ...remaining }));
+    if (body?.action === "confirm") return new Response(JSON.stringify({ ...remaining, available: "0", support: "10" }));
     return new Response(JSON.stringify(remaining));
   });
   vi.stubGlobal("fetch", fetcher);
@@ -215,8 +211,7 @@ it("an earlier partial vote doesn't stop the tap: the points left are split and 
   expect(client.writeContract).toHaveBeenCalledTimes(1);
   expect(client.writeContract).toHaveBeenLastCalledWith(expect.objectContaining({
     args: [[
-      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(6) },
-      { recipient: GOODCASH_RECIPIENT, amount: BigInt(4) },
+      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) },
     ]],
   }));
 });
@@ -228,8 +223,8 @@ it("lets a voter give points that appear later with one more tap", async () => {
   vi.stubGlobal("fetch", vi.fn(async (_url, init?: RequestInit) => {
     const body = init?.body ? JSON.parse(String(init.body)) : null;
     if (body?.action === "existing") return new Response(JSON.stringify({ ...spent, hash: null }));
-    if (body?.action === "prepare") return new Response(JSON.stringify({ ...review, ...current, additional: body.additional, after: "11", partnerAfter: "1" }));
-    if (body?.action === "confirm") return new Response(JSON.stringify({ ...current, available: "0", support: "11", partnerSupport: "1" }));
+    if (body?.action === "move_all") return new Response(JSON.stringify({ ...review, ...current, votes: [{ recipient: GOODBUILDIT_RECIPIENT, amount: "12" }] }));
+    if (body?.action === "confirm") return new Response(JSON.stringify({ ...current, available: "0", support: "12" }));
     return new Response(JSON.stringify(current));
   }));
   await userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
@@ -242,8 +237,7 @@ it("lets a voter give points that appear later with one more tap", async () => {
   await waitFor(() => expect(client.writeContract).toHaveBeenCalledTimes(1));
   expect(client.writeContract).toHaveBeenLastCalledWith(expect.objectContaining({
     args: [[
-      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(11) },
-      { recipient: GOODCASH_RECIPIENT, amount: BigInt(1) },
+      { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(12) },
     ]],
   }));
 });
@@ -264,4 +258,39 @@ it("hides the result until existing support has finished checking", async () => 
   expect(screen.queryByText("✓ Thank you for voting!")).not.toBeInTheDocument();
   resolveExisting(new Response(JSON.stringify({ ...spent, hash: null })));
   await screen.findByText("✓ Thank you for voting!");
+});
+
+const vote = () => userEvent.click(screen.getByRole("button", { name: "Vote here with your wallet" }));
+
+const OTHER = "0x2222222222222222222222222222222222222222";
+/** A ballot whose 10 points all sit on another project (D262), with the server's plan for it. */
+function votedElsewhere(votes: { recipient: string; amount: string }[], over: Partial<typeof status> = {}) {
+  const elsewhere = { ...status, allocated: "10", available: "0", ...over };
+  vi.stubGlobal("fetch", vi.fn(async (_url, init?: RequestInit) => {
+    const body = init?.body ? JSON.parse(String(init.body)) : null;
+    if (body?.action === "move_all") return new Response(JSON.stringify({ ...review, ...elsewhere, votes }));
+    if (body?.action === "confirm") return new Response(JSON.stringify({ ...elsewhere, support: "10" }));
+    return new Response(JSON.stringify(elsewhere));
+  }));
+}
+
+it.each([["no points left", {}], ["a full ballot", { spreadLeft: 0, spreadFull: true }]])("moves votes given to other projects in one tap: %s (D262)", async (_name, over) => {
+  const { client, onConfirmed } = setup();
+  votedElsewhere([{ recipient: OTHER, amount: "0" }, { recipient: GOODBUILDIT_RECIPIENT, amount: "10" }], over as never);
+  // Said before the tap, because an email wallet may sign without asking.
+  expect(screen.getByText(/including any you gave to other projects/)).toBeVisible();
+  await vote();
+  await screen.findByText("✓ Thank you for voting!");
+  expect(client.writeContract).toHaveBeenCalledWith(expect.objectContaining({
+    args: [[{ recipient: OTHER, amount: BigInt(0) }, { recipient: GOODBUILDIT_RECIPIENT, amount: BigInt(10) }]],
+  }));
+  expect(onConfirmed).toHaveBeenCalledOnce();
+});
+
+it("never asks the wallet to sign a vote that gives another project points (D262)", async () => {
+  const { client } = setup();
+  votedElsewhere([{ recipient: OTHER, amount: "1" }, { recipient: GOODBUILDIT_RECIPIENT, amount: "9" }]);
+  await vote();
+  await screen.findByText(/couldn’t prepare your vote/);
+  expect(client.writeContract).not.toHaveBeenCalled();
 });

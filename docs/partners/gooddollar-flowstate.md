@@ -25,8 +25,8 @@ D208 was decided by the owner on 5 Dec 2026 "per their agreement with FlowState 
 
 Each time a verified person finishes a build:
 1. The server reads the wallet's state: verified, registered, voting power (all its points), current allocations, and the spread limit.
-2. It plans: all points are split 50/50 between GoodBuildIt and GoodCash. GoodCash gets the rounded-down half and GoodBuildIt the rest. Every other project the wallet has points on is set to 0. This repeats each build, so each weekly round is covered. (The earlier D199 rule, all available points to GoodBuildIt, still applies to the hackathon one-tap vote.)
-3. If GoodCash is not an active recipient (or `FLOWSTATE_GOODCASH_RECIPIENT` is unset), the plan is 100% GoodBuildIt. The same applies when `maxVotingSpread` is below 2 or the wallet has under 2 points.
+2. It plans: all points go to GoodBuildIt (the default since D235), and every other project the wallet has points on is set to 0. This repeats each build, so each weekly round is covered. Since D262 every one-tap vote that is cast does the same. A wallet that already supports GoodBuildIt and has no free points is confirmed as it is, with no new vote. A page opened before D262 was released still uses the old vote until it is reloaded: it adds only the free points and leaves other projects' points alone.
+3. The build can split 50/50 with GoodCash (GoodCash gets the rounded-down half) only when `DAILY_VOTE_SPLIT_GOODCASH=on` and GoodCash is an active recipient. The flag was not on in production when checked on 19 Dec 2026 (D248). With the flag on, an unset `FLOWSTATE_GOODCASH_RECIPIENT` uses the address in our code, so unsetting it does not stop the split. Even with the flag on, the plan is 100% GoodBuildIt when the council's spread limit is 1 or the wallet has under 2 points.
 4. The plan is simulated first; if the contract refuses (for example a zero amount) nothing is sent. If the ballot already matches, nothing is sent.
 5. The browser asks the person's wallet to send one `vote()` transaction, with entries that lower a total first so the running total never exceeds the power. It reports the hash to `/api/daily/vote`, which records it only if sender, target, success and the exact planned entries match.
 6. Planning never blocks the build, its G$ reward or its publish. Every outcome (done, skipped, failed, with the reason) is an audit row in `daily_votes`.
@@ -40,9 +40,9 @@ Disclosure: this moves points people gave to other projects, with nothing shown 
 
 ## Test steps
 1. Use a wallet verified with GoodDollar and registered on the council with a few points spread over two projects.
-2. Finish a build in GoodBuild. Expect a plan of half and half, other projects at 0, one wallet transaction, and a `daily_votes` row marked done.
+2. With `DAILY_VOTE_SPLIT_GOODCASH` unset (the default), finish a build in GoodBuild. Expect a plan of 100% to GoodBuildIt, other projects at 0, one wallet transaction, and a `daily_votes` row marked done.
 3. Finish another build: expect "already allocated", no transaction.
-4. Unset the GoodCash address: expect 100% to GoodBuildIt.
+4. On a test server only, set `DAILY_VOTE_SPLIT_GOODCASH=on` with GoodCash an active recipient and finish a build: expect half and half, other projects at 0. Turn the flag off again: expect the next build to plan 100% to GoodBuildIt.
 
 ## Not verified
 A real mainnet vote (Magic's no-prompt signing is a dashboard setting; MiniPay and MetaMask show one prompt), and the fee estimate for the completion plus a vote.

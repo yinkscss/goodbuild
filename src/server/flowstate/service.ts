@@ -19,6 +19,7 @@ import {
 } from "@/lib/flowstate/config";
 import { readGoodIdRoot } from "@/server/goodid";
 import { celoFees } from "@/server/gas-grant/grant";
+import { planReallocation, type Allocation } from "./plan";
 
 // GoodCash recipients a split vote may name when confirming: the earlier address (D158) and the current one (D214).
 const GOODCASH_RECIPIENTS = [
@@ -113,25 +114,14 @@ export async function flowstateStatus(
   };
 }
 
-export async function prepareFlowstateVote(
-  client: PublicClient,
-  wallet: Address,
-  additional: bigint,
-  opts: { goodBuildOnly?: boolean } = {},
-) {
-  const status = await flowstateStatus(client, wallet);
-  let plan: ReturnType<typeof planFlowstateSupport>;
-  try {
-    plan = planFlowstateSupport(status, additional, opts);
-  } catch (e) {
-    throw new FlowstateError((e as Error).message, 400);
-  }
+/** Simulates the vote, then prices it with the wallet's balance, so the route knows whether to cover the fee. */
+async function priceVote(client: PublicClient, wallet: Address, votes: Allocation[]) {
   const call = {
     account: wallet,
     address: FLOWSTATE_COUNCIL,
     abi: FLOWSTATE_ABI,
     functionName: "vote" as const,
-    args: [plan.votes] as const,
+    args: [votes] as const,
   };
   await client.simulateContract(call);
   const [estimatedGas, fees, balance] = await Promise.all([
@@ -145,17 +135,57 @@ export async function prepareFlowstateVote(
   const { maxFeePerGas, maxPriorityFeePerGas } = fees;
   const feeCapWei = gas * maxFeePerGas;
   return {
-    ...status,
-    additional: String(additional),
-    after: String(plan.after),
-    /** GoodCash's new total, or null when this vote goes to GoodBuildIt only (D158). */
-    partnerAfter: plan.partnerAfter === null ? null : String(plan.partnerAfter),
     gas: String(gas),
     maxFeePerGas: String(maxFeePerGas),
     maxPriorityFeePerGas: String(maxPriorityFeePerGas),
     feeCapWei: String(feeCapWei),
     /** The wallet can't cover the cap yet. The route tops it up from the gas grant before answering. */
     short: balance < feeCapWei,
+  };
+}
+
+/**
+ * The one-tap vote (D262): every point the wallet has goes to GoodBuildIt, and every other project on the ballot goes
+ * to 0, so someone whose points all sit elsewhere can still vote. The person's own wallet signs it.
+ */
+export async function prepareFlowstateMove(client: PublicClient, wallet: Address) {
+  const status = await flowstateStatus(client, wallet);
+  if (!status.verified) throw new FlowstateError("Verify with GoodDollar first.", 400);
+  if (!status.registered) throw new FlowstateError("Enable voting for your wallet first.", 400);
+  const [ballot, maxSpread] = await Promise.all([
+    client.readContract({ address: FLOWSTATE_COUNCIL, abi: FLOWSTATE_ABI, functionName: "getVotes", args: [wallet] }),
+    client.readContract({ address: FLOWSTATE_COUNCIL, abi: FLOWSTATE_ABI, functionName: "maxVotingSpread" }),
+  ]);
+  const plan = planReallocation({ power: BigInt(status.votingPower), current: [...ballot], goodcash: null, maxSpread });
+  if (plan.unchanged) throw new FlowstateError("All your votes are already with GoodBuild. Tap again to confirm them.");
+  return {
+    ...status,
+    votes: plan.votes.map((v) => ({ recipient: v.recipient, amount: String(v.amount) })),
+    ...(await priceVote(client, wallet, plan.votes)),
+  };
+}
+
+/** Adds free points only. Kept for pages opened before D262; the dialog now uses `prepareFlowstateMove`. */
+export async function prepareFlowstateVote(
+  client: PublicClient,
+  wallet: Address,
+  additional: bigint,
+  opts: { goodBuildOnly?: boolean } = {},
+) {
+  const status = await flowstateStatus(client, wallet);
+  let plan: ReturnType<typeof planFlowstateSupport>;
+  try {
+    plan = planFlowstateSupport(status, additional, opts);
+  } catch (e) {
+    throw new FlowstateError((e as Error).message, 400);
+  }
+  return {
+    ...status,
+    additional: String(additional),
+    after: String(plan.after),
+    /** GoodCash's new total, or null when this vote goes to GoodBuildIt only (D158). */
+    partnerAfter: plan.partnerAfter === null ? null : String(plan.partnerAfter),
+    ...(await priceVote(client, wallet, plan.votes)),
   };
 }
 
@@ -190,18 +220,15 @@ export async function confirmFlowstateVote(
   const decoded = decodeFunctionData({ abi: FLOWSTATE_ABI, data: tx.input });
   if (decoded.functionName !== "vote" || !decoded.args)
     throw new FlowstateError("This transaction does not vote for GoodBuildIt.");
-  // GoodBuildIt alone, or GoodBuildIt then GoodCash (D158). Nothing else counts as our vote.
-  const votes = decoded.args[0];
-  const ours = votes[0];
-  const partner = votes[1];
+  // Points for GoodBuildIt once, and nobody else except GoodCash (the old split, D158). Entries at 0 only take points
+  // off other projects (D262), so they may sit anywhere in the list.
+  const giving = decoded.args[0].filter((v) => v.amount > BigInt(0));
+  const toUs = giving.filter((v) => v.recipient.toLowerCase() === GOODBUILDIT_RECIPIENT);
+  const [ours] = toUs;
   if (
-    votes.length < 1 ||
-    votes.length > 2 ||
-    ours.recipient.toLowerCase() !== GOODBUILDIT_RECIPIENT ||
-    ours.amount <= BigInt(0) ||
-    (partner &&
-      (!GOODCASH_RECIPIENTS.includes(partner.recipient.toLowerCase()) ||
-        partner.amount <= BigInt(0)))
+    toUs.length !== 1 ||
+    giving.length > 2 ||
+    giving.some((v) => v !== ours && !GOODCASH_RECIPIENTS.includes(v.recipient.toLowerCase()))
   )
     throw new FlowstateError(
       "This transaction does not contain the expected GoodBuildIt vote.",

@@ -102,6 +102,18 @@ export function planFlowstateSupport(
   return { after, partnerAfter, votes };
 }
 
+/**
+ * The `vote` arguments for a whole-ballot move (D262), checked in the browser before the wallet is asked: exactly one
+ * entry gives points, to GoodBuildIt, and every other entry only takes a project down to 0.
+ */
+export function flowstateMoveArgs(entries: readonly { recipient: string; amount: string }[]) {
+  const votes = entries.map((e) => ({ recipient: e.recipient as `0x${string}`, amount: BigInt(e.amount) }));
+  const giving = votes.filter((v) => v.amount !== BigInt(0));
+  if (giving.length !== 1 || giving[0].recipient.toLowerCase() !== GOODBUILDIT_RECIPIENT || giving[0].amount < BigInt(0))
+    throw new Error("We couldn’t prepare your vote. Please try again.");
+  return votes;
+}
+
 /** The `vote` arguments for a plan the server priced, built only from the two pinned recipients. */
 export function flowstateVoteArgs(after: string, partnerAfter: string | null) {
   const votes: { recipient: `0x${string}`; amount: bigint }[] = [

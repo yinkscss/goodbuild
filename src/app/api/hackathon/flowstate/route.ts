@@ -13,6 +13,7 @@ import { publicClientFor } from "@/server/deploy/service";
 import { FLOWSTATE_CHAIN_ID } from "@/lib/flowstate/config";
 import {
   flowstateStatus,
+  prepareFlowstateMove,
   prepareFlowstateVote,
   confirmFlowstateVote,
   confirmExistingFlowstateSupport,
@@ -49,6 +50,8 @@ const bodySchema = z.discriminatedUnion("action", [
     /** The free-credits vote (D231): every point to GoodBuildIt, none to GoodCash. */
     goodBuildOnly: z.boolean().optional(),
   }),
+  /** The one-tap vote (D262): all of the wallet's points to GoodBuildIt, other projects to 0. */
+  z.object({ action: z.literal("move_all") }),
   z.object({ action: z.literal("existing") }),
   z.object({
     action: z.literal("confirm"),
@@ -106,16 +109,19 @@ export async function POST(request: Request) {
     const db = await getDb();
     // Any signed-in wallet can vote (D126): no email or hackathon signup needed.
     await db.insert(flowstateVoters).values({ userId: s.user.id }).onConflictDoNothing();
-    if (body.data.action === "prepare") {
-      const additional = BigInt(body.data.additional);
-      const plan = { goodBuildOnly: body.data.goodBuildOnly === true };
-      let review = await prepareFlowstateVote(client, wallet, additional, plan);
+    if (body.data.action === "prepare" || body.data.action === "move_all") {
+      const input = body.data;
+      const prepare = () =>
+        input.action === "move_all"
+          ? prepareFlowstateMove(client, wallet)
+          : prepareFlowstateVote(client, wallet, BigInt(input.additional), { goodBuildOnly: input.goodBuildOnly === true });
+      let review = await prepare();
       let gasGrant: { amountWei: string; txHash: string } | undefined;
       if (review.short) {
         // Only someone who can vote right now gets here: verified, registered, with points to give.
         const grant = await ensureGas(db, s.user, BigInt(review.feeCapWei), "hackathon_vote", gasGrantDeps());
         if (grant.kind === "granted") gasGrant = { amountWei: String(grant.amountWei), txHash: grant.txHash };
-        review = await prepareFlowstateVote(client, wallet, additional, plan);
+        review = await prepare();
         if (review.short)
           throw new FlowstateError(
             "Your wallet still needs a little CELO for the network fee. Please wait a minute and review your vote again. No votes or credits have been spent.",

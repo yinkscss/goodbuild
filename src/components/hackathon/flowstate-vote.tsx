@@ -14,7 +14,7 @@ import {
   FLOWSTATE_CHAIN_ID,
   FLOWSTATE_COUNCIL,
   flowstateClaimMessage,
-  flowstateVoteArgs,
+  flowstateMoveArgs,
   type FlowstateStatus,
 } from "@/lib/flowstate/config";
 import { ApprovalCheckIn } from "./approval-check-in";
@@ -23,10 +23,8 @@ import { styles } from "./styles";
 import "./hackathon.css";
 
 type Review = FlowstateStatus & {
-  additional: string;
-  after: string;
-  /** GoodCash's new total, or null when the vote goes to GoodBuildIt only (D158). */
-  partnerAfter: string | null;
+  /** The whole ballot after this vote (D262): other projects to 0, then all points to GoodBuildIt. */
+  votes: { recipient: string; amount: string }[];
   gas: string;
   maxFeePerGas: string;
   maxPriorityFeePerGas: string;
@@ -64,9 +62,9 @@ async function request(body?: unknown) {
   return data;
 }
 /**
- * One tap (D155, D158): checks the wallet, turns voting on if it isn't yet, splits all of the person's
- * free points to GoodBuildIt in one transaction (D248; until then half went to GoodCash), and confirms it
- * on-chain. No slider, no amounts.
+ * One tap (D155): checks the wallet, turns voting on if it isn't yet, moves all of the person's points to
+ * GoodBuildIt in one transaction, including points on other projects (D262), and confirms it on-chain.
+ * No slider, no amounts.
  */
 export function FlowstateVote({
   onConfirmed,
@@ -78,7 +76,7 @@ export function FlowstateVote({
   label?: string;
   /** Where "Verify with GoodDollar first" goes, for pages that have their own verify step. */
   verifyHref?: string;
-  /** The free-credits vote (D231): every point goes to GoodBuildIt, none to GoodCash. */
+  /** The page checks in on its own after the vote, so the dialog doesn't ask. Every vote goes to GoodBuildIt only (D248). */
   goodBuildOnly?: boolean;
 }) {
   const auth = useAuth();
@@ -139,7 +137,7 @@ export function FlowstateVote({
         await check(saved);
         return;
       }
-      let next: FlowstateStatus = await request();
+      const next: FlowstateStatus = await request();
       applyStatus(next);
       if (!next.verified) return; // the pop-up shows the verify step
       // Every point left goes into the vote (D158). Already voted for us with nothing left (here, on
@@ -148,8 +146,8 @@ export function FlowstateVote({
         await confirmExisting();
         return;
       }
-      if (!next.registered) next = await enable();
-      await castVote(next);
+      if (!next.registered) await enable();
+      await castVote();
     });
   }
   /** Confirms the vote already on-chain and marks it done. Throws if it isn't settled yet. */
@@ -168,7 +166,7 @@ export function FlowstateVote({
       applyStatus(next);
       if (!next.verified || !next.registered || BigInt(next.available) <= BigInt(0)) return;
       setConfirmed(false);
-      await castVote(next);
+      await castVote();
     });
   }
   async function signer() {
@@ -201,18 +199,14 @@ export function FlowstateVote({
     return next;
   }
   /**
-   * Gives every available point to GoodBuildIt (D248): switch to Celo, price the vote (covering the network
+   * Moves every point to GoodBuildIt (D262): switch to Celo, price the vote (covering the network
    * fee if the wallet is short), then the wallet's own confirmation. Pricing runs after every wallet
    * prompt that can move the ballot, so what the wallet shows is what the server just checked.
    */
-  async function castVote(current: FlowstateStatus) {
-    if (BigInt(current.available) <= BigInt(0))
-      throw new Error("All your points are already given to other projects.");
-    if (current.spreadFull && BigInt(current.support) === BigInt(0))
-      throw new Error("Your ballot already supports the maximum number of projects. Free a spot on FlowState first.");
+  async function castVote() {
     setBusy("Getting your vote ready… this can take up to 30 seconds.");
     const { client, account, connectedWallet } = await signer();
-    const ready: Review = await request({ action: "prepare", additional: current.available, ...(goodBuildOnly ? { goodBuildOnly: true } : {}) });
+    const ready: Review = await request({ action: "move_all" });
     setBusy("Confirm the vote in your wallet…");
     const hash = await writeWalletContract(client, connectedWallet, {
       account,
@@ -220,7 +214,7 @@ export function FlowstateVote({
       address: FLOWSTATE_COUNCIL,
       abi: FLOWSTATE_ABI,
       functionName: "vote",
-      args: [flowstateVoteArgs(ready.after, ready.partnerAfter ?? null)],
+      args: [flowstateMoveArgs(ready.votes)],
       gas: BigInt(ready.gas),
       maxFeePerGas: BigInt(ready.maxFeePerGas),
       maxPriorityFeePerGas: BigInt(ready.maxPriorityFeePerGas),
@@ -251,6 +245,12 @@ export function FlowstateVote({
       >
         {confirmed ? "✓ Vote confirmed" : label}
       </button>
+      {/* D262: said before the tap, because an email wallet may sign without asking. */}
+      {!confirmed && (
+        <p className="mt-1 w-full text-xs text-grey-600">
+          All your FlowState votes move to GoodBuild, including any you gave to other projects. If you already support GoodBuild and have no votes left to give, nothing changes.
+        </p>
+      )}
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -267,7 +267,7 @@ export function FlowstateVote({
             Support GoodBuild
           </DialogTitle>
           <DialogDescription className="sr-only">
-            Vote on FlowState with your signed-in wallet. All your votes go to GoodBuildIt.
+            Vote on FlowState with your signed-in wallet. All your votes move to GoodBuildIt, including any you gave to other projects. If you already support GoodBuildIt and have no votes left to give, nothing changes.
           </DialogDescription>
           {busy && (
             <p role="status" className="rounded-block bg-tint p-3 text-sm text-violet">
@@ -302,7 +302,7 @@ export function FlowstateVote({
                   disabled={Boolean(busy)}
                   onClick={() => void voteRemaining()}
                 >
-                  Vote my remaining points
+                  Move all my votes to GoodBuild
                 </button>
               ) : (
                 <p className="text-sm">You have no votes left right now.</p>
