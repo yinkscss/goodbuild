@@ -90,7 +90,7 @@ export function AdminPayouts() {
     setBusy(true); setError(""); setSwept("");
     try {
       await call("/api/ambassador/admin", { action: "pay_waiting" });
-      setSwept("Paying now. Each friend lands in a minute or so; anyone over today's limits is paid on a later day.");
+      setSwept("Paying now, a few seconds each. If the rewards wallet runs short it stops; top up and press again. Nobody is paid twice.");
       await load();
     } catch (e) { setError((e as Error).message); }
     finally { setBusy(false); }
@@ -104,7 +104,7 @@ export function AdminPayouts() {
     {error && <p role="alert" className="text-sm text-danger">{error}</p>}
     <section className="rounded-card bg-surface p-5 shadow-card">
       <h2 className="text-lg font-bold">Referral pay is automatic</h2>
-      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. Don&apos;t send G$ by hand for any request that isn&apos;t accepted yet. Requests you already accepted still need you to finish them at the old amount.</p>
+      <p className="my-2 text-sm">Each friend who finishes the steps pays their inviter in G$ from the rewards wallet. While friend pay is paused, the button below still pays what people already earned. It uses money in the wallet before the next reward bank opens, so top that up after. An open bank is never touched. Don&apos;t send G$ by hand for any request that isn&apos;t accepted yet. Requests you already accepted still need you to finish them at the old amount.</p>
       <button className={primary} disabled={busy} onClick={() => void payWaiting()}>Pay waiting referrals</button>
       {swept && <p role="status" className="mt-2 text-sm">{swept}</p>}
     </section>

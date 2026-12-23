@@ -3067,3 +3067,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Not changed:** someone who already supports GoodBuildIt and has no free points is confirmed without a new vote, so their other votes stay. Pages opened before the deploy still use the old request (free points only).
 - **Checked on Celo (read-only, 22 Dec):** 15 of 15 real ballots with every point on other projects passed a simulated move. Of 141 recent voters with points on other projects, the 137 who were stuck (no free points, nothing for us) all fit the 0.3 CELO fee cover. Two with 5 and 10 other projects need 0.35 and 0.62 CELO, so they must hold some CELO themselves; the cover was not raised.
 - **For the owner:** this also takes votes off GoodCash and GoodDrops, which D248 had left alone. The GoodDrops founder asked that votes given to other projects not be moved (Q-GD1).
+
+### D263. The owner's button pays friend rewards already owed while friend pay stays paused (23 Dec 2026; extends D217, D260, D261)
+**Decided by:** owner ("I've sent the referrals money. Distribute it."). The method is Claude's.
+- **Why:** D260's pause also stopped "Pay waiting referrals", and D261's pay-back sends the older ₦100s first, at 20,000 G$ a day, so money sent for referrals couldn't reach them.
+- **What:** the button on `/home/referrals/admin` pays every friend earned before the pause (126 friends, ₦37,800 on 23 Dec). New friends still earn nothing, and a person opening their own referrals page still triggers nothing while paused.
+- **Kept:** one payment per friend ever, 10 friends an inviter a day, and an open bank or unsent shares are never touched. It does go before a bank that hasn't opened (the owner sent the money for this), so the next bank may need a top-up. The automatic pay-back still leaves the next bank alone. A short wallet stops the run; pressing again carries on.
+- **Side effect:** these payments count toward the day's 20,000 G$ of older rewards, so the ₦100s wait until the next day.

@@ -115,4 +115,21 @@ describe("automatic referral pay (D217)", () => {
     expect(still.status).toBe("processing");
     expect(await db.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, referralPayKey(b.ids[0])))).toHaveLength(0);
   });
+
+  it("pays what is already owed while friend pay is paused, only from the owner's button, and never twice (D263)", async () => {
+    const { a } = await inviterWith(3);
+    const paused = deps({ REFERRAL_PAY_DAY_FRIENDS: "0" });
+    expect(await sweepReferralPay(db, paused, { userId: a.id })).toMatchObject({ paid: 0, reason: "referral_day_total" });
+    expect(await sweepReferralPay(db, paused, { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 3, waiting: 0 });
+    expect(await sweepReferralPay(db, paused, { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 0, waiting: 0 });
+    expect(await db.select().from(dailyRewards).where(eq(dailyRewards.kind, "referral"))).toHaveLength(3);
+  });
+
+  it("the owner's button stops at a short wallet and leaves the rest owed (D263)", async () => {
+    await inviterWith(3);
+    const paused = deps({ REFERRAL_PAY_DAY_FRIENDS: "0" });
+    paused.chain.balances = async () => ({ gdWei: BigInt(1), celoWei: BigInt(10) ** BigInt(19) });
+    expect(await sweepReferralPay(db, paused, { limit: 200, alreadyOwed: true })).toMatchObject({ paid: 0, waiting: 3, reason: "wallet_low" });
+    expect(paused.chain.sent).toHaveLength(0);
+  });
 });
