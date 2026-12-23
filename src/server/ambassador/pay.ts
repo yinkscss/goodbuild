@@ -42,7 +42,7 @@ export const REFERRAL_KIND = "referral";
 export const referralPayKey = (earningId: string) => `referral-pay:${earningId}`;
 const LIVE = ["claimed", "signed", "confirmed", "needs_review"];
 /** Reasons a payment waits; the sweep stops at one that holds for everyone, and skips past one that holds for one person. */
-const STOPS_ALL = new Set(["rewards_off", "no_rewards_key", "no_price", "referral_day_total", "referral_budget"]);
+const STOPS_ALL = new Set(["wallet_low", "rewards_off", "no_rewards_key", "no_price", "referral_day_total", "referral_budget"]);
 
 /** Pay one earning, if it is still owed. Safe to call twice or at once: the second call returns the first one's payment. */
 export async function payReferral(db: Db, earningId: string, deps: PayDeps, opts: { payback?: boolean } = {}): Promise<PayResult & { naira: number }> {
@@ -126,8 +126,11 @@ export async function owed(db: Db, userId: string | undefined, limit: number) {
     .limit(limit);
 }
 
-/** Pay what is owed, for one inviter or everyone. Stops early when a limit holds for everyone. Never throws. Slow: each payment waits for Celo. */
-export async function sweepReferralPay(db: Db, deps: PayDeps, opts: { userId?: string; limit?: number } = {}): Promise<{ paid: number; waiting: number; reason?: string }> {
+/**
+ * Pay what is owed, for one inviter or everyone. Stops early when a limit holds for everyone. Never throws. Slow: each payment waits for Celo.
+ * `alreadyOwed` is the owner's button (D263): pay friends earned before the pause, while friend pay itself stays paused.
+ */
+export async function sweepReferralPay(db: Db, deps: PayDeps, opts: { userId?: string; limit?: number; alreadyOwed?: boolean } = {}): Promise<{ paid: number; waiting: number; reason?: string }> {
   let paid = 0;
   let reason: string | undefined;
   try {
@@ -136,7 +139,7 @@ export async function sweepReferralPay(db: Db, deps: PayDeps, opts: { userId?: s
     const fullUp = new Set<string>();
     for (const r of rows) {
       if (fullUp.has(r.userId)) continue;
-      const res = await payReferral(db, r.id, deps);
+      const res = await payReferral(db, r.id, deps, { payback: opts.alreadyOwed });
       if (res.status !== "skipped") paid++;
       else if (res.reason === "referral_daily_max") fullUp.add(r.userId);
       else if (res.reason && STOPS_ALL.has(res.reason)) {
