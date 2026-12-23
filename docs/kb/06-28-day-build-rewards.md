@@ -4,9 +4,18 @@
 A daily challenge on GoodBuildIt. Each day you build and put a small app on Celo in a few taps, and you earn G$ for every day of your streak. Find it on the Home page or at goodbuildit.xyz/home/daily.
 
 ## How much do I earn each day? (the daily reward bank)
-Rewards come from one daily reward bank. The team decides how much G$ goes in, and you see the amount in the app before you build. Everyone who finishes a build between 1:00 and 2:30 p.m. Nigeria time shares it equally, up to ₦500 each. The more people build, the smaller each share. A new builder and someone on a long streak get the same.
+Rewards come from one daily reward bank. The team decides how much G$ goes in, and you see the amount in the app before you build. Everyone who finishes a build between 1:00 and 2:30 p.m. Nigeria time shares it, up to ₦500 each. The more people build, the smaller each share. Longer streaks get a bigger share.
 
 Nobody can say your exact share before 2:30 p.m., because it depends on how many people build that day.
+
+## What are streak levels?
+Every 7 days of streak moves you up a level, and a higher level gets more of the day's reward bank:
+- Level 1, days 1 to 6: one share.
+- Level 2, days 7 to 13: one and a half times a Level 1 share.
+- Level 3, days 14 to 20: twice a Level 1 share.
+- Level 4, day 21 until you finish the 28 days: two and a half times a Level 1 share.
+
+The streak you already have counts. If you miss a day, your streak starts again and you go back to Level 1. A build outside 1:00 to 2:30 p.m. keeps your streak and level but has no share that day. The app shows your level and how many days are left to the next one. Nobody can promise an amount: when more people reach high levels, the same bank is split into more parts.
 
 ## When do I have to build to get a share?
 Finish your build between 1:00 and 2:30 p.m. Nigeria time. What counts is when your build lands on Celo, not when you start it, so start a few minutes early. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets. You don't need to claim anything.

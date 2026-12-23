@@ -18,7 +18,7 @@ import { sweepReferralPay } from "@/server/ambassador/pay";
 vi.mock("server-only", () => ({}));
 
 import { bankFunding, bankTick, fundingMessage, payBack, payShares, setBank } from "./bank";
-import { bankFor, bankView, bankSettings, setAside } from "./bank-store";
+import { bankFor, bankView, bankSettings, lastLevelCounts, setAside } from "./bank-store";
 import { payBonus } from "./bonus";
 import { dailySettings } from "./rules";
 import { dailyStatus, payDay, releaseGrowDays, repayAllHeld } from "./service";
@@ -87,8 +87,8 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     return { ...u, root };
   }
   type P = Awaited<ReturnType<typeof person>>;
-  async function build(p: P, finishedAt = at(DAY, "12:30:00"), gdDay = DAY) {
-    const [c] = await db.insert(dailyCompletions).values({ userId: p.id, root: p.root, gdDay, day: 3, wallet: p.wallet, txHash: hash(), streak: 5, finishedAt }).returning();
+  async function build(p: P, finishedAt = at(DAY, "12:30:00"), gdDay = DAY, streak = 5) {
+    const [c] = await db.insert(dailyCompletions).values({ userId: p.id, root: p.root, gdDay, day: 3, wallet: p.wallet, txHash: hash(), streak, finishedAt }).returning();
     return c;
   }
   const row = async (completionId: string) => (await db.select().from(dailyRewards).where(eq(dailyRewards.completionId, completionId)))[0];
@@ -409,6 +409,76 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     // Nobody was paid twice.
     expect(new Set(sent.filter((x) => x.gd === 3000).map((x) => x.to)).size).toBe(30);
   }, 60_000);
+
+  it("shares by streak level, with 23 Dec 2026's real builders (D264)", async () => {
+    await start(150_000);
+    gd = BigInt(150_000) * E18;
+    await tick(at(DAY, "12:00:30"));
+    // Streak: how many built on time that day with it.
+    const real: Record<number, number> = { 1: 8, 2: 4, 3: 8, 4: 14, 5: 5, 6: 4, 7: 9, 8: 10, 9: 4, 10: 2, 11: 2, 13: 3, 14: 1, 15: 2, 16: 1, 17: 20, 18: 9, 19: 1 };
+    const by = new Map<string, number>();
+    for (const [streak, count] of Object.entries(real)) for (let i = 0; i < count; i++) by.set((await build(await person(), at(DAY, "12:30:00"), DAY, Number(streak))).id, Number(streak));
+    for (let i = 0; i < 7; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    // 43 x 2 + 30 x 3 + 34 x 4 half parts.
+    expect(await bankFor(db, DAY)).toMatchObject({ state: "split", levels: true, builders: 107, halfParts: 312, shareGd: 961, rolloverGd: 0 });
+    const rows = await db.select().from(dailyRewards).where(eq(dailyRewards.gdDay, DAY));
+    expect(rows).toHaveLength(107);
+    for (const r of rows) {
+      const streak = by.get(r.completionId!)!;
+      expect(r.status).toBe("confirmed");
+      expect(Number(BigInt(r.amountWei) / E18)).toBe(streak < 7 ? 961 : streak < 14 ? 1442 : 1923);
+    }
+    const total = sent.reduce((sum, x) => sum + x.gd, 0);
+    expect(total).toBeLessThanOrEqual(150_000);
+    expect(total).toBeGreaterThan(149_800);
+    expect(await lastLevelCounts(db, dailySettings(ENV))).toEqual([43, 30, 34, 0]);
+  }, 60_000);
+
+  it("never changes the rules of a bank that was already open, and gives a late build its own level's share (D264)", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    await db.update(dailyBanks).set({ levels: false });
+    const [a, b] = [await build(await person()), await build(await person(), at(DAY, "12:30:00"), DAY, 21)];
+    for (let i = 0; i < 38; i++) await build(await person(), at(DAY, "12:30:00"), DAY, 14);
+    for (let i = 0; i < 3; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    expect([(await row(a.id)).amountWei, (await row(b.id)).amountWei]).toEqual([(BigInt(2500) * E18).toString(), (BigInt(2500) * E18).toString()]);
+    gd = BigInt(100_000) * E18;
+    await tick(at(NEXT, "12:00:30"));
+    for (let i = 0; i < 50; i++) await build(await person(), at(NEXT, "12:30:00"), NEXT, i < 25 ? 1 : 21);
+    for (let i = 0; i < 4; i++) await tick(at(NEXT, `13:${40 + i}:00`));
+    // 25 x 2 + 25 x 5 half parts = 175.
+    expect(await bankFor(db, NEXT)).toMatchObject({ halfParts: 175, shareGd: 1142 });
+    const late = await build(await person(), at(NEXT, "13:29:50"), NEXT, 21);
+    await payDay(db, late.id, deps(at(NEXT, "13:50:00")));
+    expect(await row(late.id)).toMatchObject({ error: "bank_late", amountWei: (BigInt(2857) * E18).toString() });
+  }, 60_000);
+
+  it("limits every level to \u20a6500 and rolls the rest over (D264)", async () => {
+    await start();
+    await tick(at(DAY, "12:00:30"));
+    for (let i = 0; i < 10; i++) await build(await person(), at(DAY, "12:30:00"), DAY, 21);
+    await tick(at(DAY, "13:40:00"));
+    expect(new Set(sent.map((x) => x.gd))).toEqual(new Set([3209]));
+    expect((await bankFor(db, DAY))!.rolloverGd).toBe(100_000 - 32_090);
+  });
+
+  it("shows a person their own level and share, before and after their build (D264)", async () => {
+    await start();
+    const p = await person();
+    await build(p, at("2027-01-08", "12:30:00"), "2027-01-08", 5);
+    // The evening before, today's build still to do: tomorrow would be day 7.
+    expect((await dailyStatus(db, p.id, at("2027-01-09", "23:30:00"), ENV)).bank).toMatchObject({ phase: "before", gdDay: DAY, level: { level: 2, streak: 7, daysToNext: 7 } });
+    await build(p, at("2027-01-09", "12:30:00"), "2027-01-09", 6);
+    await tick(at(DAY, "12:00:30"));
+    for (let i = 0; i < 41; i++) await build(await person(), at(DAY, "12:10:00"));
+    // 41 x 2 half parts and this person's 3.
+    const open = (await dailyStatus(db, p.id, at(DAY, "12:35:00"), ENV)).bank!;
+    expect(open).toMatchObject({ mine: "none", shareGd: 3209, level: { level: 2, streak: 7 } });
+    await build(p, at(DAY, "12:36:00"), DAY, 7);
+    expect((await dailyStatus(db, p.id, at(DAY, "12:37:00"), ENV)).bank).toMatchObject({ mine: "in", shareGd: open.shareGd, level: { level: 2, streak: 7 } });
+    for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${40 + i}:00`));
+    expect((await dailyStatus(db, p.id, at(DAY, "14:00:00"), ENV)).bank).toMatchObject({ mine: "paid", shareGd: open.shareGd });
+  });
 
   it("keeps the settings to one row", async () => {
     await start();

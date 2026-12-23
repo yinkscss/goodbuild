@@ -3,6 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 
+import { LEVEL_DAYS, LEVEL_WORDS } from "@/lib/streak-levels";
 import { cn } from "@/lib/utils";
 import { useNow, windowWords } from "./reward-window";
 import { gd, naira, type DailyStatusJson } from "./use-daily";
@@ -33,10 +34,10 @@ export function bankWords(b: BankJson, now: number): BankWords {
   if (phase === "none")
     return { icon: "sorry", title: "No reward bank today", big: "0 G$", small: "We're refilling it", note: "You can still build, and your streak still counts. We'll show the next bank here as soon as it's filled." };
   if (phase === "before") {
-    const last = b.lastShareNaira ? ` Last time each person got ${naira(b.lastShareNaira)}.` : "";
+    const last = b.lastShareNaira ? ` ${b.level ? `At your level, the last share was ${naira(b.lastShareNaira)}` : `Last time each person got ${naira(b.lastShareNaira)}`}.` : "";
     return b.amountGd > 0
-      ? { icon: "window", title: "Next reward bank", big: gd(b.amountGd), small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get an equal share.${last}` }
-      : { icon: "window", title: "Next reward bank", big: "Filling up", small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get an equal share. The amount shows here before you start.${last}` };
+      ? { icon: "window", title: "Next reward bank", big: gd(b.amountGd), small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get your share.${last}` }
+      : { icon: "window", title: "Next reward bank", big: "Filling up", small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get your share. The amount shows here before you start.${last}` };
   }
   if (phase === "shared") {
     const all = `${people(b.builders)} shared ${gd(b.amountGd)} today.`;
@@ -44,7 +45,7 @@ export function bankWords(b: BankJson, now: number): BankWords {
     if (b.mine === "sending") return { icon: "stipend", title: "Your share is on its way", big: naira(b.shareNaira), small: `${gd(b.shareGd)} to your wallet`, note: `${all} It can take a little while to reach everyone.` };
     if (b.mine === "friends") return { icon: "stipend", title: "Your share is saved", big: naira(b.shareNaira), small: `${gd(b.shareGd)} set aside for you`, note: "It's sent once enough verified friends join your apps." };
     if (b.mine === "outside") return { icon: "streak", title: "Your streak counts", big: "Built today", small: "Today's bank was already shared", note: `Finish your next build ${when} to get a share.` };
-    return { icon: "window", title: "Today's bank is shared", big: `${naira(b.shareNaira)} each`, small: `${people(b.builders)} got a share`, note: `You can still build to keep your streak. For a share, finish ${when} tomorrow.` };
+    return { icon: "window", title: "Today's bank is shared", big: b.levelNaira ? gd(b.amountGd) : `${naira(b.shareNaira)} each`, small: `${people(b.builders)} got a share`, note: `You can still build to keep your streak. For a share, finish ${when} tomorrow.` };
   }
   const waiting = b.mine === "friends" ? "Your share is set aside at 2:30 p.m. and sent once enough verified friends join your apps." : "Your final share is set at 2:30 p.m. and sent to your wallet.";
   if (phase === "sharing")
@@ -57,7 +58,24 @@ export function bankWords(b: BankJson, now: number): BankWords {
     title: "Today's reward bank",
     big: gd(b.amountGd),
     small: `Open now, ${minutes(Date.parse(b.closesAt) - now)} minutes left`,
-    note: b.builders > 0 ? `${people(b.builders)} sharing it so far. About ${naira(b.shareNaira)} each if you join now. This goes down as more people build.` : `Be the first in. It's shared equally by everyone who finishes by 2:30 p.m.`,
+    note: b.builders > 0 ? `${people(b.builders)} sharing it so far. About ${naira(b.shareNaira)} ${b.level ? "for you" : "each"} if you join now. This goes down as more people build.` : `Be the first in. It's shared by everyone who finishes by 2:30 p.m.`,
+  };
+}
+
+/** The streak level strip (D264): where this person is, and what the next level brings. */
+export function levelWords(b: BankJson): { title: string; filled: number; note: string } | null {
+  if (!b.level || b.phase === "none") return null;
+  const { level, streak, daysToNext } = b.level;
+  const built = b.mine !== "none";
+  const reached = streak > 0 && streak % LEVEL_DAYS === 0 && streak <= LEVEL_DAYS * 3;
+  const filled = streak % LEVEL_DAYS || (streak > 0 ? LEVEL_DAYS : 0);
+  const gets = level > 1 ? `You get ${LEVEL_WORDS[level - 1]}.` : "";
+  const next = daysToNext === null ? "That's the top level." : `${daysToNext} more ${daysToNext === 1 ? "day" : "days"} in a row to Level ${level + 1}, which gets ${LEVEL_WORDS[level]}.`;
+  return {
+    title: reached ? (built ? `You reached Level ${level}` : `Your next build takes you to Level ${level}`) : `Level ${level}, day ${streak} of your streak${built ? "" : " with your next build"}`,
+    // Only days really built are filled in.
+    filled: built ? filled : filled - 1,
+    note: [gets, next, level > 1 ? "Miss a day and you start again at Level 1." : ""].filter(Boolean).join(" "),
   };
 }
 
@@ -81,6 +99,7 @@ export function RewardBankCard({ status, className, onRefresh }: { status: Pick<
   }, [live]);
   if (!b) return null;
   const w = bankWords(b, now);
+  const level = levelWords(b);
   const span = Date.parse(b.closesAt) - Date.parse(b.opensAt);
   const left = Math.min(100, Math.max(0, ((Date.parse(b.closesAt) - now) / span) * 100));
   return (
@@ -103,6 +122,17 @@ export function RewardBankCard({ status, className, onRefresh }: { status: Pick<
       <p className="rounded-[14px] bg-tint px-3.5 py-3 text-sm" aria-live="polite">
         {w.note}
       </p>
+      {level && (
+        <div className="grid min-w-0 gap-2">
+          <p className="text-sm font-semibold">{level.title}</p>
+          <div className="grid grid-cols-7 gap-1" aria-hidden>
+            {Array.from({ length: LEVEL_DAYS }, (_, i) => (
+              <span key={i} className={cn("h-2 rounded-full", i < level.filled ? "bg-pink" : "bg-tint")} />
+            ))}
+          </div>
+          <p className="text-xs text-grey-600">{level.note}</p>
+        </div>
+      )}
       {Boolean(status.owedNaira) && <p className="text-xs text-grey-600">{naira(status.owedNaira!)} from earlier days is saved for you. It&apos;s sent separately, a few people each day.</p>}
     </section>
   );

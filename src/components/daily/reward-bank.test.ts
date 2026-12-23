@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bankWords, type BankJson } from "./reward-bank";
+import { bankWords, levelWords, type BankJson } from "./reward-bank";
 import { rewardLine } from "./reward-window";
 
 const opensAt = "2027-01-10T12:00:00.000Z";
@@ -28,5 +28,18 @@ describe("the reward bank's words (D261)", () => {
     const after = Date.parse(closesAt) + 1_000;
     expect(all(bank({}), after)).not.toMatch(/Open now|if you join/);
     expect(all(bank({}), after)).toContain("between 1:00 and 2:30 p.m.");
+  });
+
+  it("shows the level, the days left and never a day that isn't built yet (D264)", () => {
+    const at = (streak: number, level: number, daysToNext: number | null, mine: BankJson["mine"] = "in") => levelWords(bank({ level: { level, streak, daysToNext }, mine }))!;
+    expect(at(5, 1, 2)).toMatchObject({ title: "Level 1, day 5 of your streak", filled: 5 });
+    expect(at(5, 1, 2).note).toBe("2 more days in a row to Level 2, which gets one and a half times a Level 1 share.");
+    expect(at(5, 1, 2, "none")).toMatchObject({ title: "Level 1, day 5 of your streak with your next build", filled: 4 });
+    expect(at(7, 2, 7)).toMatchObject({ title: "You reached Level 2", filled: 7 });
+    expect(at(7, 2, 7, "none")).toMatchObject({ title: "Your next build takes you to Level 2", filled: 6 });
+    expect(at(8, 2, 6)).toMatchObject({ filled: 1 });
+    expect(at(28, 4, null)).toMatchObject({ title: "Level 4, day 28 of your streak", filled: 7 });
+    expect(at(28, 4, null).note).toContain("That's the top level.");
+    expect(levelWords(bank({ level: null }))).toBeNull();
   });
 });

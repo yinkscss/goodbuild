@@ -4,6 +4,8 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 
+import { LEVEL_HALF_PARTS } from "@/lib/streak-levels";
+
 export interface FundingJson {
   bankDay: string | null;
   bankGd: number;
@@ -23,16 +25,17 @@ const n = (v: number) => Math.round(v).toLocaleString("en-US");
 const row = "flex min-w-0 items-baseline justify-between gap-3 text-sm";
 
 /** The daily reward bank's one number and one button (D261), with exactly what to add to the rewards wallet. */
-export function BankForm({ started, bankGd, funding, price, capNaira }: { started: boolean; bankGd: number; funding: FundingJson | null; price: number | null; capNaira: number }) {
+export function BankForm({ started, bankGd, funding, price, capNaira, levelCounts = null }: { started: boolean; bankGd: number; funding: FundingJson | null; price: number | null; capNaira: number; levelCounts?: number[] | null }) {
   const router = useRouter();
   const [text, setText] = React.useState(n(bankGd));
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<{ ok: boolean; text: string } | null>(null);
   const amount = Number(text.replace(/[^\d]/g, ""));
-  const builders = Math.max(1, funding?.builders ?? 110);
   // What changes while typing is only the bank; the rest of the need is the server's.
   const add = funding ? Math.max(0, funding.heldGd + funding.sharesGd + funding.paybackGd + amount + (funding.bankGd - bankGd > 0 ? funding.bankGd - bankGd : 0) - funding.walletGd) : null;
-  const each = price ? Math.min(capNaira, (amount / builders) * price) : null;
+  // What each streak level would get (D264) with the last bank's builders.
+  const parts = levelCounts ? levelCounts.reduce((sum, count, i) => sum + count * LEVEL_HALF_PARTS[i], 0) : 0;
+  const each = price && parts ? LEVEL_HALF_PARTS.map((w) => Math.min(capNaira, ((amount * w) / parts) * price)) : null;
 
   async function save() {
     setBusy(true);
@@ -62,7 +65,7 @@ export function BankForm({ started, bankGd, funding, price, capNaira }: { starte
         />
       </label>
       <dl className="grid gap-2">
-        {each !== null && <div className={row}><dt className="text-grey-600">With {n(builders)} builders</dt><dd className="font-semibold">about ₦{n(each)} each</dd></div>}
+        {each?.map((naira, i) => <div key={i} className={row}><dt className="text-grey-600">Level {i + 1}, {n(levelCounts![i])} last time</dt><dd className="font-semibold">about ₦{n(naira)} each</dd></div>)}
         {funding && (
           <>
             {funding.heldPeople > 0 && <div className={row}><dt className="text-grey-600">{n(funding.heldPeople)} people paid first</dt><dd className="font-semibold">{n(funding.heldGd)} G$</dd></div>}

@@ -6,6 +6,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - `prepareFlowstateMove` and `confirmFlowstateVote` in `src/server/flowstate/service.ts`, `plan.ts` (shared planner), `move_all` in `/api/hackathon/flowstate`, `flowstateMoveArgs` in `src/lib/flowstate/config.ts`, the dialog and the line under its button in `flowstate-vote.tsx`, a /terms section, `docs/kb/07`. No migration.
 - **Not verified:** a real vote on mainnet from a wallet whose points were all on other projects.
 
+## Streak levels (24 Dec 2026, D264, branch `claude/streak-levels`)
+- Longer streaks get a bigger part of the reward bank: 1, 1.5, 2 and 2.5 parts, one level every 7 days. Rule in `src/lib/streak-levels.ts`, split in `src/server/daily-build/bank.ts`, screens in `src/components/daily/reward-bank.tsx`.
+- `daily_banks.levels` is fixed when a bank opens, so a deploy never changes an open bank. Migration 0059.
+
 ## The daily reward bank (22 Dec 2026, D261, branch `claude/daily-reward-bank`)
 - `src/server/daily-build/bank-store.ts` (reading, what is set aside, what people see), `bank.ts` (open, grow, split, send, pay back, alert, `bankFunding`, `setBank`), run every minute from `held-sweep.ts`. `service.ts` `payBankDay` and `walletShort` claims. Migration `0058_daily_reward_bank.sql`. Card `src/components/daily/reward-bank.tsx`; owner page `/hackathon/admin/reward-bank`; bot facts in `rewards-check.ts`.
 - Tests: `bank.test.ts` (also run on real Postgres with `TEST_DATABASE_URL`). Preview: `/dev/preview?daily=home-bank-before|home-bank-open|home-bank-in|home-bank-shared|home-bank-none|bank-admin`.
