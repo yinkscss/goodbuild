@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
 import { BuiltToday, ChallengeCard, Countdown, DayGrid } from "./challenge";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { GithubCard } from "./github-card";
 import { useNameGuard } from "./name-gate";
 import { RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
@@ -47,6 +48,8 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
           See your days
         </button>
       </section>
+
+      {status.verified && status.completed.length > 0 && <GithubCard initial={data.github} />}
 
       <AllDays open={all} onOpenChange={setAll} data={data} today={today} onOpenDay={(d) => (setAll(false), onOpenDay(d))} />
     </div>

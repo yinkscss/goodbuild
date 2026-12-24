@@ -11,6 +11,7 @@ vi.mock("@/components/auth/use-goodid-verify", () => ({
     return { verify: verifyHook.verify, busy: verifyHook.busy, note: verifyHook.note, showLinkGuide: verifyHook.showLinkGuide };
   },
 }));
+vi.mock("@/components/credits/use-claim-checkin", () => ({ useClaimCheckIn: () => vi.fn() }));
 import type { DailyJson } from "./use-daily";
 
 const products = Array.from({ length: 28 }, (_, i) => ({

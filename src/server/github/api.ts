@@ -81,6 +81,9 @@ export const createRepo = (token: string, input: { name: string; description: st
     auto_init: true,
   });
 
+/** Who owns a repository and whether anyone can see it, as GitHub says now. */
+export const getRepo = (token: string, fullName: string) => call<{ full_name: string; private: boolean; html_url: string; owner: { id: number } }>(token, "GET", `/repos/${fullName}`);
+
 export interface BranchHead {
   commitSha: string;
 }

@@ -1,13 +1,16 @@
 import "server-only";
 
-import { and, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
+import { deployments } from "@/server/db/deploy-schema";
 import { githubAccounts, githubRepos } from "@/server/db/github-schema";
+import { publications } from "@/server/db/publish-schema";
 import { projectFiles, projects } from "@/server/db/schema";
+import { publishedAppsDomain } from "@/lib/published-host";
 import { createCommit, createRef, createRepo, createTree, getBranchHead, getViewer, GithubApiError, moveBranch, setDefaultBranch } from "./api";
 import { decryptToken } from "./crypto";
-import { buildTree, repoName } from "./tree";
+import { buildTree, repoName, type RepoFacts } from "./tree";
 
 export interface GithubLink {
   fullName: string;
@@ -106,6 +109,15 @@ export function unlinkProject(db: Db, projectId: string): Promise<void> {
   });
 }
 
+/** The live link and the newest mainnet contract, for the README. */
+async function repoFacts(db: Db, projectId: string): Promise<RepoFacts> {
+  const [[live], [contract]] = await Promise.all([
+    db.select({ slug: publications.slug }).from(publications).where(and(eq(publications.projectId, projectId), isNull(publications.unpublishedAt), isNull(publications.disabledAt))).limit(1),
+    db.select({ name: deployments.contractName, address: deployments.address }).from(deployments).where(and(eq(deployments.projectId, projectId), eq(deployments.chainId, 42220))).orderBy(desc(deployments.blockNumber)).limit(1),
+  ]);
+  return { url: live ? `https://${live.slug}.${publishedAppsDomain()}` : null, contract: contract ?? null };
+}
+
 async function syncLocked(db: Db, projectId: string, opts: { overwrite?: boolean }): Promise<GithubLink | null> {
   const [link] = await db.select().from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1);
   if (!link) return null;
@@ -135,7 +147,7 @@ async function syncLocked(db: Db, projectId: string, opts: { overwrite?: boolean
     await setState(db, link, { status: "syncing", error: null, syncingSince: new Date() });
     const rows = await db.select().from(projectFiles).where(eq(projectFiles.projectId, projectId));
     const files = Object.fromEntries(rows.map((r) => [r.path, r.content]));
-    const { tree } = buildTree(files, project.name);
+    const { tree } = buildTree(files, project.name, await repoFacts(db, projectId));
     stage = "write";
     const created = await createTree(token, link.fullName, tree);
     const message = `GoodBuild v${project.currentVersion}${opts.overwrite ? " (replaces changes made on GitHub)" : ""}`;

@@ -12,7 +12,7 @@ import { saveFiles } from "@/server/agent/store";
 import { decryptToken, encryptToken } from "./crypto";
 import { GITHUB_STATE_COOKIE, callbackDestination, checkState, newState, redirectToPath, safeReturnTo } from "./oauth";
 import { createAndLink, linksOwnedByOthers, syncProject, toLink, unlinkProject } from "./sync";
-import { buildTree, repoName, safePath } from "./tree";
+import { buildTree, exactCase, repoName, safePath } from "./tree";
 
 describe("token encryption", () => {
   it("round-trips and doesn't leak the token", () => {
@@ -41,6 +41,24 @@ describe("paths and trees", () => {
     const b = buildTree({ "README.md": "mine", ".gitignore": "x" }, "My App");
     expect(b.tree).toHaveLength(2);
     expect(b.tree.find((t) => t.path === "README.md")?.content).toBe("mine");
+  });
+  it("gives an app a start command and a README with its live link and contract (D266)", () => {
+    const files = { "package.json": JSON.stringify({ name: "x", dependencies: { react: "18.3.1" } }), "public/index.html": "<head></head><body></body>", "src/main.tsx": "x" };
+    const { tree } = buildTree(files, "Lights Off", { url: "https://lights-off.goodbuildit.xyz", contract: { name: "LightsOff", address: "0xabc" } });
+    const at = (p: string) => tree.find((t) => t.path === p)?.content ?? "";
+    expect(JSON.parse(at("package.json"))).toMatchObject({ scripts: { dev: "vite" }, dependencies: { react: "18.3.1" } });
+    expect(at("index.html")).toContain('src="/src/main.tsx"');
+    expect(at("public/index.html")).toBe("");
+    for (const part of ["https://lights-off.goodbuildit.xyz", "https://celoscan.io/address/0xabc", "npm run dev"]) expect(at("README.md")).toContain(part);
+    // Nothing is claimed that GoodBuild doesn't know.
+    expect(buildTree({ "src/a.ts": "x" }, "My App").tree.find((t) => t.path === "README.md")?.content).not.toMatch(/npm|Try it|celoscan/);
+    // A project with its own scripts keeps its files as they are.
+    const own = { ...files, "package.json": JSON.stringify({ scripts: { dev: "next dev" } }) };
+    expect(buildTree(own, "x").tree.find((t) => t.path === "package.json")?.content).toBe(own["package.json"]);
+  });
+  it("names the ending of files that are one name on Windows and Mac", () => {
+    const out = exactCase({ "src/game/Leaderboard.tsx": "", "src/game/leaderboard.ts": "", "src/a.tsx": `import { P } from "./game/Leaderboard";\nimport { u } from "./game/leaderboard";\nimport b from "./b";` });
+    expect(out["src/a.tsx"]).toBe(`import { P } from "./game/Leaderboard.tsx";\nimport { u } from "./game/leaderboard.ts";\nimport b from "./b";`);
   });
   it("makes repository names", () => {
     expect(repoName("My Savings Jar!")).toBe("my-savings-jar");

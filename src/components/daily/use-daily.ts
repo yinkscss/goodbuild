@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import type { GithubChallengeJson } from "./github-card";
+
 export interface DailyStatusJson {
   enabled: boolean;
   verified: boolean;
@@ -87,6 +89,8 @@ export interface DailyJson {
   nextOpensAt?: string;
   /** How many verified people have built today (D265). */
   builtToday?: number;
+  /** Only for previews and tests: the GitHub card loads its own state. */
+  github?: GithubChallengeJson;
 }
 
 /** "1:00 PM" in the person's own time zone. */

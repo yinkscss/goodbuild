@@ -414,6 +414,13 @@
       "when": 1797961286909,
       "tag": "0058_daily_reward_bank",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798151213871,
+      "tag": "0059_daily_github",
+      "breakpoints": true
     }
   ]
 }

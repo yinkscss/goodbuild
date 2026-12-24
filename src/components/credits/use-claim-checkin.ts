@@ -12,7 +12,7 @@ const CLAIM_ABI = [{ type: "function", name: "claim", stateMutability: "nonpayab
 /** Gas allowed for one check-in, as on the server (`CHECKIN_GAS`, checkin-grant.ts): room for the 30% email wallets add. */
 const CHECKIN_GAS = BigInt(65_000);
 
-export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote" | "friend";
+export type CheckInKind = "refill" | "welcome" | "verified" | "deploy" | "hello" | "approve" | "vote" | "friend" | "github";
 export type CheckInStep = "claims" | "chain" | "fee_read" | "fee_cover" | "funding" | "send" | "receipt";
 export type CheckInOutcome = "shown" | "snoozed" | "confirmed" | "refused" | "skipped" | "failed";
 
@@ -35,7 +35,7 @@ export function reportCheckIn(kind: CheckInKind, outcome: CheckInOutcome, step?:
 }
 
 /** Kinds that have no card of their own to report "shown": for these the check-in reports it as it starts (D246). */
-const NO_CARD: readonly CheckInKind[] = ["refill", "welcome", "verified", "deploy"];
+const NO_CARD: readonly CheckInKind[] = ["refill", "welcome", "verified", "deploy", "github"];
 
 /** Longest each step before the wallet prompt may take (D246). A step that hangs now ends as "failed" at that step instead of leaving no trace. */
 export const CHECKIN_STEP_MS: Record<CheckInStep, number> = { claims: 15_000, chain: 60_000, fee_read: 20_000, fee_cover: 90_000, funding: 20_000, send: 180_000, receipt: 120_000 };
