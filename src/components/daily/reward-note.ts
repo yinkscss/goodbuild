@@ -12,7 +12,7 @@ export function rewardNote(reward: RewardLike): string {
     // D258: a build outside 1:00 to 2:30 p.m. Lagos still counts; ₦100 rides on the next in-window reward.
     // D259: a Grow day counts for the streak; its G$ waits for the builder's verified friends.
     // D261: a day paid from the reward bank.
-    if (reward.reason === "bank_pending") return "You're in today's reward bank. Your equal share is sent to your wallet soon after 2:30 p.m.";
+    if (reward.reason === "bank_pending") return "You're in today's reward bank. Your share is sent to your wallet soon after 2:30 p.m.";
     if (reward.reason === "bank_share") return "Your share of today's reward bank is on its way.";
     if (reward.reason === "bank_late") return "You built in time. Your share is saved and will be sent soon.";
     if (reward.reason === "bank_closed") return "Your streak counts. For a share of the reward bank, finish between 1:00 and 2:30 p.m. Nigeria time.";

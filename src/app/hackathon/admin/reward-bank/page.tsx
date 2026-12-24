@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { BankForm } from "@/components/hackathon/bank-form";
 import { AppShell } from "@/components/home/app-shell";
 import { bankFunding } from "@/server/daily-build/bank";
-import { bankSettings } from "@/server/daily-build/bank-store";
+import { bankSettings, lastLevelCounts } from "@/server/daily-build/bank-store";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
 import { payDeps } from "@/server/daily-build/runtime";
@@ -33,6 +33,6 @@ async function Bank() {
   if (!isAdminWallet(session.user.wallet)) notFound();
   const db = await getDb();
   const s = dailySettings();
-  const [settings, funding, price] = await Promise.all([bankSettings(db), bankFunding(db, payDeps(), new Date()).catch(() => null), ngnPerGd(s)]);
-  return <BankForm started={Boolean(settings?.startDay)} bankGd={settings?.bankGd ?? 100_000} funding={funding} price={price} capNaira={s.capNaira} />;
+  const [settings, funding, price, levelCounts] = await Promise.all([bankSettings(db), bankFunding(db, payDeps(), new Date()).catch(() => null), ngnPerGd(s), lastLevelCounts(db, s)]);
+  return <BankForm started={Boolean(settings?.startDay)} bankGd={settings?.bankGd ?? 100_000} funding={funding} price={price} capNaira={s.capNaira} levelCounts={levelCounts} />;
 }

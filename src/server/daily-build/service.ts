@@ -26,7 +26,7 @@ import { publications } from "@/server/db/publish-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 
-import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankFor, bankOn, bankSettings, bankView, builtInTime, gdWei, setAside, TYPICAL_PAYOUT_GAS, type BankView, type PayClaim } from "./bank-store";
+import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankFor, bankOn, bankSettings, bankShare, bankView, builtInTime, gdWei, setAside, TYPICAL_PAYOUT_GAS, type BankView, type PayClaim } from "./bank-store";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
@@ -224,7 +224,11 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     stipendNaira: s.stipendNaira,
     owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
     heldBefore: owed.filter((r) => r.error === "held_stipend").length,
-    bank: await bankView(db, root, s, now),
+    bank: await bankView(db, root, s, now, (day) => {
+      if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), keep: null };
+      // The next day's bank (after midnight), with this day's build still to do: a live streak ends without it.
+      return streak > 0 ? { streak: streak + 2, keep: streak } : { streak: 1, keep: null };
+    }),
     bankToday,
     followBonusOn: bonusOn("follow_x", env),
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),
@@ -916,12 +920,13 @@ async function payBankDay(db: Db, c: typeof dailyCompletions.$inferSelect, deps:
       const bank = await bankFor(t, c.gdDay);
       const split = bank?.state === "split" ? bank : null;
       const waits = (await growGate(t, c, env)).waits;
-      const fixed = split && split.shareGd > 0;
+      const share = split ? bankShare(split, c.streak, s) : null;
+      const fixed = share !== null && share.gd > 0;
       const error = !builtInTime(c, s) ? BANK_CLOSED : split && !fixed ? BANK_EMPTY : waits ? WAITING_FRIENDS : split ? BANK_LATE : BANK_PENDING;
       const owed = fixed && error !== BANK_CLOSED;
       [row] = await t
         .insert(dailyRewards)
-        .values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: owed ? split.shareNaira : 0, amountWei: owed ? gdWei(split.shareGd).toString() : "0", ngnPerGd: owed ? (split.ngnPerGd ?? "0") : "0", status: "skipped", error })
+        .values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, naira: owed ? share.naira : 0, amountWei: owed ? gdWei(share.gd).toString() : "0", ngnPerGd: owed ? (split?.ngnPerGd ?? "0") : "0", status: "skipped", error })
         .returning();
     }
     if (row.status !== "skipped") return row;

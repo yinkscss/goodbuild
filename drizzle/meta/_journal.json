@@ -414,6 +414,13 @@
       "when": 1797961286909,
       "tag": "0058_daily_reward_bank",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1798068522806,
+      "tag": "0059_streak_levels",
+      "breakpoints": true
     }
   ]
 }

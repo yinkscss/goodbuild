@@ -28,7 +28,7 @@ export const WINDOW_FACT =
 
 /** D261, for the model: the reward bank's rules, said instead of WINDOW_FACT once the bank is on. */
 export const BANK_FACT =
-  "RULE: 28-day build rewards come from one daily reward bank. The team decides how much G$ goes in, and the app shows it before 1:00 p.m. Everyone whose build finishes between 1:00 and 2:30 p.m. Nigeria time shares it EQUALLY, at most ₦500 each: the more people build, the smaller each share, and a long streak doesn't get more. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets; nobody has to claim. A build at any other time keeps the streak but earns no G$ and adds no ₦100. On a day with no bank the app says so before anyone builds, and the streak still counts. Never promise an amount: a share is only known after 2:30 p.m. Rewards people were already owed from before the bank (older ₦100s, friend rewards) are saved and paid separately, a few people each day; there is no exact date for one person.";
+  "RULE: 28-day build rewards come from one daily reward bank. The team decides how much G$ goes in, and the app shows it before 1:00 p.m. Everyone whose build finishes between 1:00 and 2:30 p.m. Nigeria time shares it, at most ₦500 each. Shares go by STREAK LEVEL: Level 1 is days 1 to 6 of a streak (1 part), Level 2 days 7 to 13 (1.5 parts), Level 3 days 14 to 20 (2 parts), Level 4 day 21 and up (2.5 parts). The more people build, the smaller each share. Missing a day starts the streak again at Level 1. A build outside the time keeps the streak and the level. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets; nobody has to claim. A build at any other time keeps the streak but earns no G$ and adds no ₦100. On a day with no bank the app says so before anyone builds, and the streak still counts. Never promise an amount: a share is only known after 2:30 p.m. Rewards people were already owed from before the bank (older ₦100s, friend rewards) are saved and paid separately, a few people each day; there is no exact date for one person.";
 
 /** The bank right now, for the model, or null while the bank isn't on (the older rule then applies). */
 export async function bankFacts(db: Db, s: DailySettings, now = new Date()): Promise<string | null> {
@@ -40,7 +40,7 @@ export async function bankFacts(db: Db, s: DailySettings, now = new Date()): Pro
     before: b.amountGd > 0 ? `The next bank is for ${day} at 1:00 p.m. and has ${gd(b.amountGd)} so far.` : `The next bank is for ${day} at 1:00 p.m. It is still being filled; the amount shows in the app.`,
     open: `Today's bank is OPEN with ${gd(b.amountGd)}. ${b.builders} people have built in time so far. It closes at 2:30 p.m.`,
     sharing: `Today's bank (${gd(b.amountGd)}) has closed and is being shared between ${b.builders} people now.`,
-    shared: `Today's bank is shared: ${b.builders} people got about ₦${b.shareNaira} each (${gd(b.shareGd)}). Shares go out one after another.`,
+    shared: `Today's bank is shared: ${b.levelNaira ? `${b.builders} people shared ${gd(b.amountGd)}: ${b.levelNaira.map((naira, i) => `Level ${i + 1} got about ₦${naira}`).join(", ")}` : `${b.builders} people got about ₦${b.shareNaira} each (${gd(b.shareGd)})`}. Shares go out one after another.`,
     none: "There is NO reward bank today: the rewards wallet is being refilled. Building still keeps the streak.",
   }[b.phase];
   return `${BANK_FACT}\nLIVE: ${live}`;
@@ -223,7 +223,7 @@ export function walletReply(r: WalletReport, h: PayoutHealth, now = new Date(), 
     out.push(
       `➕ ₦${sum(owed)} is waiting to be added to your next full reward (₦100 for each of: ${owed.map((l) => (l.reason === "held_stipend" ? `${l.gdDay}, held when the rewards wallet ran low` : `${l.gdDay}, built outside 1:00 to 2:30 p.m.`)).join("; ")}). Finish your next build between 1:00 and 2:30 p.m. Nigeria time and it comes with that day's reward.`,
     );
-  if (inBank.length) out.push(`🏦 You're in the reward bank for ${inBank.map((l) => l.gdDay).join(", ")}. Your equal share is worked out a few minutes after 2:30 p.m. Nigeria time and sent straight to your wallet.`);
+  if (inBank.length) out.push(`🏦 You're in the reward bank for ${inBank.map((l) => l.gdDay).join(", ")}. Your share is worked out a few minutes after 2:30 p.m. Nigeria time and sent straight to your wallet.`);
   if (streakOnly.length) out.push(`🔥 ${streakOnly.map((l) => l.gdDay).join(", ")} counted for your streak, but the build finished outside 1:00 to 2:30 p.m. Nigeria time, so it had no share of that day's reward bank.`);
   if (noBank.length) out.push(`🔥 ${noBank.map((l) => l.gdDay).join(", ")} counted for your streak. There was no reward bank that day.`);
   if (friends.length)

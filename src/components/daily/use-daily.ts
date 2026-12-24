@@ -48,6 +48,10 @@ export interface DailyStatusJson {
     shareGd: number;
     shareNaira: number;
     lastShareNaira: number | null;
+    /** Streak level (D264), counting that day's build. Null or missing on a bank shared equally. */
+    level?: { level: number; streak: number; daysToNext: number | null; keep?: number | null } | null;
+    lastByLevel?: boolean;
+    levelNaira?: number[] | null;
     mine: "none" | "in" | "sending" | "paid" | "outside" | "friends";
   } | null;
   /** Today's build is paid from the bank: the older amounts don't apply to it. */
