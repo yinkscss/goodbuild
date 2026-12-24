@@ -105,7 +105,7 @@ export interface Product<D> {
 }
 
 export const DAY = 86400;
-export const same = (a?: string, b?: string) => Boolean(a && b && a.toLowerCase() === b.toLowerCase());
+export const same = (a?: string, b?: string) => Boolean(a && b && a !== zeroAddress && a.toLowerCase() === b.toLowerCase());
 export const none = (a: string) => a === zeroAddress;
 export const gd = (value: bigint) => {
   const [whole, part] = formatUnits(value, 18).split(".");
@@ -249,7 +249,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
     }
   }
 
-  const view = product.view({ d, me, signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go });
+  const view = product.view({ d, me: read.data ? me : P(1), signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go });
   const Icon = product.icon;
   const buttons = (acts: View["acts"], small = false) => acts?.filter((a): a is Act => Boolean(a)).map((act, i) =>
     <button key={act.label} type="button" className={small ? "chip" : i ? "second" : "first"} onClick={() => go(act)}>{act.label}</button>);
@@ -268,7 +268,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
         <div className="words"><h1 id="top">{HEADING}</h1><p>{INTRO}</p></div>
         <div className="scene">{view.scene}</div>
         <dl className="stats">{view.stats.map(([label, value], i) =>
-          <div key={label}><dt>{label}</dt><dd data-testid={i === 0 && live ? "live-metric" : undefined}>{value}</dd></div>)}</dl>
+          <div key={label}><dt>{label}</dt><dd className={value.length > 8 ? "long" : undefined} data-testid={i === 0 && live ? "live-metric" : undefined}>{value}</dd></div>)}</dl>
       </section>
       <section className="next" id="next" aria-labelledby="next-title">
         <h2 id="next-title">{view.title}</h2>
@@ -324,7 +324,8 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
 }
 `;
 
-export const KIT_CSS = String.raw`html { color-scheme: light; }
+export const KIT_CSS = String.raw`.app .stats .long { font-size: .84rem; }
+html { color-scheme: light; }
 body { margin: 0; background: var(--canvas); }
 .app { --ink: #17151c; --muted: #54505c; --line: #0000001a; --r: 22px; min-height: 100svh; color: var(--ink); background: var(--canvas); font: 400 1rem/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; padding: 0 max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
 .app *, .app *::before, .app *::after { box-sizing: border-box; }

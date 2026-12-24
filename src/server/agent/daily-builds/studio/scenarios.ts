@@ -1,9 +1,11 @@
+import { encodePacked, keccak256, type Hex } from "viem";
 import { expect } from "vitest";
 
 import { appChain, GUEST, MEMBER, THIRD, UNIT } from "../apps-fixture";
 
 export type Chain = Awaited<ReturnType<typeof appChain>>;
 type Address = typeof GUEST;
+export const FOURTH: Address = "0x4000000000000000000000000000000000000001";
 /** A chain where every wallet has already allowed the app to take G$, with short names for the common moves. */
 export const easy = (c: Chain) => ({
   ...c,
@@ -20,6 +22,8 @@ export const easy = (c: Chain) => ({
 type Easy = ReturnType<typeof easy>;
 export const g = (n: number) => BigInt(Math.round(n * 1000)) * (UNIT / BigInt(1000));
 const n = (v: number) => BigInt(v);
+const SALT = ("0x" + "42".repeat(32)) as Hex;
+const bits = (v: number) => v.toString(2).replace(/0/g, "").length;
 
 /** What each app is for, played through on a local chain, with the ways to cheat it that matter most. */
 export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
@@ -303,5 +307,200 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("takeDifference", [], THIRD);
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBeCloseTo(Number(last * n(2) / (UNIT / n(1000))) / 1000, 2);
     expect(await c.read("held")).toBe(n(0));
+  },
+  "lights-off": async (c) => {
+    await c.no("solve", [n(1)], GUEST);
+    await c.write("enter", [], GUEST);
+    await c.write("enter", [], THIRD);
+    await c.no("enter", [], GUEST);
+    const goal = Number((await c.look()).lights as bigint);
+    // Every answer, worked out by row chasing: try each first row and see which leaves the last row dark.
+    const flip = (l: number, i: number) => [i, i % 5 > 0 ? i - 1 : -1, i % 5 < 4 ? i + 1 : -1, i - 5, i + 5].reduce((o, k) => k >= 0 && k < 25 ? o ^ (1 << k) : o, l);
+    const answers: number[] = [];
+    for (let first = 0; first < 32; first++) {
+      let taps = first, lights = goal;
+      for (let i = 0; i < 25; i++) {
+        if (i >= 5 && (lights >> (i - 5)) & 1) taps |= 1 << i;
+        if ((taps >> i) & 1) lights = flip(lights, i);
+      }
+      if (!lights) answers.push(taps);
+    }
+    answers.sort((a, b) => bits(a) - bits(b));
+    expect(answers.length).toBe(4);
+    await c.no("solve", [n(answers[0] ^ 1)], GUEST);
+    await c.write("solve", [n(answers[3])], GUEST);
+    await c.write("solve", [n(answers[0])], THIRD);
+    await c.no("solve", [n(answers[3])], GUEST);
+    const day = c.time() / n(86400);
+    await c.no("collect", [day], THIRD);
+    c.days(1);
+    await c.no("collect", [day], bits(answers[0]) < bits(answers[3]) ? GUEST : MEMBER);
+    expect(await c.gain(bits(answers[0]) < bits(answers[3]) ? THIRD : GUEST, () => c.write("collect", [day], bits(answers[0]) < bits(answers[3]) ? THIRD : GUEST))).toBe(40);
+    await c.no("collect", [day], THIRD);
+    await c.write("enter", [], GUEST);
+    c.days(1);
+    expect(await c.gain(GUEST, () => c.write("collect", [day + n(1)], GUEST))).toBe(20);
+    await c.no("collect", [day + n(1)], GUEST);
+  },
+  "five-to-go": async (c) => {
+    const answer = async (w: Address) => {
+      const [tiles, target] = await c.read("puzzle", [w, c.time() / n(86400)]) as [bigint[], bigint];
+      for (let m = 0; m < 65536; m++) if (bits(m) === 5 && tiles.reduce((t, v, i) => (m >> i) & 1 ? t + v : t, n(0)) === target) return n(m);
+      throw new Error("no answer");
+    };
+    const day = c.time() / n(86400);
+    await c.write("sponsor", [g(100)]);
+    for (let i = 0; i < 20; i++) await answer(("0x" + String(i + 10).repeat(20)) as Address);
+    await c.no("solve", [n(31744 + 1023)], GUEST);
+    await c.write("solve", [await answer(GUEST)], GUEST);
+    await c.no("solve", [await answer(GUEST)], GUEST);
+    await c.write("solve", [await answer(THIRD)], THIRD);
+    await c.no("collect", [day], GUEST);
+    c.days(1);
+    expect(await c.gain(GUEST, () => c.write("collect", [day], GUEST))).toBe(50);
+    await c.no("collect", [day], GUEST);
+    await c.no("collect", [day]);
+    await c.no("moveOn", [day]);
+    await c.write("solve", [await answer(GUEST)], GUEST);
+    expect((await c.look(GUEST)).streak).toBe(n(2));
+    c.days(1);
+    await c.write("sponsor", [g(30)]);
+    c.days(1);
+    await c.write("moveOn", [day + n(2)]);
+    expect(await c.read("prizeOf", [day + n(3)])).toBe(g(30));
+  },
+  "four-up": async (c) => {
+    await c.write("startGame", [g(100)]);
+    await c.no("joinGame", [n(0), g(100)]);
+    await c.no("joinGame", [n(0), g(1)], GUEST);
+    await c.write("joinGame", [n(0), g(100)], GUEST);
+    await c.no("drop", [n(0), n(3)]);
+    for (let i = 0; i < 3; i++) { await c.write("drop", [n(0), n(i)], GUEST); await c.write("drop", [n(0), n(i)]); }
+    await c.no("drop", [n(0), n(3)], THIRD);
+    expect(await c.gain(GUEST, () => c.write("drop", [n(0), n(3)], GUEST))).toBe(200);
+    await c.no("drop", [n(0), n(3)]);
+    // Straight up, then both diagonals.
+    for (const [moves, id] of [[[0, 1, 0, 1, 0, 1, 0], 1], [[0, 1, 1, 2, 2, 3, 2, 3, 3, 6, 3], 2], [[6, 5, 5, 4, 4, 3, 4, 3, 3, 0, 3], 3]] as [number[], number][]) {
+      await c.write("startGame", [g(10)]);
+      await c.write("joinGame", [n(id), g(10)], GUEST);
+      for (const [i, col] of moves.slice(0, -1).entries()) await c.write("drop", [n(id), n(col)], i % 2 ? MEMBER : GUEST);
+      expect(await c.gain(GUEST, () => c.write("drop", [n(id), n(moves.at(-1)!)], GUEST))).toBe(20);
+    }
+    // A full column, a cancelled game and a player who goes quiet.
+    await c.write("startGame", [g(10)]);
+    await c.no("cancelGame", [n(4)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("cancelGame", [n(4)]))).toBe(10);
+    await c.write("startGame", [g(10)]);
+    await c.write("joinGame", [n(5), g(10)], GUEST);
+    for (let i = 0; i < 6; i++) await c.write("drop", [n(5), n(0)], i % 2 ? MEMBER : GUEST);
+    await c.no("drop", [n(5), n(0)], GUEST);
+    await c.no("claimTime", [n(5)]);
+    c.days(1.1);
+    await c.no("claimTime", [n(5)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("claimTime", [n(5)]))).toBe(20);
+    expect(await c.read("held")).toBe(n(0));
+  },
+  "noughts-cup": async (c) => {
+    await c.write("openCup", [g(100)]);
+    await c.no("openCup", [g(50)], GUEST);
+    await c.no("joinCup", [g(100)]);
+    await c.write("joinCup", [g(100)], GUEST);
+    expect(await c.gain(GUEST, () => c.write("leaveCup", [], GUEST))).toBe(100);
+    await c.write("joinCup", [g(100)], GUEST);
+    await c.write("joinCup", [g(100)], THIRD);
+    await c.no("place", [n(0), n(0)]);
+    await c.write("joinCup", [g(100)], FOURTH);
+    await c.no("leaveCup");
+    const play = async (tie: number, x: Address, o: Address, squares: number[]) => { for (const [i, s] of squares.entries()) await c.write("place", [n(tie), n(s)], i % 2 ? o : x); };
+    await c.no("place", [n(0), n(0)], GUEST);
+    await play(0, MEMBER, GUEST, [0, 3, 1, 4, 2]);
+    await c.no("place", [n(0), n(8)], GUEST);
+    await c.no("place", [n(2), n(8)]);
+    // A draw sends O through.
+    await play(1, THIRD, FOURTH, [0, 1, 2, 4, 3, 5, 7, 6, 8]);
+    expect((await c.look() as unknown as { ties: { winner: string; o: string }[] }).ties[2].o).toBe(FOURTH);
+    await c.no("callTime", [n(2)], GUEST);
+    await c.write("place", [n(2), n(0)]);
+    c.days(1.1);
+    const second = await c.balance(FOURTH);
+    expect(await c.gain(MEMBER, () => c.write("callTime", [n(2)], GUEST))).toBe(280);
+    expect(await c.balance(FOURTH)).toBe(second + g(120));
+    await c.write("openCup", [g(10)], GUEST);
+    expect((await c.look()).joined).toBe(n(1));
+  },
+  "three-lanes": async (c) => {
+    const nft = c.main.address, lanes = [6, 4, 0] as const;
+    const seal = keccak256(encodePacked(["uint8", "uint8", "uint8", "bytes32", "address"], [...lanes, SALT, GUEST]));
+    await c.no("sealFight", [seal], GUEST);
+    await c.write("getFighter", [], GUEST);
+    await c.no("getFighter", [], GUEST);
+    await c.no("bringFighter", [nft, n(1)], THIRD);
+    await c.write("getFighter", [], THIRD);
+    await c.write("sealFight", [seal], GUEST);
+    await c.no("answerFight", [n(0), [5, 5, 0]], GUEST);
+    await c.no("answerFight", [n(0), [5, 5, 5]], THIRD);
+    await c.no("openSeal", [n(0), lanes, SALT], GUEST);
+    await c.write("answerFight", [n(0), [0, 0, 10]], THIRD);
+    await c.no("openSeal", [n(0), [0, 5, 5], SALT], GUEST);
+    await c.write("openSeal", [n(0), lanes, SALT], GUEST);
+    expect(await c.read("winsOf", [GUEST])).toBe(n(1));
+    await c.no("openSeal", [n(0), lanes, SALT], GUEST);
+    await c.write("sealFight", [seal], GUEST);
+    await c.write("answerFight", [n(1), [3, 3, 4]], THIRD);
+    await c.no("callTime", [n(1)], THIRD);
+    c.days(1.1);
+    await c.write("callTime", [n(1)], THIRD);
+    expect(await c.read("winsOf", [THIRD])).toBe(n(1));
+    // An NFT that moved on can't fight for its old owner.
+    await c.write("transferFrom", [GUEST, MEMBER, n(1)], GUEST);
+    await c.no("sealFight", [seal], GUEST);
+    expect((await c.look(GUEST)).ready).toBe(false);
+    await c.write("bringFighter", [nft, n(1)]);
+  },
+  "quick-fire": async (c) => {
+    const seal = keccak256(encodePacked(["uint8", "bytes32", "address"], [2, SALT, MEMBER]));
+    const ask = [["Q", "A", "B", "C", "D"], seal, n(10), g(100)];
+    await c.write("ask", ask);
+    await c.no("answer", [n(0), 2]);
+    await c.write("answer", [n(0), 2], GUEST);
+    await c.no("answer", [n(0), 1], GUEST);
+    await c.write("answer", [n(0), 0], THIRD);
+    await c.no("openAnswer", [n(0), 2, SALT]);
+    c.advance(n(601));
+    await c.no("answer", [n(0), 2], THIRD);
+    await c.no("openAnswer", [n(0), 0, SALT]);
+    await c.no("collect", [n(0)], GUEST);
+    await c.no("takeBack", [n(0)]);
+    await c.write("openAnswer", [n(0), 2, SALT]);
+    await c.no("collect", [n(0)], THIRD);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(0)], GUEST))).toBe(100);
+    await c.no("collect", [n(0)], GUEST);
+    // The host goes quiet: everyone who played shares it.
+    await c.write("ask", ask);
+    await c.write("answer", [n(1), 1], GUEST);
+    await c.write("answer", [n(1), 2], THIRD);
+    c.days(1.1);
+    await c.no("openAnswer", [n(1), 2, SALT]);
+    await c.no("takeBack", [n(1)]);
+    expect(await c.gain(THIRD, () => c.write("collect", [n(1)], THIRD))).toBe(50);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(1)], GUEST))).toBe(50);
+    await c.write("ask", ask);
+    c.advance(n(601));
+    expect(await c.gain(MEMBER, () => c.write("takeBack", [n(2)]))).toBe(100);
+    await c.no("takeBack", [n(2)]);
+    await c.no("openAnswer", [n(2), 2, SALT]);
+  },
+  "danfo-dash": async (c) => {
+    await c.no("saveRun", [n(10), n(1)], GUEST);
+    await c.write("saveRun", [n(10), n(0)], GUEST);
+    await c.write("saveRun", [n(30), n(0)], THIRD);
+    await c.write("buyShields", [], GUEST);
+    await c.write("saveRun", [n(50), n(2)], GUEST);
+    await c.write("saveRun", [n(5), n(1)], GUEST);
+    await c.no("saveRun", [n(5), n(1)], GUEST);
+    await c.no("saveRun", [n(100001), n(0)], GUEST);
+    expect((await c.look() as unknown as { board: { best: bigint }[] }).board.map((s) => Number(s.best))).toEqual([50, 30]);
+    expect(await c.read("bestOf", [GUEST])).toBe(n(50));
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(15);
   },
 };

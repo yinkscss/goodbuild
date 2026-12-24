@@ -4,7 +4,7 @@ export const SCENES = {
   Ring: String.raw`
 export function Ring({ people, big, small, fill = 0 }: { people: { name: string; on?: boolean; now?: boolean }[]; big: string; small: string; fill?: number }) {
   const reach = 2 * Math.PI * 74;
-  return <svg viewBox="0 0 300 260" width="330" role="img" aria-label={big + " " + small}>
+  return <svg viewBox="0 -14 300 276" width="330" role="img" aria-label={big + " " + small}>
     <circle cx="150" cy="130" r="74" fill="#fff" stroke="var(--accent)" strokeOpacity=".16" strokeWidth="13" />
     <circle cx="150" cy="130" r="74" fill="none" stroke="var(--accent)" strokeWidth="13" strokeLinecap="round" transform="rotate(-90 150 130)"
       strokeDasharray={reach} strokeDashoffset={reach * (1 - Math.min(1, fill))} opacity={fill ? 1 : 0} style={{ transition: "stroke-dashoffset .8s" }} />
@@ -17,7 +17,7 @@ export function Ring({ people, big, small, fill = 0 }: { people: { name: string;
         {p.now && <circle r="25" fill="none" stroke="var(--spark)" strokeWidth="4"><animate attributeName="r" values="22;27;22" dur="1.8s" repeatCount="indefinite" /></circle>}
         <circle r="19" fill={p.on ? "var(--accent)" : "#fff"} stroke="var(--accent)" strokeWidth="2.5" strokeDasharray={p.on ? undefined : "5 4"} />
         <circle cy="-4" r="5.5" fill={p.on ? "#fff" : "var(--accent)"} opacity={p.on ? 1 : .35} /><path d="M-10 11c1-9 19-9 20 0" fill={p.on ? "#fff" : "var(--accent)"} opacity={p.on ? 1 : .35} />
-        <text y="32" textAnchor="middle" fontSize="11" fontWeight="650" fill="#17151c">{p.name}</text>
+        <text y={i ? 32 : -25} textAnchor="middle" fontSize="11" fontWeight="650" fill="#17151c">{p.name}</text>
       </g>;
     })}
   </svg>;

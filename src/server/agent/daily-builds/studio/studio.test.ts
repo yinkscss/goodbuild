@@ -16,7 +16,7 @@ import { browserWithPageHooks, launchPilotBrowser, PILOT_CHAIN_ID } from "../bro
 import type { DailyBuild } from "../types";
 
 import { STUDIO_BUILDS } from "./index";
-import { easy, studioScenarios } from "./scenarios";
+import { easy, FOURTH, studioScenarios } from "./scenarios";
 
 const only = process.env.STUDIO_ONLY?.split(",");
 const builds = only ? STUDIO_BUILDS.filter((b) => only.includes(b.id)) : STUDIO_BUILDS;
@@ -77,7 +77,8 @@ describe.each(builds)("$day $id", (build) => {
 
   it("works from start to finish on a local chain, and always holds what it owes", { timeout: 120_000 }, async () => {
     const chain = easy(await appChain(project(build)));
-    for (const who of [MEMBER, GUEST, THIRD]) await chain.approve(BigInt(50_000) * UNIT, who);
+    await chain.call(chain.gd, "mint", [FOURTH, BigInt(50_000) * UNIT]);
+    for (const who of [MEMBER, GUEST, THIRD, FOURTH]) await chain.approve(BigInt(50_000) * UNIT, who);
     await studioScenarios[build.id](chain);
     const app = chain.main.address;
     expect(await chain.balance(app)).toBe(await chain.read("held"));
