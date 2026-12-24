@@ -11,6 +11,7 @@ import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { parseManifest, planManifest, resolveArgs } from "@/lib/deploy/manifest";
 
 import { runSolc } from "../checks";
+import { templateById, templateFiles } from "../contract-templates";
 import { CHECK_WALLET, standInWalletScript } from "../game-check";
 import { rpcStub } from "../run-check";
 
@@ -154,6 +155,14 @@ export async function appChain(files: Record<string, string>) {
     write: (name: string, args?: readonly unknown[], from?: Address) => call(main, name, args, from),
     read: (name: string, args?: readonly unknown[]) => read(main, name, args),
     call, readTarget: read,
+    /** Puts a second app beside this one, for apps that read or pay each other. `source` may import the template contracts. */
+    async deployBeside(name: string, source: string, args: readonly unknown[] = []): Promise<Target> {
+      const { output: other } = await runSolc({ ...Object.fromEntries(Object.entries(files).filter(([path]) => path.endsWith("GoodBuildContext.sol"))), ...templateFiles(templateById("nft")!), "contracts/Beside.sol": source });
+      const item = other.contracts?.["contracts/Beside.sol"]?.[name];
+      if (!item) throw new Error(JSON.stringify(other.errors));
+      const result = await execute({ data: encodeDeployData({ abi: item.abi as Abi, bytecode: ("0x" + item.evm.bytecode.object) as Hex, args }) }, true);
+      return { abi: item.abi as Abi, address: result.address! };
+    },
     approve: (amount: bigint, from?: Address) => call(gd, "approve", [main.address, amount], from),
     balance: (account: Address) => read(gd, "balanceOf", [account]) as Promise<bigint>,
     advance(seconds: bigint, blocks = BigInt(1)) { header.timestamp += seconds; header.number += blocks; },

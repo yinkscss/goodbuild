@@ -625,4 +625,140 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     const look = await c.look(GUEST) as unknown as { walls: unknown[]; mine: bigint; painters: bigint };
     expect([look.walls.length, look.mine, look.painters]).toEqual([2, n(4), n(2)]);
   },
+  "double-up": async (c) => {
+    await c.write("postCause", ["Printer"], GUEST);
+    await c.no("support", [n(0), g(10)], THIRD);
+    await c.no("check", [n(0), true], GUEST);
+    await c.write("check", [n(0), true]);
+    await c.write("fillPool", [g(60)]);
+    await c.write("support", [n(0), g(100)], THIRD);
+    await c.write("support", [n(0), g(100)], THIRD);
+    expect((await c.look()).pool).toBe(g(10));
+    await c.write("support", [n(0), g(20)], FOURTH);
+    await c.no("support", [n(0), g(20)], GUEST);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(0)], GUEST))).toBe(280);
+    await c.no("collect", [n(0)], GUEST);
+    await c.write("postCause", ["Two"], THIRD);
+    await c.write("check", [n(1), false]);
+    await c.no("check", [n(1), true]);
+    expect(await c.read("held")).toBe(n(0));
+  },
+  "gift-mint": async (c) => {
+    await c.write("openShop", ["Print", g(40)]);
+    await c.write("joinList", ["Ada"], GUEST);
+    await c.no("sendGift", [n(0), THIRD, "Hi", g(40)]);
+    await c.no("sendGift", [n(0), GUEST, "Hi", g(39)]);
+    await c.no("sendGift", [n(0), GUEST, "Hi", g(40)], GUEST);
+    await c.write("sendGift", [n(0), GUEST, "Hi", g(40)], THIRD);
+    expect(await c.read("ownerOf", [n(1)])).toBe(GUEST);
+    // A real GoodBuild NFT from another app: its own shop is paid, and the friend gets it.
+    const other = await c.deployBeside("Badge", `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+import {GoodNFT} from "./goodbuild/GoodNFT.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+contract Badge is GoodNFT { constructor(IERC20 gd, address owner) GoodNFT("Badge", "BDG", gd, 25 ether, 100, 0, "ipfs://x", owner) {} }`, [c.gd.address, THIRD]);
+    await c.no("stock", ["Badge", other.address], GUEST);
+    await c.no("stock", ["Not an NFT", c.gd.address]);
+    await c.write("stock", ["Badge", other.address]);
+    await c.write("sendGift", [n(1), GUEST, "Well done", g(25)], THIRD);
+    expect(await c.balance(other.address)).toBe(g(25));
+    expect(await c.readTarget(other, "balanceOf", [GUEST])).toBe(n(1));
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(40);
+  },
+  "app-radar": async (c) => {
+    await c.no("addApp", ["Person", GUEST]);
+    await c.write("addApp", ["Radar", c.main.address], GUEST);
+    await c.no("takeReading", [n(1)]);
+    await c.call(c.gd, "mint", [c.gd.address, g(70)]);
+    await c.write("addApp", ["Dollar", c.gd.address]);
+    await c.call(c.gd, "mint", [c.gd.address, g(30)]);
+    for (let i = 0; i < 26; i++) { c.advance(n(3600)); await c.write("takeReading", [n(2)], THIRD); }
+    const { list } = await c.look() as unknown as { list: { readings: { amount: bigint }[] }[] };
+    expect([list[0].readings.length, list[0].readings.at(-1)!.amount]).toEqual([24, g(100)]);
+    await c.write("follow", [n(2)], GUEST);
+    await c.write("follow", [n(2)], GUEST);
+    await c.no("follow", [n(3)], GUEST);
+  },
+  "triple-crown": async (c) => {
+    await c.write("saveReflex", [n(700)], GUEST);
+    await c.no("saveReflex", [n(901)], GUEST);
+    await c.write("join", ["Ada"], GUEST);
+    await c.no("join", ["Ada"], GUEST);
+    await c.write("join", ["Bola"], THIRD);
+    await c.write("saveReflex", [n(350)], THIRD);
+    const game = await c.deployBeside("Game", `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+contract Game { mapping(address => uint256) public bestOf; function play(uint256 score) external { bestOf[msg.sender] = score; } }`);
+    await c.no("addGame", [n(1), "Dollar", c.gd.address]);
+    await c.no("addGame", [n(0), "Game", game.address]);
+    await c.no("addGame", [n(1), "Game", game.address], GUEST);
+    await c.write("addGame", [n(1), "Game", game.address]);
+    await c.call(game, "play", [n(80)], THIRD);
+    await c.call(game, "play", [n(20)], GUEST);
+    await c.write("refresh", [THIRD], GUEST);
+    await c.write("refresh", [GUEST]);
+    await c.no("refresh", [FOURTH]);
+    const { players } = await c.look() as unknown as { players: { points: bigint }[] };
+    expect(players.map((p) => Number(p.points))).toEqual([125, 150]);
+  },
+  "duo-studio": async (c) => {
+    await c.write("startDuo", ["Braids"], GUEST);
+    await c.no("addMoney", [g(10)], GUEST);
+    await c.write("askToJoin", [n(1)], FOURTH);
+    await c.no("answerPartner", [true], FOURTH);
+    await c.write("answerPartner", [false], GUEST);
+    await c.write("askToJoin", [n(1)], THIRD);
+    await c.no("askToJoin", [n(1)], FOURTH);
+    await c.write("answerPartner", [true], GUEST);
+    await c.write("addMoney", [g(100)], GUEST);
+    await c.write("addMoney", [g(51)], THIRD);
+    await c.no("askFor", ["All", g(152)], GUEST);
+    await c.write("askFor", ["Combs", g(50)], GUEST);
+    await c.no("answerAsk", [n(0), true], GUEST);
+    await c.no("answerAsk", [n(0), true], MEMBER);
+    expect(await c.gain(GUEST, () => c.write("answerAsk", [n(0), true], THIRD))).toBe(50);
+    await c.no("answerAsk", [n(0), true], THIRD);
+    await c.write("closeDuo", [], GUEST);
+    await c.no("closeDuo", [], GUEST);
+    await c.write("keepGoing", [], THIRD);
+    await c.write("closeDuo", [], THIRD);
+    c.days(31);
+    const before = await c.balance(GUEST);
+    expect(await c.gain(THIRD, () => c.write("closeDuo", [], THIRD))).toBe(50.5);
+    expect(await c.balance(GUEST)).toBe(before + g(50.5));
+    await c.write("startDuo", ["Again"], GUEST);
+    await c.write("closeDuo", [], GUEST);
+    await c.no("askToJoin", [n(2)], THIRD);
+  },
+  "top-ten": async (c) => {
+    await c.no("listApp", ["A", "https://a.b", g(9)]);
+    for (let i = 0; i < 12; i++) await c.write("listApp", ["App", "https://a.b", g(10 + (i * 7) % 12)], i % 2 ? GUEST : THIRD);
+    const top = async () => (await c.look() as unknown as { top: { behind: bigint }[] }).top.map((e) => Number(e.behind / UNIT));
+    expect(await top()).toEqual([21, 20, 19, 18, 17, 16, 15, 14, 13, 12]);
+    await c.write("backApp", [n(0), g(90)], FOURTH);
+    expect((await top())[0]).toBe(100);
+    await c.no("takeBack", [n(0)], FOURTH);
+    await c.no("hide", [n(0), true], GUEST);
+    await c.write("hide", [n(0), true]);
+    expect((await top())[0]).toBe(21);
+    expect(await c.gain(FOURTH, () => c.write("takeBack", [n(0)], FOURTH))).toBe(90);
+    await c.no("takeBack", [n(0)], FOURTH);
+    await c.no("backApp", [n(0), g(10)], FOURTH);
+    c.days(3.1);
+    expect(await c.gain(GUEST, () => c.write("takeBack", [n(1)], GUEST))).toBe(17);
+  },
+  "remix-tree": async (c) => {
+    await c.write("plant", [n(0), "Seed"], GUEST);
+    await c.write("plant", [n(1), "Sprout"], THIRD);
+    await c.write("plant", [n(2), "Leaf"], FOURTH);
+    await c.no("plant", [n(4), "Lost"], FOURTH);
+    await c.write("love", [n(3), g(100)]);
+    await c.no("love", [n(3), g(100)], FOURTH);
+    expect(await c.gain(FOURTH, () => c.write("collect", [], FOURTH))).toBe(70);
+    expect(await c.gain(THIRD, () => c.write("collect", [], THIRD))).toBe(20);
+    expect(await c.gain(GUEST, () => c.write("collect", [], GUEST))).toBe(10);
+    await c.no("collect", [], GUEST);
+    await c.write("love", [n(1), g(5)]);
+    expect(await c.gain(GUEST, () => c.write("collect", [], GUEST))).toBe(5);
+  },
 };
