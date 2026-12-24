@@ -2,7 +2,11 @@
 // The 50 quest apps (D265). STUDIO_ONLY=ajo-ring,safe-trade runs just those.
 import { mkdir } from "node:fs/promises";
 import type { Page } from "playwright-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+
+import { pointerCreationCode, POINTER_SETUP } from "@/server/daily-build/pointer";
 
 import { formatFlowResults, type Flow } from "../../acceptance";
 import { checkApp, checkContracts } from "../../checks";
@@ -75,8 +79,11 @@ describe.each(builds)("$day $id", (build) => {
     expect(tests.results.length).toBeGreaterThanOrEqual(3);
   });
 
+  // Through a pointer to a shared master, the way most people's days go on Celo; the browser flow uses the whole contract.
   it("works from start to finish on a local chain, and always holds what it owes", { timeout: 120_000 }, async () => {
-    const chain = easy(await appChain(project(build)));
+    const chain = easy(await appChain(project(build), (master) => pointerCreationCode(master, POINTER_SETUP[build.id].data(MEMBER))));
+    expect(String(await chain.read("publisher")).toLowerCase()).toBe(MEMBER);
+    await expect(chain.call({ ...chain.main, address: chain.master! }, "setUp", [GUEST], GUEST)).rejects.toThrow();
     await chain.call(chain.gd, "mint", [FOURTH, BigInt(50_000) * UNIT]);
     for (const who of [MEMBER, GUEST, THIRD, FOURTH]) await chain.approve(BigInt(50_000) * UNIT, who);
     await studioScenarios[build.id](chain);
@@ -145,7 +152,8 @@ it("keeps text readable: accents reach 4.5:1 on white, canvas and tint, and dark
 });
 
 it("gives every app its own number, id, contract, name and mission", () => {
-  for (const pick of [(b: DailyBuild) => b.day, (b: DailyBuild) => b.id, (b: DailyBuild) => b.name, (b: DailyBuild) => b.mission, (b: DailyBuild) => Object.keys(b.files).find((f) => /^contracts\/\w+\.sol$/.test(f))]) {
+  const picks: ((b: DailyBuild) => unknown)[] = [(b) => b.day, (b) => b.id, (b) => b.name, (b) => b.mission, (b) => Object.keys(b.files).find((f) => /^contracts\/\w+\.sol$/.test(f))];
+  for (const pick of picks) {
     expect(new Set(STUDIO_BUILDS.map(pick)).size).toBe(STUDIO_BUILDS.length);
   }
   for (const b of STUDIO_BUILDS) {

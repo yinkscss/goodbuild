@@ -73,7 +73,8 @@ function compileProduct(files: Record<string, string>) {
   return compilation;
 }
 
-export async function appChain(files: Record<string, string>) {
+/** `pointer` puts the app on the chain the low-cost way (D252): a shared master with no publisher, then this creation code for MEMBER's pointer to it. */
+export async function appChain(files: Record<string, string>, pointer?: (master: Address) => Hex) {
   const [{ output }, tokenCode] = await Promise.all([compileProduct(files), fixtureDollar()]);
   const manifest = parseManifest(files["contracts/deploy.json"]);
   if (!manifest.ok) throw new Error(JSON.stringify(manifest.issues));
@@ -148,10 +149,17 @@ export async function appChain(files: Record<string, string>) {
     deployed[item.name] = result.address;
   }
   const mainName = plan.steps.at(-1)!.name;
+  let master: Address | null = null;
+  if (pointer) {
+    const item = artifacts.find(({ name }) => name === mainName)!;
+    const made = await execute({ data: encodeDeployData({ abi: item.abi, bytecode: item.bytecode, args: [gd.address, "0x" + "0".repeat(40)] }) }, true);
+    master = made.address!;
+    deployed[mainName] = (await execute({ data: pointer(master) }, true)).address!;
+  }
   const main = { abi: artifacts.find(({ name }) => name === mainName)!.abi, address: deployed[mainName] };
 
   const chain = {
-    main, mainName, deployed, gd,
+    main, mainName, deployed, gd, master,
     write: (name: string, args?: readonly unknown[], from?: Address) => call(main, name, args, from),
     read: (name: string, args?: readonly unknown[]) => read(main, name, args),
     call, readTarget: read,

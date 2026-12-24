@@ -163,7 +163,7 @@ describe("a renamed product still passes its checks", { timeout: 240_000 }, () =
     expect(types.issues).toEqual([]);
   });
 
-  it("every one of the 14 contract products compiles under a generated name and deploys that one contract", async () => {
+  it("every contract product compiles under a generated name and deploys that one contract", async () => {
     for (const build of DAILY_BUILDS.filter((b) => manifestContracts(assembleProduct(b)).length)) {
       const chosen = nameCandidate({ seed: "person-all", day: build.day, productId: build.id, productName: build.name });
       const p = personalise(build, assembleProduct(build), chosen);

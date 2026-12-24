@@ -41,7 +41,8 @@ export interface StudioProduct {
   /** The product file's own code: `const sample: Data = …` and `function view(ctx: Ctx<Data>): View`. */
   code: string;
   safety: CustodyCase;
-  main: { act: string; done: string; fields?: [label: string, value: string][] };
+  /** `first` fills a field on the page itself before the button is tapped. */
+  main: { first?: [label: string, value: string]; act: string; done: string; fields?: [label: string, value: string][] };
 }
 
 /** `share` of the accent on white, as a hex colour. */
@@ -66,6 +67,7 @@ export function studioApp(p: StudioProduct): DailyBuild {
     { expect: { testid: "live-metric" } },
     { expect: { role: "button", name: "Connect wallet" } },
     { connectWallet: true },
+    ...(p.main.first ? [{ fill: { label: p.main.first[0] }, value: p.main.first[1] }] : []),
     { click: { role: "button", name: p.main.act } },
     ...(p.main.fields ?? []).map(([label, value]) => ({ fill: { label }, value })),
     { click: { role: "button", name: "Confirm in wallet" } },
@@ -86,7 +88,7 @@ export function studioApp(p: StudioProduct): DailyBuild {
 import { ${p.icon} } from "lucide-react";
 ${p.imports ? p.imports.trim() + "\n" : ""}import { ${p.contractName}Abi, ${p.contractName}Address } from "../contracts";
 import { chain, publicClient } from "../lib/chain";
-import { ${[...KIT_NAMES.filter(uses), ...["Act", "Card"].filter(uses).map((t) => "type " + t), "type Ctx", "type Product", "type View"].join(", ")} } from "../studio/kit";
+import { ${[...KIT_NAMES.filter(uses), ...["Act", "Card", "Form"].filter(uses).map((t) => "type " + t), "type Ctx", "type Product", "type View"].join(", ")} } from "../studio/kit";
 ${p.scenes?.length ? `import { ${p.scenes.join(", ")} } from "../studio/scenes";\n` : ""}
 const address = ${p.contractName}Address[chain.id];
 const load = (user: Address) => publicClient.readContract({ address: address!, abi: ${p.contractName}Abi, functionName: "look", args: [user], authorizationList: undefined });

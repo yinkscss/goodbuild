@@ -192,7 +192,7 @@ describe("the owner-review gate for GoodBuild's own daily products (D206)", { ti
 
   it("every contract product, renamed, passes the mainnet checks and has the one-step shape the day's transaction needs", async () => {
     const withContracts = DAILY_BUILDS.filter((b) => b.contract);
-    expect(withContracts).toHaveLength(14);
+    expect(withContracts).toHaveLength(64);
     for (const build of withContracts) {
       const mine = personalise(build, assembleProduct(build), { name: `Probe ${build.id}`.slice(0, 28), contractName: "ProbeThing7f3a" });
       const edited = applyDeterministic(build, mine.files, mine.slotFiles, Object.fromEntries(build.slots.filter((s) => s.key !== "name").map((s) => [s.key, s.key === "accent" ? "#336699" : s.key === "options" ? "One · Two · Three" : `Edited ${s.key}`])));

@@ -53,7 +53,8 @@ const MAX_POINTER_GAS = 450_000;
 const NOW = new Date(Date.UTC(2026, 11, 21, 13, 0, 0));
 const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
 
-const POINTER_IDS = Object.keys(POINTER_SETUP);
+/** Every pooled app, and three of the quest apps: one that keeps G$, one NFT app and one that sets starting values. All 50 run through a pointer in studio.test.ts. */
+const POINTER_IDS = Object.keys(POINTER_SETUP).filter((id) => POINTER_SETUP[id].children.length || ["ajo-ring", "crew-pass", "triple-crown"].includes(id));
 
 let db: Db;
 let dailyRuntime: Hex;
@@ -226,6 +227,7 @@ describe("pointer apps through GoodBuildDaily (D252)", { timeout: 300_000 }, () 
     expect(isPointerTo(await c.code(tx.predicted!), master)).toBe(true);
     expect(await read<Address>(c, tx.predicted!, POOLED, "publisher")).toBe(u.wallet);
     expect(await read<Address>(c, tx.predicted!, POOLED, "gd")).toBe(GOODDOLLAR_MAINNET);
+    if (!POINTER_SETUP[id].children.length) return;
     const pot = await read<Address>(c, tx.predicted!, POOLED, "pot");
     expect(isPointerTo(await c.code(pot), await read<Address>(c, master, TEMPLATE as Abi, "potTemplate"))).toBe(true);
     expect(await read<Address>(c, pot, POT, "token")).toBe(GOODDOLLAR_MAINNET);

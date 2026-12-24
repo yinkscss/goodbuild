@@ -1,5 +1,6 @@
 import { concat, encodeFunctionData, getAddress, keccak256, parseAbi, size, toHex, zeroAddress, type Address, type Hex } from "viem";
 
+import { STUDIO_BUILDS } from "@/server/agent/daily-builds/studio";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 
 import masterList from "./masters.json";
@@ -128,8 +129,17 @@ const pooled: PointerSetup = {
   children: [{ template: "potTemplate", arg: 1 }],
 };
 
+const PLAIN_SETUP = parseAbi(["function setUp(address publisher_)"]);
+
+/** The quest apps (D265): one contract with no pot of its own, set up with the publisher only. */
+const plain: PointerSetup = {
+  data: (wallet) => encodeFunctionData({ abi: PLAIN_SETUP, functionName: "setUp", args: [wallet] }),
+  children: [],
+};
+
 /** Only products listed here can be pointers; every other one deploys in full. */
 export const POINTER_SETUP: Record<string, PointerSetup> = {
+  ...Object.fromEntries(STUDIO_BUILDS.map((b) => [b.id, plain])),
   "tip-jar": pooled,
   "savings-circle": pooled,
   crowdfund: pooled,

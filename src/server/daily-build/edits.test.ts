@@ -13,7 +13,7 @@ import { contractHash, guardEdits } from "./source";
 const chosen = (b: { name: string }) => ({ name: `Mine ${b.name}`.slice(0, 30), contractName: "MyThing7f3a" });
 
 describe("deterministic edits (D206)", () => {
-  it("finds every slot's constant or token in all 28 products, and sets it", () => {
+  it("finds every slot's constant or token in every product, and sets it", () => {
     for (const build of DAILY_BUILDS) {
       const mine = personalise(build, assembleProduct(build), chosen(build));
       const changes: Record<string, string> = {};

@@ -246,7 +246,7 @@ const appRadar = studioApp({
   mission: "Ship a live tracker for other people’s apps.",
   accent: "#0c5132", spark: "#8dff9e", font: "mono", icon: "Radar", contractName: "AppRadar",
   how: ["Add an app by pasting its address. It starts with your own.", "A reading saves how much G$ the app holds right then.", "Anyone can take a reading, once an hour for each app. It’s free.", "The line shows the last 24 readings. They come from Celo, so nobody can fake them."],
-  css: `.radar { width: min(330px, 100%); } .radar .sweep { transform-origin: 150px 150px; animation: sweep 4s linear infinite; } @keyframes sweep { to { transform: rotate(360deg); } } .list .art .spark { width: 84px; }`,
+  css: `.radar { width: min(330px, 100%); } .radar .sweep { transform-origin: 150px 150px; animation: sweep 4s linear infinite; } @keyframes sweep { to { transform: rotate(360deg); } } .spark { width: 126px; display: block; margin-top: 6px; }`,
   solidity: studio("AppRadar", `
     error ThatIsNotAnApp();
     error OneReadingAnHour();
@@ -324,7 +324,7 @@ function view({ d, me, now }: Ctx<Data>): View {
     stats: [["Apps tracked", String(d.watching)], ["Readings", String(d.readings)], ["Yours", String(d.myReadings)]],
     title: !d.list.length ? "Put an app on the radar" : rising && change(rising.readings) > 0 ? rising.name + " is climbing" : "All quiet", text: !d.list.length ? "Start with this one, then add your friends’ apps." : due ? due.name + " is ready for a fresh reading." : "Every app has a fresh reading. Check back within the hour.",
     acts: [due && { label: "Take a reading", done: "Reading saved", method: "takeReading", args: () => [due.id] }, { label: "Add an app", done: "It’s on the radar", method: "addApp", fields: [{ key: "name", label: "What’s it called?", kind: "text", hint: "Ajo Ring" }, { key: "app", label: "Its address (starts with 0x)", kind: "address", start: d.list.length ? undefined : address }], args: (f) => [f.text("name"), f.address("app")] }],
-    list: { title: "On the radar", empty: "Nothing here yet.", cards: d.list.map((b) => { const c = change(b.readings); return { id: String(b.id), title: b.name, value: gd(last(b.readings)), art: <Spark r={b.readings} />, tag: c ? (c > 0 ? "Up " : "Down ") + Math.abs(c) + "%" : "Steady", tone: c > 0 ? "good" as const : c < 0 ? "warn" as const : undefined, note: many(b.fans, "follower") + " · added by " + who(b.by, me),
+    list: { title: "On the radar", empty: "Nothing here yet.", cards: d.list.map((b) => { const c = change(b.readings); return { id: String(b.id), title: b.name, value: gd(last(b.readings)), more: <Spark r={b.readings} />, tag: c ? (c > 0 ? "Up " : "Down ") + Math.abs(c) + "%" : "Steady", tone: c > 0 ? "good" as const : c < 0 ? "warn" as const : undefined, note: many(b.fans, "follower") + " · added by " + who(b.by, me),
       acts: [{ label: b.mine ? "Stop following" : "Follow", done: b.mine ? "Unfollowed" : "Following", method: "follow", args: () => [b.id] }, now >= Number(b.readings[b.readings.length - 1].at) + 3600 && { label: "New reading", done: "Reading saved", method: "takeReading", args: () => [b.id] }] }; }) },
   };
 }`,
@@ -344,7 +344,7 @@ const tripleCrown = studioApp({
   mission: "Ship a league table fed by other people’s games.",
   accent: "#4a2c0a", spark: "#ffd700", font: "poster", icon: "Crown", scenes: ["Bars"], contractName: "TripleCrown", imports: 'import { useEffect, useRef, useState } from "react";',
   how: ["The first game is built in: tap as fast as you can when the light turns green.", "The owner can add two more games made on GoodBuild, as long as they share their best scores.", "Join with your name. Your best in each game is read straight from that game.", "The record holder in a game gets 100 points. Everyone else gets their share of that.", "It’s for bragging rights. There’s no prize money."],
-  css: `.reflex { width: 100%; max-width: 420px; min-height: 150px; border-radius: 22px; color: #fff; background: #6b5237; font: 800 1.5rem/1.2 var(--display); white-space: normal; touch-action: manipulation; } .reflex.wait { background: #a51d2d; } .reflex.now { background: #17803d; } .reflex small { display: block; font: 600 .9rem var(--display); margin-top: 6px; opacity: .92; } .games { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: .78rem; font-weight: 700; text-align: center; } .games span { background: #fff; border-radius: 13px; padding: 9px 5px; overflow-wrap: anywhere; } .games b { display: block; color: var(--accent); }`,
+  css: `.scene button.reflex, .reflex { width: 100%; max-width: 420px; min-height: 150px; border-radius: 22px; color: #fff; background: #6b5237; font: 800 1.5rem/1.2 var(--display); white-space: normal; touch-action: manipulation; } .reflex.wait { background: #a51d2d; } .reflex.now { background: #17803d; } .reflex small { display: block; font: 600 .9rem var(--display); margin-top: 6px; opacity: .92; } .games { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: .78rem; font-weight: 700; text-align: center; } .games span { background: #fff; border-radius: 13px; padding: 9px 5px; overflow-wrap: anywhere; } .games b { display: block; color: var(--accent); }`,
   solidity: studio("TripleCrown", `
     error ThatGameSharesNoScores();
 
@@ -713,7 +713,7 @@ function view({ d, boss, now }: Ctx<Data>): View {
     scene: <ol className="chart">{(d.top.length ? d.top.slice(0, 5) : [{ id: 0n, name: "Number one is open", behind: 0n }]).map((e, i) => <li key={String(e.id)}><span>{i + 1}</span><span>{e.name}</span><b>{gd(e.behind)}</b></li>)}</ol>,
     stats: [["Behind apps", gd(d.behind)], ["Apps listed", String(d.listed)], ["Yours", gd(d.mine)]],
     title: d.top.length ? "Back a winner" : "Start the chart", text: "Your G$ stays yours. It shows what you rate, and you can take it back after three days.",
-    acts: [{ label: "List an app", done: "It’s on the list", method: "listApp", fields: [{ key: "name", label: "App name", kind: "text", hint: "Lights Off" }, { key: "link", label: "Link", kind: "text", hint: "https://…" }, { key: "amount", label: "Put behind it (G$, 10 or more)", kind: "gd", hint: "50" }], args: (f) => { if (!/^https:[/][/][^ ]+[.][^ ]+$/.test(f.text("link"))) throw new Error("The link needs to start with https://"); return [f.text("name"), f.text("link"), f.gd("amount")]; }, spend: (f) => f.gd("amount") }],
+    acts: [{ label: "List an app", done: "It’s on the list", method: "listApp", fields: [{ key: "name", label: "App name", kind: "text", hint: "Lights Off" }, { key: "link", label: "Where to find it", kind: "text", hint: "https://…" }, { key: "amount", label: "Put behind it (G$, 10 or more)", kind: "gd", hint: "50" }], args: (f) => { if (!/^https:[/][/][^ ]+[.][^ ]+$/.test(f.text("link"))) throw new Error("The link needs to start with https://"); return [f.text("name"), f.text("link"), f.gd("amount")]; }, spend: (f) => f.gd("amount") }],
     list: { title: "All apps", empty: "Nothing listed yet.", cards: rows.map((e) => ({ id: String(e.id), title: e.name, value: gd(e.behind), tag: e.hidden ? "Hidden" : e.mine ? "You: " + gd(e.mine) : undefined, tone: e.hidden ? "warn" : "good", note: many(e.backers, "backer"), more: !e.hidden && e.link.startsWith("https://") ? <a href={e.link} target="_blank" rel="noreferrer nofollow">Open the app</a> : undefined,
       acts: [!e.hidden && { label: "Back it", done: "You’re behind it", method: "backApp", fields: [{ key: "amount", label: "Amount (G$)", kind: "gd", hint: "50" }], args: (f) => [e.id, f.gd("amount")], spend: (f) => f.gd("amount"), say: "You can take it all back after three days." }, e.mine > 0n && (e.hidden || now >= Number(e.freeAt)) && { label: "Take mine back", done: "Back in your wallet", method: "takeBack", args: () => [e.id] }, boss && { label: e.hidden ? "Show it" : "Hide it", done: e.hidden ? "Showing again" : "Hidden", method: "hide", args: () => [e.id, !e.hidden] }] })) },
   };
@@ -725,7 +725,7 @@ function view({ d, boss, now }: Ctx<Data>): View {
         assertEq(app.held(), 100 ether, "the backing stays put");`,
     action: 'app.listApp("One", "https://one.app", 100 ether);', nested: "app.backApp(0, 100 ether)", state: 'assertEq(app.stakedBy(address(this)), 100 ether, "counted once");',
   },
-  main: { act: "List an app", done: "It’s on the list", fields: [["App name", "Lights Off"], ["Link", "https://goodbuildit.xyz"], ["Put behind it (G$, 10 or more)", "50"]] },
+  main: { act: "List an app", done: "It’s on the list", fields: [["App name", "Lights Off"], ["Where to find it", "https://goodbuildit.xyz"], ["Put behind it (G$, 10 or more)", "50"]] },
 });
 
 const remixTree = studioApp({

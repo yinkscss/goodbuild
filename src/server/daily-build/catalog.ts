@@ -35,7 +35,7 @@ export async function dailyCatalogFor(db: Db, userId: string): Promise<DailyProd
   });
 }
 
-/** public/daily/<product id>.jpg (all 28 ship one, under 150 KB), or .png. */
+/** public/daily/<product id>.jpg (every product ships one, under 150 KB), or .png. */
 export function previewImage(id: string): string | null {
   for (const ext of ["jpg", "png"]) if (existsSync(path.join(process.cwd(), "public", "daily", `${id}.${ext}`))) return `/daily/${id}.${ext}`;
   return null;

@@ -761,4 +761,332 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     await c.write("love", [n(1), g(5)]);
     expect(await c.gain(GUEST, () => c.write("collect", [], GUEST))).toBe(5);
   },
+  "show-up": async (c) => {
+    await c.write("makeEvent", ["Football", c.time() + n(86400 * 2), g(60), n(3)]);
+    for (const w of [GUEST, THIRD, FOURTH]) await c.write("sayYes", [n(0), "Ada", g(60)], w);
+    await c.no("sayYes", [n(0), "Ada", g(60)]);
+    expect(await c.gain(FOURTH, () => c.write("cancelMine", [n(0)], FOURTH))).toBe(60);
+    await c.write("sayYes", [n(0), "Ada", g(60)], FOURTH);
+    await c.no("markHere", [n(0), GUEST]);
+    c.days(2);
+    await c.no("cancelMine", [n(0)], GUEST);
+    await c.no("markHere", [n(0), GUEST], GUEST);
+    await c.write("markHere", [n(0), GUEST]);
+    await c.write("markHere", [n(0), THIRD]);
+    await c.no("markHere", [n(0), THIRD]);
+    await c.no("collect", [n(0)], GUEST);
+    c.days(1);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(0)], GUEST))).toBe(90);
+    expect(await c.gain(THIRD, () => c.write("collect", [n(0)], THIRD))).toBe(90);
+    await c.no("collect", [n(0)], FOURTH);
+    await c.no("collect", [n(0)], GUEST);
+    // Marking one friend can't empty everyone else: the extra stops at double, and the rest goes back.
+    await c.write("makeEvent", ["Rigged", c.time() + n(100), g(30), n(5)], GUEST);
+    for (const w of [MEMBER, THIRD, FOURTH]) await c.write("sayYes", [n(1), "Ada", g(30)], w);
+    await c.write("markHere", [n(1), FOURTH], GUEST);
+    c.days(1.1);
+    expect(await c.gain(FOURTH, () => c.write("collect", [n(1)], FOURTH))).toBe(60);
+    expect(await c.gain(THIRD, () => c.write("collect", [n(1)], THIRD))).toBe(15);
+    expect(await c.gain(MEMBER, () => c.write("collect", [n(1)]))).toBe(15);
+    // A host who marks nobody can't make anyone lose out.
+    await c.write("makeEvent", ["Quiet", c.time() + n(100), g(10), n(3)]);
+    await c.write("sayYes", [n(2), "Ada", g(10)], GUEST);
+    c.days(2);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(2)], GUEST))).toBe(10);
+    expect(await c.read("held")).toBe(n(0));
+  },
+  "split-it": async (c) => {
+    await c.write("startBill", ["Dinner"], GUEST);
+    await c.no("addItem", [n(1), "Suya", g(100), n(3)]);
+    await c.write("addItem", [n(1), "Suya", g(100), n(3)], GUEST);
+    await c.write("addItem", [n(1), "Zobo", g(50), n(1)], GUEST);
+    const { bill } = await c.look() as unknown as { bill: { items: { price: bigint }[]; total: bigint } };
+    const part = bill.items[0].price / n(3);
+    await c.no("payMine", [n(1), [n(1), n(1)], g(50)], THIRD);
+    await c.no("payMine", [n(1), [n(1), n(1)], part + g(50)], GUEST);
+    expect(await c.gain(GUEST, () => c.write("payMine", [n(1), [n(1), n(1)], part + g(50)], THIRD))).toBeCloseTo(83.333, 2);
+    await c.no("payMine", [n(1), [n(0), n(1)], g(50)]);
+    await c.no("payMine", [n(1), [n(3), n(0)], part * n(3)]);
+    await c.write("payMine", [n(1), [n(2)], part * n(2)]);
+    expect(await c.read("settled")).toBe(bill.total);
+  },
+  "skip-ahead": async (c) => {
+    await c.no("join", ["Ada", n(0)], GUEST);
+    await c.write("openList", ["Market"]);
+    await c.write("join", ["Ada", n(9)], GUEST);
+    await c.write("join", ["Bola", n(0)], THIRD);
+    await c.write("join", ["Efe", n(2)], FOURTH);
+    await c.no("join", ["Efe", n(2)], FOURTH);
+    await c.no("letIn", [n(1)], GUEST);
+    await c.no("letIn", [n(4)]);
+    await c.write("letIn", [n(2)]);
+    const { people } = await c.look() as unknown as { people: { inside: boolean }[] };
+    expect(people.map((p) => p.inside)).toEqual([true, true, false]);
+    await c.no("letIn", [n(2)]);
+  },
+  "seven-straight": async (c) => {
+    await c.write("begin", ["Read", g(70)], GUEST);
+    await c.write("begin", ["Run", g(70)], THIRD);
+    await c.no("begin", ["Two", g(70)], GUEST);
+    for (let i = 0; i < 7; i++) {
+      await c.write("tick", ["Done"], GUEST);
+      await c.no("tick", ["Done"], GUEST);
+      if (i < 2) await c.write("tick", ["Done"], THIRD);
+      if (i < 6) await c.no("finish", [], GUEST);
+      c.days(1);
+    }
+    await c.no("tick", ["Late"], THIRD);
+    expect(await c.gain(THIRD, () => c.write("finish", [], THIRD))).toBe(20);
+    expect(await c.gain(GUEST, () => c.write("finish", [], GUEST))).toBe(75);
+    await c.no("finish", [], GUEST);
+    expect(await c.read("bonus")).toBe(g(45));
+    await c.write("begin", ["Again", g(7)], THIRD);
+    await c.write("cheer", [n(3)], GUEST);
+    await c.no("cheer", [n(3)], GUEST);
+    await c.no("cheer", [n(3)], THIRD);
+  },
+  "kiosk-till": async (c) => {
+    await c.write("addProduct", ["Kiosk", "Puff puff", g(100)]);
+    await c.write("addProduct", ["Ignored", "Indomie", g(600)]);
+    await c.no("addProduct", ["Mine", "Mine", g(1)], GUEST);
+    await c.no("buy", [n(0), g(1)], GUEST);
+    for (let i = 0; i < 9; i++) await c.write("buy", [n(0), g(100)], GUEST);
+    await c.no("buyFree", [n(1)], GUEST);
+    await c.write("buyFree", [n(0)], GUEST);
+    await c.no("buyFree", [n(0)], GUEST);
+    await c.no("collect");
+    await c.no("handOver", [n(1)], GUEST);
+    await c.write("handOver", [n(1)]);
+    await c.no("refund", [n(1)]);
+    await c.no("refund", [n(2)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(100);
+    c.days(1.1);
+    expect(await c.gain(GUEST, () => c.write("refund", [n(2)], GUEST))).toBe(100);
+    await c.no("refund", [n(3)], THIRD);
+    await c.write("setProduct", [n(0), g(100), true]);
+    await c.no("buy", [n(0), g(100)], GUEST);
+    expect((await c.look(THIRD) as unknown as { orders: unknown[] }).orders).toHaveLength(0);
+    expect((await c.look() as unknown as { orders: unknown[] }).orders).toHaveLength(10);
+  },
+  "treasure-trail": async (c) => {
+    const codes = [1, 2, 3, 4].map((i) => privateKeyToAccount(("0x" + String(i).repeat(64)) as Hex));
+    const make = [["Run", "A", "B", "C", "D"], codes.map((k) => k.address), g(100), n(2)];
+    const find = async (id: number, spot: number, w: Address, code = spot) => c.write("claimSpot", [n(id), n(spot), await codes[code].signMessage({ message: { raw: await c.read("findHash", [n(id), n(spot), w]) as Hex } })], w);
+    await c.write("makeTrail", make);
+    await c.no("makeTrail", make, GUEST);
+    await expect(find(0, 1, GUEST)).rejects.toThrow();
+    await expect(find(0, 0, GUEST, 1)).rejects.toThrow();
+    await expect(find(0, 0, MEMBER)).rejects.toThrow();
+    for (let i = 0; i < 3; i++) await find(0, i, GUEST);
+    // A find copied from someone else's tap doesn't work.
+    const theirs = await codes[0].signMessage({ message: { raw: await c.read("findHash", [n(0), n(0), GUEST]) as Hex } });
+    await c.no("claimSpot", [n(0), n(0), theirs], THIRD);
+    expect(await c.gain(GUEST, () => find(0, 3, GUEST))).toBe(50);
+    await expect(find(0, 3, GUEST)).rejects.toThrow();
+    await c.no("closeTrail", [n(0)]);
+    c.days(15);
+    await c.no("closeTrail", [n(0)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("closeTrail", [n(0)]))).toBe(50);
+    await expect(find(0, 0, THIRD)).rejects.toThrow();
+    await c.write("makeTrail", make, GUEST);
+  },
+  "shout-swap": async (c) => {
+    const start = async (id: number) => { await c.write("offer", ["Story", "Reel", g(50), n(3)], GUEST); await c.write("accept", [n(id), g(50)], THIRD); };
+    await c.write("offer", ["Story", "Reel", g(50), n(3)], GUEST);
+    await c.no("accept", [n(0), g(50)], GUEST);
+    expect(await c.gain(GUEST, () => c.write("takeDown", [n(0)], GUEST))).toBe(50);
+    await start(1);
+    await c.no("looksGood", [n(1)], GUEST);
+    await c.no("posted", [n(1), "https://x.y"]);
+    await c.write("posted", [n(1), "https://x.y"], GUEST);
+    await c.write("posted", [n(1), "https://x.y"], THIRD);
+    await c.write("looksGood", [n(1)], GUEST);
+    const before = await c.balance(GUEST);
+    expect(await c.gain(THIRD, () => c.write("looksGood", [n(1)], THIRD))).toBe(50);
+    expect(await c.balance(GUEST)).toBe(before + g(50));
+    await start(2);
+    await c.write("posted", [n(2), "https://x.y"], THIRD);
+    await c.no("settle", [n(2)], THIRD);
+    c.days(3.1);
+    await c.no("posted", [n(2), "https://x.y"], GUEST);
+    expect(await c.gain(THIRD, () => c.write("settle", [n(2)], THIRD))).toBe(100);
+    await c.no("settle", [n(2)], THIRD);
+  },
+  "clap-wall": async (c) => {
+    await c.write("hang", ["One", "Line", "https://a.b"], GUEST);
+    await c.no("clapFor", [n(0), n(1)], GUEST);
+    await c.write("clapFor", [n(0), n(7)], THIRD);
+    await c.no("clapFor", [n(0), n(4)], THIRD);
+    await c.write("clapFor", [n(0), n(3)], THIRD);
+    await c.no("clapFor", [n(0), n(1)], THIRD);
+    c.days(8);
+    await c.write("clapFor", [n(0), n(2)], THIRD);
+    const { wall, left } = await c.look(THIRD) as unknown as { wall: { claps: bigint; week: bigint }[]; left: bigint };
+    expect([wall[0].claps, wall[0].week, left]).toEqual([n(12), n(2), n(8)]);
+    for (let i = 0; i < 5; i++) await c.write("hang", ["More", "Line", "https://a.b"], GUEST);
+    await c.no("hang", ["Seven", "Line", "https://a.b"], GUEST);
+    await c.no("takeDown", [n(0)], THIRD);
+    await c.write("takeDown", [n(0)]);
+    await c.no("takeDown", [n(0)], GUEST);
+    await c.no("clapFor", [n(0), n(1)], THIRD);
+    await c.write("hang", ["Again", "Line", "https://a.b"], GUEST);
+  },
+  "pitch-thirty": async (c) => {
+    await c.write("takeStage", ["One", "A", "B", "C"], GUEST);
+    await c.no("takeStage", ["Two", "A", "B", "C"], GUEST);
+    for (const w of [GUEST, THIRD, FOURTH]) { await c.write("askToJudge", [], w); await c.write("pickJudge", [w]); }
+    await c.no("pickJudge", [GUEST]);
+    await c.no("score", [n(0), [n(9), n(9), n(9)]], GUEST);
+    await c.no("score", [n(0), [n(11), n(9), n(9)]], THIRD);
+    await c.write("score", [n(0), [n(9), n(9), n(9)]], THIRD);
+    await c.no("score", [n(0), [n(9), n(9), n(9)]], THIRD);
+    const score = async () => (await c.look() as unknown as { pitches: { score: bigint }[] }).pitches[0].score;
+    expect(await score()).toBe(n(0));
+    await c.write("score", [n(0), [n(6), n(7), n(8)]], FOURTH);
+    expect(await score()).toBe(n(80));
+  },
+  "thread-mill": async (c) => {
+    await c.no("saveThread", ["None", []], GUEST);
+    await c.no("saveThread", ["Long", ["x".repeat(281)]], GUEST);
+    await c.write("saveThread", ["One", ["First", "Second"]], GUEST);
+    await c.no("keep", [n(0)], GUEST);
+    await c.write("keep", [n(0)], THIRD);
+    await c.no("keep", [n(0)], THIRD);
+    expect(await c.read("savesFor", [GUEST])).toBe(n(1));
+  },
+  "live-questions": async (c) => {
+    await c.no("ask", ["Early?"], GUEST);
+    await c.write("openSession", ["Talk"], GUEST);
+    await c.no("openSession", ["Other"], THIRD);
+    await c.write("ask", ["One?"], THIRD);
+    await c.write("ask", ["Two?"], FOURTH);
+    await c.no("up", [n(0)], THIRD);
+    await c.write("up", [n(0)], FOURTH);
+    await c.write("boost", [n(0), g(30)], THIRD);
+    await c.write("boost", [n(1), g(10)], THIRD);
+    await c.write("boost", [n(1), g(15)], THIRD);
+    await c.no("takeBack", [n(1)], THIRD);
+    expect(await c.gain(GUEST, () => c.write("markAnswered", [n(0)], GUEST))).toBe(30);
+    await c.no("markAnswered", [n(0)], GUEST);
+    await c.no("endSession", [], THIRD);
+    await c.write("endSession", [], GUEST);
+    await c.no("markAnswered", [n(1)], GUEST);
+    expect((await c.look(THIRD) as unknown as { owed: { id: bigint }[] }).owed.map((q) => q.id)).toEqual([n(1)]);
+    expect(await c.gain(THIRD, () => c.write("takeBack", [n(1)], THIRD))).toBe(25);
+    await c.no("takeBack", [n(1)], THIRD);
+    // A host who walks away can't keep the floor.
+    await c.write("openSession", ["Two"], GUEST);
+    c.days(1.1);
+    await c.no("ask", ["Late?"], THIRD);
+    await c.write("openSession", ["Three"], THIRD);
+  },
+  "before-after": async (c) => {
+    await c.no("begin", ["Same", "pages", n(5), n(5)], GUEST);
+    await c.write("begin", ["Lose weight", "kilos", n(90), n(80)], GUEST);
+    await c.no("vouch", [n(0), n(0)], THIRD);
+    await c.write("update", [n(0), n(85), "Walking"], GUEST);
+    await c.write("vouch", [n(0), n(0)], THIRD);
+    await c.no("vouch", [n(0), n(0)], THIRD);
+    await c.write("update", [n(0), n(79), "Swimming"], GUEST);
+    await c.no("vouch", [n(0), n(0)], FOURTH);
+    for (const w of [THIRD, FOURTH]) await c.write("vouch", [n(0), n(1)], w);
+    expect(await c.read("proven")).toBe(n(0));
+    await c.write("vouch", [n(0), n(1)]);
+    expect(await c.read("proven")).toBe(n(1));
+    await c.no("update", [n(0), n(78), "More"], GUEST);
+    await c.no("update", [n(9), n(78), "None"], GUEST);
+  },
+  "mentor-match": async (c) => {
+    const book = () => c.write("book", [GUEST, "Poster", g(40)], THIRD);
+    await c.write("teach", ["Bola", "Canva", "@bola", g(40)], GUEST);
+    await c.no("teach", ["Bola", "Canva", "@bola", g(40)], GUEST);
+    await c.no("book", [GUEST, "Poster", g(39)], THIRD);
+    await c.no("book", [GUEST, "Poster", g(40)], GUEST);
+    await book();
+    expect(await c.gain(THIRD, () => c.write("refund", [n(0)], THIRD))).toBe(40);
+    await book();
+    await c.no("release", [n(1), n(5)], THIRD);
+    await c.write("accept", [n(1)], GUEST);
+    await c.no("refund", [n(1)], THIRD);
+    await c.no("collectLate", [n(1)], GUEST);
+    expect(await c.gain(GUEST, () => c.write("release", [n(1), n(4)], THIRD))).toBe(40);
+    await c.no("refund", [n(1)], GUEST);
+    // A quiet student: the mentor is paid after seven days. One who objects: the money waits.
+    await book();
+    await book();
+    await c.write("accept", [n(2)], GUEST);
+    await c.write("accept", [n(3)], GUEST);
+    await c.write("object", [n(3)], THIRD);
+    c.days(7.1);
+    expect(await c.gain(GUEST, () => c.write("collectLate", [n(2)], GUEST))).toBe(40);
+    await c.no("collectLate", [n(3)], GUEST);
+    expect(await c.gain(THIRD, () => c.write("refund", [n(3)], GUEST))).toBe(40);
+    await c.write("setAway", [true], GUEST);
+    await c.no("book", [GUEST, "Poster", g(40)], THIRD);
+    const { mentors } = await c.look() as unknown as { mentors: { lessons: bigint; stars: bigint }[] };
+    expect([mentors[0].lessons, mentors[0].stars]).toEqual([n(1), n(4)]);
+  },
+  "demo-day": async (c) => {
+    await c.no("addPrize", [g(10)], GUEST);
+    await c.write("openDay", ["Demo", n(3)]);
+    await c.write("addPrize", [g(100)], FOURTH);
+    await c.write("enter", ["One", "Line", "https://a.b"], GUEST);
+    await c.write("enter", ["Two", "Line", "https://a.b"], THIRD);
+    await c.no("enter", ["Three", "Line", "https://a.b"], THIRD);
+    await c.no("vote", [n(0), n(1)], GUEST);
+    await c.write("vote", [n(0), n(4)], FOURTH);
+    await c.no("vote", [n(1), n(4)], FOURTH);
+    await c.write("vote", [n(1), n(3)], FOURTH);
+    await c.write("vote", [n(0), n(3)], FOURTH);
+    await c.write("vote", [n(1), n(4)], FOURTH);
+    expect(await c.read("spentBy", [FOURTH])).toBe(n(25));
+    await c.write("vote", [n(1), n(1)], GUEST);
+    await c.no("claimPrize", [n(1)], THIRD);
+    c.days(3.1);
+    await c.no("vote", [n(0), n(1)]);
+    expect(await c.gain(THIRD, () => c.write("claimPrize", [n(1)], THIRD))).toBe(50);
+    await c.no("claimPrize", [n(1)], THIRD);
+    expect(await c.gain(GUEST, () => c.write("claimPrize", [n(0)], GUEST))).toBe(30);
+    expect(await c.gain(FOURTH, () => c.write("takeBack", [], FOURTH))).toBe(20);
+    await c.no("takeBack", [], FOURTH);
+    expect(await c.read("held")).toBe(n(0));
+  },
+  "launch-vows": async (c) => {
+    const vow = async (id: number) => { await c.write("makeVow", ["Shop", g(90), n(3)], GUEST); for (const w of [THIRD, FOURTH, MEMBER]) await c.write("support", [n(id)], w); };
+    await vow(0);
+    await c.no("support", [n(0)], THIRD);
+    await c.no("judge", [n(0), true], THIRD);
+    await c.write("prove", [n(0), "https://a.b"], GUEST);
+    c.days(3.1);
+    await c.no("prove", [n(0), "https://a.c"], GUEST);
+    await c.write("judge", [n(0), true], THIRD);
+    await c.no("judge", [n(0), true], THIRD);
+    await c.write("judge", [n(0), false], FOURTH);
+    await c.no("settle", [n(0)], GUEST);
+    c.days(3);
+    await c.no("judge", [n(0), false]);
+    // A tie goes to the maker.
+    expect(await c.gain(GUEST, () => c.write("settle", [n(0)], THIRD))).toBe(90);
+    await vow(1);
+    c.days(3.1);
+    await c.write("judge", [n(1), false], THIRD);
+    await c.write("judge", [n(1), false], FOURTH);
+    await c.write("judge", [n(1), true]);
+    c.days(3);
+    expect(await c.gain(GUEST, () => c.write("settle", [n(1)], GUEST))).toBe(0);
+    expect(await c.read("bonus")).toBe(g(90));
+    // The next vow that's kept earns a tenth extra, but only if a supporter confirmed it.
+    await vow(2);
+    await c.write("prove", [n(2), "https://a.b"], GUEST);
+    c.days(3.1);
+    await c.write("judge", [n(2), true], THIRD);
+    c.days(3);
+    expect(await c.gain(GUEST, () => c.write("settle", [n(2)], GUEST))).toBe(99);
+    await c.no("settle", [n(2)], GUEST);
+    await vow(3);
+    c.days(6.1);
+    expect(await c.gain(GUEST, () => c.write("settle", [n(3)], GUEST))).toBe(90);
+    expect(await c.read("held")).toBe(g(81));
+    expect(await c.read("launched")).toBe(n(2));
+  },
 };

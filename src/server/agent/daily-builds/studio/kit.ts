@@ -368,6 +368,7 @@ body { margin: 0; background: var(--canvas); }
 .first { background: var(--accent); color: #fff; width: 100%; min-height: 50px; }
 .first:disabled { background: var(--tint); color: var(--ink); cursor: default; }
 .second { background: var(--tint); color: var(--accent); width: 100%; }
+.scene .second, .scene .first:disabled { background: #fff; }
 .chip { background: #fff; color: var(--accent); font-size: .88rem; padding: 6px 13px; box-shadow: inset 0 0 0 1.5px var(--tint); }
 .app main { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .stage, .next, .list, .panel, .how { background: #fff; border-radius: var(--r); padding: 18px; min-width: 0; }

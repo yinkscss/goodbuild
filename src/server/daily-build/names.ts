@@ -2,7 +2,7 @@ import { looksLikeDiagnostic } from "@/lib/preview-errors";
 import { SUGGESTED_SLUG_MAX_LENGTH, slugFromName } from "@/lib/published-host";
 
 /**
- * Fresh names for the 28-day build (D202). Everyone builds the same 28 products, so left alone everyone ships "Class Poll"
+ * Fresh names for the 28-day build (D202). Everyone builds from the same products, so left alone everyone ships "Class Poll"
  * with a contract called `ClassPoll`. Here each person, each day, gets their own name that keeps the product's kind
  * ("Lantern Poll", "Harmattan Ballot", "Chalk Rush"), a Solidity contract name built from it with a short suffix
  * (`LanternPoll7f3a`) and a URL slug.
@@ -64,6 +64,57 @@ export const KINDS: Record<string, readonly string[]> = {
   "quick-quiz": ["Quiz", "Trivia", "Challenge", "Showdown"],
   "community-vote": ["Vote", "Assembly", "Council", "Forum", "Ballot"],
   chess: ["Chess", "Gambit", "Checkmate", "Knights", "Rook"],
+  // The quest apps (D265).
+  "ajo-ring": ["Ring", "Rounds", "Esusu"],
+  "safe-trade": ["Trade", "Safe", "Deal"],
+  "fan-club": ["Club", "Fans", "Backers"],
+  "stage-fund": ["Stages", "Fund", "Milestones"],
+  "pay-split": ["Split", "Shares", "Crew"],
+  "group-buy": ["Bulk", "Together", "Haul"],
+  "rent-it": ["Rentals", "Lend", "Borrow"],
+  "crew-pass": ["Crew", "Pass", "Levels"],
+  "pocket-beast": ["Beast", "Pet", "Buddy"],
+  "front-row": ["Seats", "Row", "Show"],
+  "full-set": ["Set", "Album", "Collection"],
+  "skill-proof": ["Proof", "Skills", "Award"],
+  "print-shop": ["Prints", "Studio", "Gallery"],
+  "golden-hour": ["Hour", "Drop", "Sale"],
+  "lights-off": ["Lights", "Puzzle", "Switch"],
+  "five-to-go": ["Five", "Guesses", "Riddle"],
+  "four-up": ["Four", "Duel", "Rivals"],
+  "noughts-cup": ["Cup", "Noughts", "Knockout"],
+  "three-lanes": ["Arena", "Fighters", "Battle"],
+  "quick-fire": ["Trivia", "Fire", "Buzzer"],
+  "danfo-dash": ["Dash", "Run", "Ride"],
+  "launch-night": ["Countdown", "Liftoff", "Premiere"],
+  "beat-bank": ["Beats", "Loops", "Rhythm"],
+  "boss-bash": ["Bash", "Boss", "Clash"],
+  "fork-tales": ["Tales", "Story", "Chapters"],
+  "pop-card": ["Card", "Greeting", "Surprise"],
+  "next-up": ["Queue", "Next", "Turn"],
+  "wall-of-dots": ["Mural", "Dots", "Canvas"],
+  "double-up": ["Double", "Causes", "Match"],
+  "gift-mint": ["Gifts", "Present", "Shop"],
+  "app-radar": ["Radar", "Watch", "Tracker"],
+  "triple-crown": ["Crown", "League", "Champions"],
+  "duo-studio": ["Duo", "Partners", "Pair"],
+  "top-ten": ["Chart", "Ranking", "Top"],
+  "remix-tree": ["Remix", "Tree", "Branches"],
+  "show-up": ["Meetup", "Hangout", "Gathering"],
+  "split-it": ["Bill", "Receipt", "Split"],
+  "skip-ahead": ["Waitlist", "Doorway", "List"],
+  "seven-straight": ["Streak", "Habit", "Seven"],
+  "kiosk-till": ["Kiosk", "Till", "Store"],
+  "treasure-trail": ["Trail", "Hunt", "Treasure"],
+  "shout-swap": ["Shout", "Swap", "Promo"],
+  "clap-wall": ["Wall", "Claps", "Showcase"],
+  "pitch-thirty": ["Pitch", "Stage", "Spotlight"],
+  "thread-mill": ["Threads", "Mill", "Drafts"],
+  "live-questions": ["Questions", "Answers", "Live"],
+  "before-after": ["Progress", "Journey", "Change"],
+  "mentor-match": ["Mentors", "Lessons", "Tutors"],
+  "demo-day": ["Demos", "Expo", "Finals"],
+  "launch-vows": ["Vows", "Promise", "Rocket"],
 };
 
 /** The slot every product has for its name. Its default on the day page is the person's own generated name. */
@@ -75,7 +126,7 @@ const BASE_MAX = 28;
 export interface NameInput {
   /** The person (their account id). */
   seed: string;
-  /** The product's day, 1 to 28. */
+  /** The product's catalog number. */
   day: number;
   productId: string;
   /** The product's own name, used for the kind of an unknown product. */
