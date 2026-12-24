@@ -3074,3 +3074,26 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **What:** the button on `/home/referrals/admin` pays every friend earned before the pause (126 friends, ₦37,800 on 23 Dec). New friends still earn nothing, and a person opening their own referrals page still triggers nothing while paused.
 - **Kept:** one payment per friend ever, 10 friends an inviter a day, and an open bank or unsent shares are never touched. It does go before a bank that hasn't opened (the owner sent the money for this), so the next bank may need a top-up. The automatic pay-back still leaves the next bank alone. A short wallet stops the run; pressing again carries on.
 - **Side effect:** these payments count toward the day's 20,000 G$ of older rewards, so the ₦100s wait until the next day.
+
+### D265. Fifty quest apps join the daily draw, and the challenge gets a day (24 Dec 2026; extends D253, D254; D264 is the open streak-levels PR)
+**Decided by:** owner ("build me 50 real apps we can input into goodbuild daily challenge. more sophisticated stuff. then make it feel like a daily challenge"). The choice of apps, the retirement below and the design are Claude's.
+- **What:** products 29 to 78, seven for each type (Ship, Own, Play, Move, Connect, Grow, Show) and one for launch day. Each is a whole app: its own contract, screens, rules and G$ handling. `src/server/agent/daily-builds/studio/`.
+- **The draw:** today's type first takes a quest app made for it, then one of the first 28 of the right kind, then anything unused. Play mixes the arcade games with the new G$ board games. Launch day's app is kept for day 28. Nobody gets the same app twice.
+- **Retired from the draw:** the tip jar and the class poll ("no simple apps", D253). Projects already made with them work as before. They come back only for someone who has used everything else.
+- **Feels daily:** one card for today at the top (day of 28, type, how hard, a picture of the app, time left, how many people built today), a short cover once a day that respects reduced motion, and a grid of the 28 days in place of the row of chips.
+- **No new G$:** pay, streak rules and the reward bank are unchanged.
+- **No sports betting and no games of chance for money:** the G$ games are won by play.
+- **Way back:** `DAILY_QUEST_APPS=off` leaves only the first 28 products; days already drawn keep their app. `DAILY_QUESTS=off` puts the old order back.
+- **Fees (estimate at the 200 gwei floor, from compiled size):** the middle quest app costs about 1.4M gas to deploy, against 1.1M for the middle one of the first 28. All 50 use the pointer (D252), about 0.3M gas a day once each app's master is on Celo. Masters are an owner step that spends CELO (`pnpm daily:masters`); until then each day deploys the whole contract, as 24 of the first 28 do today.
+- **Honest limits:** one person with several wallets can still take part twice in some apps (Double Up's giver approves causes and board owners moderate). Triple Crown scores are the player's own word, so it pays no prizes. In Show Up the host says who came, and what a host can take is capped at double the deposit.
+- **Tests:** every app is compiled, attacked, run through a pointer on a local chain (it always holds what it owes) and tapped in a real browser at 360, 390 and 1280 px. They have their own CI job in three parts (`pnpm test:quests`), because the core suite has no room for them.
+
+### D266. GitHub challenge: put a daily app in your own public repository (24 Dec 2026; extends D265)
+**Decided by:** owner ("let's add a github public repo challenge too"). How it works is Claude's.
+- **What:** once a verified person has built a day, a card on the 28-day page offers to put that app in a public repository on their own GitHub. It uses the existing GitHub connection.
+- **What counts:** GoodBuild pushed the app's code, GitHub says the repository is public, and it belongs to the connected account. The server asks GitHub; nothing is taken from the browser. One entry per app.
+- **Never in the way:** it is optional. It pays no G$ and never touches the streak.
+- **The repository is worth showing:** its README has the live link, the contract on Celoscan and how to run it. GoodBuild now adds a start command and a page to every repository it writes, for new and existing GitHub syncs, so `npm install` and `npm run dev` work. A project with its own scripts is left alone.
+- **On chain:** the done tap uses the usual check-in contract, with the fee covered once per person (gas grant kind `github`).
+- **Counts as of the check:** a repository made private later stays done.
+- **Needs:** `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Without them the card is hidden.

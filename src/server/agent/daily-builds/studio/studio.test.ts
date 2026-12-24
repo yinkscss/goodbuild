@@ -1,5 +1,6 @@
 // @vitest-environment node
-// The 50 quest apps (D265). STUDIO_ONLY=ajo-ring,safe-trade runs just those.
+// The 50 quest apps (D265), each in a real browser. STUDIO_ONLY=ajo-ring,safe-trade runs just those, and STUDIO_PART=1/3 the
+// first of three equal parts, which is how CI runs them side by side (`pnpm test:quests`).
 import { mkdir } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
@@ -23,7 +24,8 @@ import { STUDIO_BUILDS } from "./index";
 import { easy, FOURTH, studioScenarios } from "./scenarios";
 
 const only = process.env.STUDIO_ONLY?.split(",");
-const builds = only ? STUDIO_BUILDS.filter((b) => only.includes(b.id)) : STUDIO_BUILDS;
+const [part, parts] = (process.env.STUDIO_PART ?? "1/1").split("/").map(Number);
+const builds = only ? STUDIO_BUILDS.filter((b) => only.includes(b.id)) : STUDIO_BUILDS.filter((_, i) => i % parts === part - 1);
 const SCREENS = "/private/tmp/claude-501/daily-screens";
 const project = (build: DailyBuild) => ({ ...starterFiles(PILOT_CHAIN_ID), ...build.files });
 

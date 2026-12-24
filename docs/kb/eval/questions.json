@@ -198,5 +198,13 @@
  {
   "q": "can you recommend a good laptop",
   "expect": "none"
+ },
+ {
+  "q": "what app will I build today",
+  "expect": "06-28-day-build-rewards#what-will-i-build-each-day"
+ },
+ {
+  "q": "what is the github challenge, does it pay",
+  "expect": "06-28-day-build-rewards#what-is-the-github-challenge"
  }
 ]

@@ -2,6 +2,14 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## 50 quest apps, a daily feel and the GitHub challenge (24 Dec 2026, D265 and D266, branch `claude/daily-fifty`)
+- **Apps:** `src/server/agent/daily-builds/studio/` (products 29 to 78), draw in `src/server/daily-build/quests.ts`, pictures in `public/daily/`. Tests: `pnpm test:quests` (`STUDIO_ONLY=lights-off`, `STUDIO_PART=1/3`, `DAILY_SCREENS=1` for pictures).
+- **Daily page:** `src/components/daily/challenge.tsx`, shared types in `src/lib/daily/quest-types.ts`. Preview: `/dev/preview?daily=path|done|home|deep|github`.
+- **GitHub challenge:** `src/server/daily-build/github-challenge.ts`, `/api/daily/github`, `src/components/daily/github-card.tsx`, the repository's files in `src/server/github/tree.ts`. Migration `0059_daily_github.sql`.
+- **Watch out:** the open streak-levels PR (D264) also has a migration 0059. Whichever merges second renumbers.
+- **Owner steps:** deploy the 50 masters (`pnpm daily:masters`, spends CELO). Until then these days deploy whole contracts.
+- **Not verified:** any of the 50 on Celo mainnet, the GitHub challenge against real GitHub (tests use a stand-in), and a real phone.
+
 ## One tap moves every vote to GoodBuildIt (22 Dec 2026, D262)
 - `prepareFlowstateMove` and `confirmFlowstateVote` in `src/server/flowstate/service.ts`, `plan.ts` (shared planner), `move_all` in `/api/hackathon/flowstate`, `flowstateMoveArgs` in `src/lib/flowstate/config.ts`, the dialog and the line under its button in `flowstate-vote.tsx`, a /terms section, `docs/kb/07`. No migration.
 - **Not verified:** a real vote on mainnet from a wallet whose points were all on other projects.

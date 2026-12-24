@@ -148,16 +148,61 @@ jobs:
         run: pnpm test:performance
         timeout-minutes: 3
 
+  # The 50 quest apps (D265): compiled, attacked, run on a local chain and tapped in a real browser. Split in three
+  # because one machine would need about 25 minutes on top of the core suite.
+  quests:
+    name: Quest apps
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        part: ["1/3", "2/3", "3/3"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      # The browser comes from Playwright's own CDN. The runner's Ubuntu mirrors sometimes fail to
+      # resolve for an hour, so apt (the system libraries) is only used if the browser can't start
+      # without it, and then it retries.
+      - name: Install the headless browser
+        run: |
+          pw="node node_modules/playwright-core/cli.js"
+          $pw install chromium-headless-shell
+          check='require("playwright-core").chromium.launch({headless:true}).then(b=>b.close()).then(()=>process.exit(0),e=>{console.error(e.message);process.exit(1)})'
+          if ! node -e "$check"; then
+            for attempt in 1 2 3; do
+              sudo apt-get -o Acquire::Retries=5 update -qq || true
+              $pw install-deps chromium-headless-shell && break
+              [ "$attempt" = 3 ] && exit 1
+              sleep 30
+            done
+            node -e "$check"
+          fi
+        timeout-minutes: 10
+
+      - name: Test the quest apps
+        run: pnpm test:quests
+        env:
+          STUDIO_PART: ${{ matrix.part }}
+        timeout-minutes: 30
+
   required:
     # Preserve the existing required check so branch protection also gates on the games job.
     name: Lint, types, tests, build
-    needs: [checks, games]
+    needs: [checks, games, quests]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:
-      - name: Require both runners to pass
+      - name: Require every runner to pass
         env:
           CORE_RESULT: ${{ needs.checks.result }}
           GAMES_RESULT: ${{ needs.games.result }}
-        run: test "$CORE_RESULT" = success && test "$GAMES_RESULT" = success
+          QUESTS_RESULT: ${{ needs.quests.result }}
+        run: test "$CORE_RESULT" = success && test "$GAMES_RESULT" = success && test "$QUESTS_RESULT" = success
