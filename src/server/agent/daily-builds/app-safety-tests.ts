@@ -26,9 +26,10 @@ contract CallbackDollar is ERC20 {
 }
 `;
 
-interface CustodyCase {
+export interface CustodyCase {
   setup?: string;
   access: string;
+  /** One G$ payment. Empty when the app never moves G$: then `state` is an ordinary tap, checked to move none. */
   action: string;
   nested: string;
   state: string;
@@ -166,7 +167,7 @@ const custodyChecks: Record<string, CustodyCase> = {
   },
 };
 
-function paidTests(name: string, tests: CustodyCase) {
+export function custodyTests(name: string, tests: CustodyCase) {
   return sol + harness + `
 import {${name}} from "../${name}.sol";
 
@@ -194,15 +195,17 @@ contract ${name}Test is Test, PaymentObserver {
 
     function testExploitReentrancy() public {
         gd.observe(this);
-        ${tests.action}
-        assertEq(gd.callbacks(), 1, "ERC20 observer ran during payment");
+        ${tests.action || tests.state}
+        ${tests.action ? `assertEq(gd.callbacks(), 1, "ERC20 observer ran during payment");
         assertTrue(nestedBlocked, "the nested operation was blocked");
-        ${tests.state}
+        ${tests.state}` : `assertEq(gd.callbacks(), 0, "a free tap moves no G$");
+        assertTrue(!nestedBlocked, "nothing called back in");
+        assertEq(gd.balanceOf(address(app)), 0, "the app holds no G$");`}
     }
 
     function onFixturePayment() external {
         require(msg.sender == address(gd));
-        try ${tests.nested} {} catch { nestedBlocked = true; }
+        ${tests.nested ? `try ${tests.nested} {} catch { nestedBlocked = true; }` : "nestedBlocked = true;"}
     }
 
     ${tests.owner ? `function testOwnerIsTheWalletPassedIn() public {
@@ -261,7 +264,7 @@ contract ${name}Test is Test {
 
 export function appSafetyTests(name: string): Record<string, string> {
   const custody = custodyChecks[name];
-  if (custody) return { ["contracts/test/" + name + ".t.sol"]: paidTests(name, custody) };
+  if (custody) return { ["contracts/test/" + name + ".t.sol"]: custodyTests(name, custody) };
   if (name === "NewsroomBadge" || name === "LibraryDraw") {
     return { ["contracts/test/" + name + ".t.sol"]: freeTests(name) };
   }
