@@ -62,7 +62,7 @@ const STATES: Record<string, DailyJson> = {
   /** A day missed because GoodBuild failed (D245): the apology shows. */
   saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
-  deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "grow", label: "Grow", line: "Grow quests open soon. Today, build this one to keep your streak.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
+  deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "move", label: "Move", line: "Ship an app that moves.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
   finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(28) }),
   unverified: dataFor({ verified: false, streak: 0, nextDay: 1, position: 1, quest: null, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
   /** The reward window (D258): open now, with two rewards held before it (the apology card shows +₦200). */

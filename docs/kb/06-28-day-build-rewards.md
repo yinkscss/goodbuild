@@ -4,7 +4,7 @@
 A daily challenge on GoodBuildIt. Each day you build and put a small app on Celo in a few taps, and you earn G$ for every day of your streak. Find it on the Home page or at goodbuildit.xyz/home/daily.
 
 ## What will I build each day?
-Each day has a type: Ship (a working app), Own (an NFT), Play (a G$ game), Move (an app with motion), Connect (people doing something together), Grow (bringing people in), Show (showing your work), and day 28 is launch day. Your app for the day is picked for you and stays the same until the day ends. You won't get the same app twice. There are 78 apps in all, and you can change the name and details before you put yours on Celo.
+Each day has a type: Ship (a working app), Own (an NFT), Play (a G$ game), Move (an app with motion), Connect (people doing something together), Grow (bringing people in), Show (showing your work), and day 28 is launch day. Your app for the day is picked for you and stays the same until the day ends. You won't get the same app twice. There are more than 70 apps in all, and you can change the name and details before you put yours on Celo.
 
 ## What is the GitHub challenge?
 An optional extra on the 28-day page. Once you have built a day, you can put that app's code in a public repository on your own GitHub account, so anyone can see what you made. Connect a free GitHub account, tap the button and we check that it is there and public. It pays no G$ and it never affects your streak. Remember that a public repository can be read by anyone.
