@@ -35,18 +35,22 @@ const make = (status: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = 
 describe("StreakView", () => {
   it("shows the streak, the earnings and one big Start day N for today's drawn quest, with completed days as links (D253)", async () => {
     const onOpenDay = vi.fn();
-    const quest = { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17" };
-    render(<StreakView data={make({ nextDay: 17, position: 3, quest })} onOpenDay={onOpenDay} onCashOut={vi.fn()} />);
+    const quest = { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17", level: 2 as const };
+    render(<StreakView data={make({ nextDay: 17, position: 3, quest }, { builtToday: 14 })} onOpenDay={onOpenDay} onCashOut={vi.fn()} />);
     expect(screen.getByText("3,142 G$")).toBeInTheDocument();
     expect(screen.getByText("about ₦1,480")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Product 17" })).toBeInTheDocument();
-    expect(screen.getByText("Day 3 of 28 · Play quest")).toBeInTheDocument();
-    expect(screen.getByText(/Picked at random for you today/)).toBeInTheDocument();
+    expect(screen.getByText("Day 3 of 28")).toBeInTheDocument();
+    expect(screen.getByText("Play challenge")).toBeInTheDocument();
+    expect(screen.getByText("Medium")).toBeInTheDocument();
+    expect(screen.getByText("Ship a game people play with G$.")).toBeInTheDocument();
+    expect(screen.getByText("14 people have built today")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Start day 3/ }));
     expect(onOpenDay).toHaveBeenCalledWith(17);
     expect(screen.getByRole("link", { name: "Day 1, open your app" })).toHaveAttribute("href", "/p/proj-1");
     // The days ahead are drawn on the day, so none are listed.
-    expect(screen.queryByText(/Day 4 ·/)).toBeNull();
+    expect(screen.getByRole("img", { name: "Day 3, Play, today" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Day 28, Launch" })).toBeInTheDocument();
     expect(screen.queryByText("Product 20")).toBeNull();
   });
 
@@ -78,10 +82,32 @@ describe("StreakView", () => {
   it("when today is built, says so and says when the next day opens", () => {
     render(<StreakView data={make({ streak: 3, nextDay: 0, position: 4, doneToday: true, completed: completed(3) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
     expect(screen.getByRole("heading", { name: /Day 3 done/ })).toBeInTheDocument();
-    expect(screen.getByText(/Day 4 opens at .*Your quest is drawn then/)).toBeInTheDocument();
+    expect(screen.getByText(/Day 4 opens at .*Your next challenge is picked then/)).toBeInTheDocument();
     expect(screen.getByText("Next reward ₦350")).toBeInTheDocument();
     expect(screen.queryByText(/^Next: /)).toBeNull();
     expect(screen.queryByRole("button", { name: /Start day/ })).toBeNull();
+  });
+
+  it("counts down to the next challenge and counts only people who really built today (D265)", () => {
+    const soon = () => new Date(Date.now() + 4 * 3600_000 + 12 * 60_000 + 5_000).toISOString();
+    const { rerender } = render(<StreakView data={make({}, { nextOpensAt: soon(), builtToday: 0 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.getByText("4h 12m left today")).toBeInTheDocument();
+    expect(screen.getByText("Nobody has built today yet. Be the first")).toBeInTheDocument();
+    rerender(<StreakView data={make({ doneToday: true, nextDay: 0, position: 3 }, { nextOpensAt: soon(), builtToday: 2 })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.getByText("Next challenge in 4h 12m")).toBeInTheDocument();
+    expect(screen.getByText("You and 1 other built today")).toBeInTheDocument();
+    // An older server sends no count, so none is made up.
+    rerender(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.queryByText(/built today/)).toBeNull();
+  });
+
+  it("turns the card over once a day, not on every visit", () => {
+    window.localStorage.clear();
+    const once = render(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(once.container.querySelector(".gb-cover")).not.toBeNull();
+    once.unmount();
+    const again = render(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(again.container.querySelector(".gb-cover")).toBeNull();
   });
 
   it("when unverified, shows an inline Verify step above a disabled Start, and verifying reloads the status", async () => {

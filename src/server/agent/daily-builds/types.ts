@@ -1,7 +1,9 @@
+import type { QuestType } from "@/lib/daily/quest-types";
+
 import type { Flow } from "../acceptance";
 import type { TemplateId } from "../contract-templates";
 
-export type QuestType = "ship" | "own" | "play" | "move" | "connect" | "grow" | "show" | "launch";
+export type { QuestType };
 
 export interface DailyBuild {
   id: string;

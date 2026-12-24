@@ -33,7 +33,7 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
     kind: i % 2 ? "game" : "app",
     name: i < NAMES.length ? name : `${name} ${i + 1}`,
     tagline,
-    image: i % 2 ? "/daily/brick-breaker.png" : "/daily/class-poll.png",
+    image: ["/daily/lights-off.jpg", "/daily/crew-pass.jpg", "/daily/boss-bash.jpg", "/daily/safe-trade.jpg"][i % 4],
     sentence: SENTENCE,
     slots: [
       { key: "name", label: "Poll name", default: name },
@@ -45,10 +45,11 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
 
 const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: "2026-12-03", deployed: null }));
 const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = {}): DailyJson => ({
-  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17" }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
+  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17", level: 2 }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
   products: PRODUCTS,
   earnedNaira: 1_480,
-  nextOpensAt: "2026-12-05T12:00:00.000Z",
+  nextOpensAt: new Date(Date.now() + 4 * 3600_000 + 12 * 60_000).toISOString(),
+  builtToday: 23,
   ...extra,
 });
 

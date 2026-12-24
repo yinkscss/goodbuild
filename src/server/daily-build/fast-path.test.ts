@@ -191,7 +191,7 @@ describe("the owner-review gate for GoodBuild's own daily products (D206)", { ti
   });
 
   it("every contract product, renamed, passes the mainnet checks and has the one-step shape the day's transaction needs", async () => {
-    const withContracts = DAILY_BUILDS.filter((b) => b.contract);
+    const withContracts = DAILY_BUILDS.filter((b) => b.contract || b.quest);
     expect(withContracts).toHaveLength(64);
     for (const build of withContracts) {
       const mine = personalise(build, assembleProduct(build), { name: `Probe ${build.id}`.slice(0, 28), contractName: "ProbeThing7f3a" });

@@ -22,7 +22,7 @@ import { dailyCatalogFor } from "./catalog";
 import { dailyModuleFiles } from "./contract-modules";
 import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayAllHeld, repayCapSkipped, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
-import { addDays, dailySettings, inRewardWindow } from "./rules";
+import { addDays, chainDay, dailySettings, inRewardWindow } from "./rules";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY, DAILY_REWARD_WINDOW: "off" };
@@ -51,7 +51,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
   }
   const identity = (root: Address | null) => async () => ({ root, expiresAt: null });
   const gameTx = (projectDay: number): DailyTx => ({ to: DAILY, day: projectDay, creationCode: "0x", salt: keccak256("0x01"), predicted: null, contractName: null, plan: null });
-  const completion = (wallet: string, d: number, at: Date, more: Partial<Completion> = {}) => async (): Promise<Completion> => ({ account: getAddress(wallet), day: d, deployed: null, blockNumber: BigInt(10), at, pending: false, ...more });
+  const completion = (wallet: string, d: number, at: Date, more: Partial<Completion> = {}) => async (): Promise<Completion> => ({ account: getAddress(wallet), day: chainDay(d), deployed: null, blockNumber: BigInt(10), at, pending: false, ...more });
 
   /** Start day N for a user and complete it on Celo with a game-style (no contract) transaction. */
   async function finishDay(u: Awaited<ReturnType<typeof newUser>>, n: number, now: Date) {

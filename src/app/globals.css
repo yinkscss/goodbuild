@@ -325,6 +325,13 @@ code {
   .gb-trail-out { animation: none; opacity: 0; }
 }
 
+/* D265: today's challenge card turns over once a day. No motion means no cover at all. */
+.gb-cover { display: none; pointer-events: none; }
+@keyframes gb-cover { to { transform: translateY(-101%); visibility: hidden; } }
+@media (prefers-reduced-motion: no-preference) {
+  .gb-cover { display: grid; animation: gb-cover 520ms cubic-bezier(.6,0,.2,1) 700ms both; }
+}
+
 /* D195: the phone menu drawer and sheets. */
 @keyframes gb-fade { from { opacity: 0; } }
 @keyframes gb-slide-left { from { transform: translateX(-100%); } }

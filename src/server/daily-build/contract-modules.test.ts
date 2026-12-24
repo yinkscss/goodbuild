@@ -16,11 +16,12 @@ import { loadFiles } from "@/server/agent/store";
 import { contractModule, contractsIndex } from "@/server/agent/template";
 import { signInUser } from "@/server/auth/service";
 import { createTestDb, type Db } from "@/server/db/client";
-import { dailyCompletions } from "@/server/db/daily-build-schema";
+import { dailyDraws } from "@/server/db/daily-build-schema";
 import { users } from "@/server/db/schema";
 import { setMainnetMode } from "@/server/settings/mainnet-access";
 
 import { compileModuleContracts, dailyAbiSnapshot, dailyModuleFiles, pristineModuleContracts, renameModuleContracts } from "./contract-modules";
+import { gdDayKey } from "@/server/credits/free-grants";
 import { personalise } from "./rename";
 import { assembleProduct, startDay } from "./service";
 import { contractHash } from "./source";
@@ -28,7 +29,7 @@ import { contractHash } from "./source";
 const WITH_CONTRACTS = DAILY_BUILDS.filter((b) => Object.keys(assembleProduct(b)).some((p) => p.startsWith("contracts/") && p.endsWith(".sol")));
 const NOW = new Date(Date.UTC(2026, 11, 8, 13, 0, 0));
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
-const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
+const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY, DAILY_QUESTS: "on" };
 
 /** Regenerate the snapshot: UPDATE_DAILY_ABIS=1 npx vitest run src/server/daily-build/contract-modules.test.ts */
 describe("the ABI snapshot", () => {
@@ -118,14 +119,13 @@ function contractExports(files: Record<string, string>): Set<string> {
   return names;
 }
 
-describe("every 28-day product, started through startDay", () => {
+describe("every daily product, started through startDay", () => {
   it.each(DAILY_BUILDS.map((b) => [b.day, b.id, b] as const))("day %i %s: every name its front end imports from the contracts folder exists", async (day, _id, build) => {
     const u = await signInUser(db, { wallet: `0x${(0x7a30 + day).toString(16).padStart(4, "0")}${"0".repeat(35)}${day.toString(16).padStart(1, "0")}`.slice(0, 42), walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
     await db.update(users).set({ displayName: "Tobi" }).where(eq(users.id, u.id));
     const root = getAddress(`0x${randomUUID().replaceAll("-", "").padEnd(40, "1").slice(0, 40)}`);
-    if (day > 1) {
-      await db.insert(dailyCompletions).values({ userId: u.id, root: root.toLowerCase(), gdDay: "2026-12-07", day: day - 1, wallet: u.wallet.toLowerCase(), txHash: `0x${randomUUID().replaceAll("-", "")}`, streak: day - 1 });
-    }
+    // The draw picks the product, so today's is written down first, as the page does when it is opened.
+    await db.insert(dailyDraws).values({ root: root.toLowerCase(), gdDay: gdDayKey(NOW), position: 1, questType: "ship", questId: build.id, productId: build.id });
     await db.update(users).set({ goodidRoot: root.toLowerCase() }).where(eq(users.id, u.id));
     const started = await startDay(db, { id: u.id, wallet: u.wallet }, { day, changes: {} }, { readIdentity: async () => ({ root, expiresAt: null }), env: ENV, now: NOW, model: null, check: async () => ({ ran: false, issues: [] }) });
     const files = await loadFiles(db, started.projectId);

@@ -184,7 +184,7 @@ describe("the person owns their daily product, deployed through GoodBuildDaily's
   });
 
   it("no product sets a role from msg.sender or tx.origin in a constructor, and the wallet is never in the hashed source", async () => {
-    for (const build of DAILY_BUILDS.filter((b) => b.contract)) {
+    for (const build of DAILY_BUILDS.filter((b) => b.contract || b.quest)) {
       const files = assembleProduct(build);
       for (const [p, text] of Object.entries(files)) {
         if (!p.startsWith("contracts/") || p.startsWith("contracts/test/") || p.startsWith("contracts/goodbuild/") || !p.endsWith(".sol")) continue;

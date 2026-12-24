@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 
-import type { DailyBuild, QuestType } from "@/server/agent/daily-builds/types";
+import { LAUNCH_DAY, QUEST_CYCLE, QUEST_TYPE_LABEL, questTypeFor, type QuestType } from "@/lib/daily/quest-types";
+import type { DailyBuild } from "@/server/agent/daily-builds/types";
 
 /**
  * The pool of 50 quests (D253). The challenge stays 28 days with the same streak and pay; what changes is which product
@@ -10,21 +11,8 @@ import type { DailyBuild, QuestType } from "@/server/agent/daily-builds/types";
  * Pure: no database, chain or clock. `service.ts` stores each draw (daily_draws) so a refresh never changes it.
  */
 
+export { LAUNCH_DAY, QUEST_CYCLE, QUEST_TYPE_LABEL, questTypeFor };
 export type { QuestType };
-
-export const QUEST_CYCLE: QuestType[] = ["ship", "own", "play", "move", "connect", "grow", "show"];
-export const LAUNCH_DAY = 28;
-
-export const QUEST_TYPE_LABEL: Record<QuestType, string> = {
-  ship: "Ship",
-  own: "Own",
-  play: "Play",
-  move: "Move",
-  connect: "Connect",
-  grow: "Grow",
-  show: "Show",
-  launch: "Launch",
-};
 
 /** What each type asks, in one plain line for the day card. */
 export const QUEST_TYPE_LINE: Record<QuestType, string> = {
@@ -43,12 +31,6 @@ export function fallbackLine(type: QuestType, product?: Pick<DailyBuild, "kind" 
   // Ship, Play and Own are met by a live app, game or NFT app, when that is what was drawn.
   if ((type === "ship" || type === "play" || type === "own") && (!product || preferred(type, product))) return QUEST_TYPE_LINE[type];
   return `${QUEST_TYPE_LABEL[type]} quests open soon. Today, build this one to keep your streak.`;
-}
-
-/** The type for a person's day number (1 to 28). */
-export function questTypeFor(position: number): QuestType {
-  if (position >= LAUNCH_DAY) return "launch";
-  return QUEST_CYCLE[(Math.max(1, Math.floor(position)) - 1) % QUEST_CYCLE.length];
 }
 
 /** The person's week (1 to 4) for a day number. */

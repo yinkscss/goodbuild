@@ -136,7 +136,7 @@ export interface DailyStatus {
   /** Days the person has built so far. */
   daysDone: number;
   /** Today's quest (D253): its type and the plain line for the card. Null when today is done, finished, or not verified. */
-  quest: { type: QuestType; label: string; line: string; target: number | null; productId: string } | null;
+  quest: { type: QuestType; label: string; line: string; target: number | null; productId: string; level: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
   /** Naira the next day is worth. */
   todayNaira: number;
@@ -231,6 +231,12 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   };
 }
 
+/** How many people have built today, one per verified person (D265). */
+export async function builtToday(db: Db, now = new Date()): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(dailyCompletions).where(eq(dailyCompletions.gdDay, gdDayKey(now)));
+  return row?.n ?? 0;
+}
+
 // ---------------------------------------------------------------- today's quest (D253)
 
 /**
@@ -270,7 +276,7 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
     const fallback = row.questId.startsWith("fallback:");
     // A quest app says what it asks itself (D265). A user or vote target is shown only while something counts it.
     const line = grow ? GROW_LINE : fallback ? fallbackLine(type, product) : (product?.mission ?? QUEST_TYPE_LINE[type]);
-    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line, target: grow ? questTarget(type, row.position) : null, productId: row.productId } };
+    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line, target: grow ? questTarget(type, row.position) : null, productId: row.productId, level: fallback ? null : (product?.level ?? null) } };
   };
   const read = async () => (await db.select().from(dailyDraws).where(and(eq(dailyDraws.root, root), eq(dailyDraws.gdDay, input.today))).limit(1))[0] ?? null;
   const stored = await read();

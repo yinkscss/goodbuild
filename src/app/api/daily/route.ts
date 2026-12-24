@@ -5,7 +5,7 @@ import { getDb } from "@/server/db/client";
 import { dailyCatalogFor } from "@/server/daily-build/catalog";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
-import { dailyStatus } from "@/server/daily-build/service";
+import { builtToday, dailyStatus } from "@/server/daily-build/service";
 import { repaySkippedDays } from "@/server/daily-build/runtime";
 import { gdDayStart } from "@/server/credits/free-grants";
 
@@ -26,10 +26,10 @@ export async function GET() {
       status.enabled && status.earnedGd > 0
         ? Promise.race([ngnPerGd(dailySettings()).catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), PRICE_WAIT_MS))])
         : Promise.resolve(null);
-    const [products, price] = await Promise.all([dailyCatalogFor(db, session.user.id), pricing]);
+    const [products, price, built] = await Promise.all([dailyCatalogFor(db, session.user.id), pricing, builtToday(db)]);
     const earnedNaira = status.earnedGd === 0 ? 0 : price ? status.earnedGd * price : null;
     const nextOpensAt = new Date(gdDayStart(new Date()).getTime() + 24 * 3_600_000).toISOString();
-    return NextResponse.json({ status, products, earnedNaira, nextOpensAt });
+    return NextResponse.json({ status, products, earnedNaira, nextOpensAt, builtToday: built });
   } catch (error) {
     return errorResponse(error);
   }
