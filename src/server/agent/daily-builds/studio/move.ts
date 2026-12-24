@@ -5,7 +5,7 @@ const launchNight = studioApp({
   day: 50, id: "launch-night", quest: "move", level: 2, name: "Launch Night",
   heading: "Light a star. Wait for it.", tagline: "Friends fill the sky with sealed wishes, then everyone watches them open at the same moment.",
   mission: "Ship a launch page people want to come back to.",
-  accent: "#232a6b", spark: "#ffe38f", font: "serif", icon: "Sparkles", contractName: "LaunchNight",
+  icon: "Sparkles", contractName: "LaunchNight",
   how: ["You name the launch and pick the night.", "Everyone gets one star and one wish.", "Wishes stay covered in the app until the clock hits zero.", "Send a spark to any star, sealed or open. 5 G$ goes straight to whoever lit it."],
   css: `.sky { width: min(440px, 100%); position: relative; border-radius: 22px; overflow: hidden; background: linear-gradient(#070a24, #232a6b 62%, #6a4a86); } .sky svg { display: block; width: 100%; } .sky .clock { position: absolute; inset: auto 0 14px; text-align: center; color: #fff; } .sky .clock b { display: block; font: 700 1.9rem var(--display); } .sky .star { animation: twinkle 3s ease-in-out infinite; }
 @keyframes twinkle { 50% { opacity: .45; } }`,
@@ -86,7 +86,7 @@ const beatBank = studioApp({
   day: 51, id: "beat-bank", quest: "move", level: 3, name: "Beat Bank",
   heading: "Four hands. One beat.", tagline: "Lay one track each on a shared drum machine, then earn together when people love it.",
   mission: "Ship a beat maker friends finish together.",
-  accent: "#5c1a72", spark: "#4ff0d0", font: "mono", icon: "Music", contractName: "BeatBank", imports: 'import { useEffect, useRef, useState } from "react";',
+  icon: "Music", contractName: "BeatBank", imports: 'import { useEffect, useRef, useState } from "react";',
   how: ["Every beat has four tracks of 16 steps: kick, clap, hat and keys.", "Fill an open track, listen, then lay it down. You can lay two at most.", "When all four are in, the beat is finished and saved for good.", "Anyone can support a finished beat. The G$ is split equally between the four tracks."],
   css: `.pad { width: min(470px, 100%); background: #1b1024; border-radius: 22px; padding: 14px; display: grid; gap: 9px; color: #fff; } .pad .row { display: grid; grid-template-columns: 44px 1fr; gap: 7px; align-items: center; font-size: .8rem; } .pad .steps { display: grid; grid-template-columns: repeat(16, 1fr); gap: 3px; }
 .pad .steps button { min-width: 0; min-height: 34px; padding: 0; border: 0; border-radius: 5px; background: #3b2a49; } .pad .steps button:nth-child(4n+1) { background: #4d3a5d; } .pad .steps .hit { background: var(--c) !important; } .pad .steps .at { outline: 2px solid #fff; } .pad .steps button:disabled { opacity: 1; cursor: default; } .pad .bar2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; } .pad .bar2 b { overflow-wrap: anywhere; }
@@ -96,7 +96,7 @@ const beatBank = studioApp({
     error LeaveSomeForOthers();
 
     struct Song { uint256 id; string name; uint16[4] tracks; address[4] makers; uint256 laid; uint256 loved; }
-    struct Look { uint256 time; uint256 songs; uint256 finished; uint256 loved; uint256 earned; Song[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 songs; uint256 finished; uint256 loved; uint256 earned; Song[] list; }
 
     Song[] private songs;
     uint256 public finished;
@@ -144,15 +144,15 @@ const beatBank = studioApp({
         _give(_msgSender(), out);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(songs.length, 8);
-        v = Look(block.timestamp, songs.length, finished, loved, earned[user], new Song[](size));
-        for (uint256 i; i < size; ++i) v.list[i] = songs[songs.length - 1 - i];
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(songs.length, back, 8);
+        v = Look(block.timestamp, _pages(songs.length, 8), songs.length, finished, loved, earned[user], new Song[](size));
+        for (uint256 i; i < size; ++i) v.list[i] = songs[top - 1 - i];
     }
 `),
   code: `
 const NOBODY = "0x" + "0".repeat(40) as Address, TRACKS = ["Kick", "Clap", "Hat", "Keys"], COLOURS = ["#ff6b8b", "#ffd166", "#4ff0d0", "#8fa8ff"];
-const sample: Data = { time: T, songs: 14n, finished: 13n, loved: G(2600), earned: G(45), list: [
+const sample: Data = { time: T, pages: 1n, songs: 14n, finished: 13n, loved: G(2600), earned: G(45), list: [
   { id: 13n, name: "Third floor bounce", tracks: [0x1111, 0x1010, 0, 0x2492], makers: [P(1), P(2), NOBODY, P(3)], laid: 3n, loved: 0n }, { id: 12n, name: "Exam week", tracks: [0x0911, 0x1010, 0x5555, 0x8124], makers: [P(1), P(4), P(5), P(6)], laid: 4n, loved: G(420) }] };
 type Song = Data["list"][number];
 
@@ -172,17 +172,25 @@ function hit(track: number, step: number, at: number) {
   gain.gain.setValueAtTime(track ? .22 : .8, at); gain.gain.exponentialRampToValueAtTime(.001, at + long); osc.connect(gain); osc.start(at); osc.stop(at + long);
 }
 
-function Pad({ song, lay }: { song?: Song; lay: (track: number, pattern: number) => void }) {
-  const [mine, setMine] = useState<{ track: number; pattern: number }>(), [at, setAt] = useState(-1), [on, setOn] = useState(false), live = useRef<number[]>([]);
-  const pattern = (t: number) => song && !none(song.makers[t]) ? song.tracks[t] : mine?.track === t ? mine.pattern : 0;
-  useEffect(() => { live.current = [0, 1, 2, 3].map(pattern); });
+/** Plays four patterns on a loop until it's stopped, and says which step it's on. */
+function useBeat(tracks: number[]) {
+  const [at, setAt] = useState(-1), [on, setOn] = useState(false), live = useRef(tracks);
+  useEffect(() => { live.current = tracks; });
   useEffect(() => {
     if (!on || !sound) return;
     let step = 0, next = sound.currentTime + .08;
     const timer = setInterval(() => { while (sound && next < sound.currentTime + .15) { for (let t = 0; t < 4; t++) if ((live.current[t] >> step) & 1) hit(t, step, next); setAt(step); step = (step + 1) % 16; next += .125; } }, 40);
     return () => { clearInterval(timer); setAt(-1); };
   }, [on]);
-  return <div className="pad"><div className="bar2"><b>{song?.name ?? "A new beat"}</b><button type="button" className="chip" onClick={() => { sound ??= new AudioContext(); void sound.resume(); setOn(!on); }}>{on ? "Stop" : "Play"}</button></div>
+  return { at, on, toggle: () => { sound ??= new AudioContext(); void sound.resume(); setOn(!on); } };
+}
+const Listen = ({ song }: { song: Song }) => { const { on, toggle } = useBeat([...song.tracks]); return <button type="button" className="chip" aria-label={(on ? "Stop " : "Play ") + song.name} onClick={toggle}>{on ? "Stop" : "Play"}</button>; };
+
+function Pad({ song, lay }: { song?: Song; lay: (track: number, pattern: number) => void }) {
+  const [mine, setMine] = useState<{ track: number; pattern: number }>();
+  const pattern = (t: number) => song && !none(song.makers[t]) ? song.tracks[t] : mine?.track === t ? mine.pattern : 0;
+  const { at, on, toggle } = useBeat([0, 1, 2, 3].map(pattern));
+  return <div className="pad"><div className="bar2"><b>{song?.name ?? "A new beat"}</b><button type="button" className="chip" onClick={toggle}>{on ? "Stop" : "Play"}</button></div>
     {TRACKS.map((name, t) => { const taken = song && !none(song.makers[t]); return <div className="row" key={name} style={{ "--c": COLOURS[t] } as React.CSSProperties}><span>{name}{taken ? "" : " (open)"}</span><div className="steps">{Array.from({ length: 16 }, (_, i) => <button key={i} type="button" disabled={taken} aria-pressed={Boolean((pattern(t) >> i) & 1)} aria-label={name + " step " + (i + 1)} className={((pattern(t) >> i) & 1 ? "hit" : "") + (at === i ? " at" : "")}
       onClick={() => setMine({ track: t, pattern: (mine?.track === t ? mine.pattern : 0) ^ (1 << i) })} />)}</div></div>; })}
     {mine && mine.pattern > 0 && (!song || none(song.makers[mine.track])) && <button type="button" className="first" onClick={() => lay(mine.track, mine.pattern)}>Lay down my {TRACKS[mine.track].toLowerCase()}</button>}</div>;
@@ -198,7 +206,7 @@ function view({ d, me, go }: Ctx<Data>): View {
     title: !building ? "Start a new beat" : mine === 2 ? "You’ve laid two. Pass it on" : many(4n - building.laid, "track") + " to go",
     text: !building ? "Tap some steps on any track, press play, then lay it down. Or start with a classic kick." : mine === 2 ? "Send the link so friends can finish it." : "Fill an open track and press play to hear it with the others.",
     acts: [d.earned > 0n && { label: "Collect " + gd(d.earned), done: "Your share is in your wallet", method: "collect" }, !building && { label: "Start with a kick", done: "Beat started. Pass it on", method: "startBeat", fields: [{ key: "name", label: "Name the beat", kind: "text", hint: "Third floor bounce" }], args: (f) => [f.text("name"), 0, 0x1111] }],
-    list: { title: "Finished beats", empty: "No finished beats yet. Yours could be first.", cards: d.list.filter((s) => s.laid === 4n).map((s) => ({ id: String(s.id), title: s.name, value: gd(s.loved), note: "by " + [...new Set(s.makers.map((m) => who(m, me)))].join(", "),
+    list: { title: "Finished beats", empty: "No finished beats yet. Yours could be first.", cards: d.list.filter((s) => s.laid === 4n).map((s) => ({ id: String(s.id), title: s.name, value: gd(s.loved), more: <Listen song={s} />, note: "by " + [...new Set(s.makers.map((m) => who(m, me)))].join(", "),
       acts: [{ label: "Support it", done: "Split between the makers", method: "support", fields: [{ key: "amount", label: "Amount (G$)", kind: "gd", hint: "20" }], args: (f) => [s.id, f.gd("amount")], spend: (f) => f.gd("amount") }] })) },
   };
 }`,
@@ -220,9 +228,9 @@ const bossBash = studioApp({
   day: 52, id: "boss-bash", quest: "move", level: 3, name: "Boss Bash",
   heading: "Hit it. Together.", tagline: "Two teams, one monster. Bring it down before time runs out and share the loot.",
   mission: "Ship a team fight that feels great to tap.",
-  accent: "#8b1a1a", spark: "#ffd84d", font: "poster", icon: "Hammer", contractName: "BossBash",
+  icon: "Hammer", contractName: "BossBash",
   how: ["Wake a boss and choose how tough it is.", "Join Red or Gold. A normal hit is free, one every hour.", "A heavy hit does ten times the damage. It adds 5 G$ to the loot.", "Beat it in time and the loot is shared: 60% to the team that hit hardest, 40% to the other, by how much each person hit.", "If the boss survives, everyone who put G$ in gets it back."],
-  css: `.boss { width: min(400px, 100%); display: grid; gap: 10px; justify-items: center; } .boss svg { width: 260px; max-width: 100%; animation: hurt .5s; } .boss .hp { width: 100%; height: 22px; border-radius: 99px; background: #fff; overflow: hidden; position: relative; } .boss .hp i { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width .5s; }
+  css: `.boss { width: min(400px, 100%); display: grid; gap: 10px; justify-items: center; } .boss svg { width: 260px; max-width: 100%; animation: hurt .5s; } .boss .hp { width: 100%; height: 22px; border-radius: 99px; background: var(--panel); overflow: hidden; position: relative; } .boss .hp i { position: absolute; inset: 0 auto 0 0; background: var(--accent); transition: width .5s; }
 .boss .teams { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .boss .teams span { border-radius: 13px; padding: 8px 12px; font-weight: 750; display: flex; justify-content: space-between; } .boss .teams > :first-child { background: #ff6b6b; color: #17151c; } .boss .teams > :last-child { background: var(--spark); color: #17151c; }
 @keyframes hurt { 15% { transform: translateX(-12px) rotate(-5deg) scale(.96); filter: brightness(1.7); } 45% { transform: translateX(10px) rotate(4deg); } 70% { transform: translateX(-5px); } }`,
   solidity: studio("BossBash", `
@@ -230,7 +238,7 @@ const bossBash = studioApp({
     error StayOnYourTeam();
 
     struct Boss { uint256 id; string name; uint256 health; uint256 damage; uint256 loot; uint256 ends; uint256[2] teams; }
-    struct Look { uint256 time; Boss boss; bool beaten; uint256 bosses; uint256 fallen; uint256 team; uint256 mine; uint256 rested; Old[] old; }
+    struct Look { uint256 time; uint256 pages; Boss boss; bool beaten; uint256 bosses; uint256 fallen; uint256 team; uint256 mine; uint256 rested; Old[] old; }
     struct Old { uint256 id; string name; bool beaten; uint256 loot; uint256 owed; }
 
     uint256 public constant HEAVY = 5 ether;
@@ -307,27 +315,28 @@ const bossBash = studioApp({
         _give(_msgSender(), out);
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         v.time = block.timestamp;
         v.bosses = bosses.length;
         v.fallen = fallen;
         v.rested = rested[user];
-        uint256 size = _min(bosses.length, 8);
+        (uint256 top, uint256 size) = _page(bosses.length, back, 8);
+        v.pages = _pages(bosses.length, 8);
         v.old = new Old[](size);
-        if (size == 0) return v;
+        if (bosses.length == 0) return v;
         uint256 last = bosses.length - 1;
         v.boss = bosses[last];
         v.beaten = v.boss.damage == v.boss.health;
         v.team = teamOf[last][user];
         v.mine = damageOf[last][user];
         for (uint256 i; i < size; ++i) {
-            Boss storage boss = bosses[last - i];
+            Boss storage boss = bosses[top - 1 - i];
             v.old[i] = Old(boss.id, boss.name, boss.damage == boss.health, boss.loot, owedTo(boss.id, user));
         }
     }
 `),
   code: `
-const sample: Data = { time: T, boss: { id: 6n, name: "Mr Deadline", health: 200n, damage: 131n, loot: G(850), ends: T + 98000n, teams: [74n, 57n] }, beaten: false, bosses: 7n, fallen: 5n, team: 1n, mine: 22n, rested: 0n, old: [{ id: 6n, name: "Mr Deadline", beaten: false, loot: G(850), owed: 0n }, { id: 5n, name: "The Generator", beaten: true, loot: G(1200), owed: G(96) }] };
+const sample: Data = { time: T, pages: 1n, boss: { id: 6n, name: "Mr Deadline", health: 200n, damage: 131n, loot: G(850), ends: T + 98000n, teams: [74n, 57n] }, beaten: false, bosses: 7n, fallen: 5n, team: 1n, mine: 22n, rested: 0n, old: [{ id: 6n, name: "Mr Deadline", beaten: false, loot: G(850), owed: 0n }, { id: 5n, name: "The Generator", beaten: true, loot: G(1200), owed: G(96) }] };
 
 /** Every boss is drawn from its number, and looks worse the harder it's been hit. */
 function Monster({ id, hurt, down }: { id: number; hurt: number; down: boolean }) {
@@ -350,7 +359,7 @@ function view({ d, now }: Ctx<Data>): View {
     title: !some ? "Wake the first boss" : alive ? (!d.team ? "Pick your team" : b.name) : d.beaten ? b.name + " is down" : b.name + " got away",
     text: !some ? "Name it, choose how tough it is, then call your friends." : alive ? (!d.team ? "Your first hit puts you on a team until this boss is done." : "You’ve done " + d.mine + " damage. " + (tired ? "Your next free hit is in " + left(d.rested, now) + "." : "Your free hit is ready.")) : d.beaten ? "Collect your share below, then wake the next one." : "Everyone who put G$ in can take it back below.",
     acts: !alive ? [wake] : !d.team ? [swing(1, false, "Hit for Red"), swing(2, false, "Hit for Gold")] : [!tired && swing(Number(d.team), false, "Hit it, free"), swing(Number(d.team), true, "Heavy hit, 5 G$"), loot],
-    list: { title: "Boss book", empty: "No bosses yet.", cards: d.old.map((o, i) => ({ id: String(o.id), title: o.name, value: gd(o.loot), tag: o.beaten ? "Beaten" : i || !alive ? "Got away" : "Fighting", tone: o.beaten ? "good" : i || !alive ? "warn" : undefined, acts: [o.owed > 0n && { label: "Collect " + gd(o.owed), done: "Loot collected", method: "collect", args: () => [o.id] }] })) },
+    list: { title: "Boss book", empty: "No bosses yet.", cards: d.old.map((o) => ({ o, i: o.id !== b.id })).map(({ o, i }) => ({ id: String(o.id), title: o.name, value: gd(o.loot), tag: o.beaten ? "Beaten" : i || !alive ? "Got away" : "Fighting", tone: o.beaten ? "good" : i || !alive ? "warn" : undefined, acts: [o.owed > 0n && { label: "Collect " + gd(o.owed), done: "Loot collected", method: "collect", args: () => [o.id] }] })) },
   };
 }`,
   safety: {
@@ -368,7 +377,7 @@ const forkTales = studioApp({
   day: 53, id: "fork-tales", quest: "move", level: 2, name: "Fork Tales",
   heading: "Then what happened?", tagline: "A story that splits. Read down any path, and write the next page where it stops.",
   mission: "Ship a story anyone can take somewhere new.",
-  accent: "#5b3410", spark: "#f6c667", font: "serif", icon: "BookOpen", contractName: "ForkTales", imports: 'import { useState } from "react";\nimport { flushSync } from "react-dom";',
+  icon: "BookOpen", contractName: "ForkTales", imports: 'import { useState } from "react";\nimport { flushSync } from "react-dom";',
   how: ["The first page sets the scene.", "Every page can lead to three more. Pick a path to read on.", "Where a path is open, write the next page. You can’t follow your own page, so the story always changes hands.", "Loved a page? Send G$ straight to its writer."],
   css: `.book { width: min(430px, 100%); min-height: 330px; background: #fffaf0; border-radius: 6px 20px 20px 6px; border-left: 12px solid var(--accent); padding: 22px 20px; display: grid; align-content: space-between; gap: 16px; box-shadow: 0 18px 34px -22px #000a, 5px 5px 0 -1px #f1e6d0, 10px 10px 0 -2px #e6d6b8; view-transition-name: page; }
 .book p { font: 500 1.16rem/1.55 var(--display); overflow-wrap: anywhere; } .book small { color: var(--muted); } .book .paths { display: grid; gap: 7px; } .book .paths button { text-align: left; white-space: normal; } ::view-transition-old(page) { animation: turn-out .28s ease-in both; } ::view-transition-new(page) { animation: turn-in .32s ease-out both; }
@@ -456,13 +465,13 @@ const popCard = studioApp({
   day: 54, id: "pop-card", quest: "move", level: 3, name: "Pop Card",
   heading: "A card with money inside.", tagline: "Make an animated card, tuck in some G$ and send the link. Whoever has the link opens it.",
   mission: "Ship a gift card that opens itself with a secret link.",
-  accent: "#a3123f", spark: "#ffc2d4", font: "round", icon: "Gift", contractName: "PopCard", imports: 'import { useEffect, useState } from "react";\nimport type { Hex } from "viem";\nimport { generatePrivateKey, privateKeyToAccount } from "viem/accounts";',
+  icon: "Gift", contractName: "PopCard", imports: 'import { useEffect, useState } from "react";\nimport type { Hex } from "viem";\nimport { generatePrivateKey, privateKeyToAccount } from "viem/accounts";',
   how: ["Pick a design, write your message and put G$ inside.", "You get a private link. The secret in it never leaves your phone and theirs.", "Whoever opens the link first gets the G$. Send it to one person, not a group.", "Lost the link or nobody opened it? After 30 days you can take the G$ back."],
-  css: `.pop { width: min(330px, 100%); aspect-ratio: 5/6; perspective: 1100px; position: relative; } .app .pop { display: block; padding: 0; background: none; border: 0; color: inherit; } .pop > div { position: absolute; inset: 0; border-radius: 20px; } .pop .inside { background: #fff; padding: 22px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; box-shadow: 0 18px 36px -20px #0009; } .pop .inside p { font: 700 1.2rem/1.35 var(--display); overflow-wrap: anywhere; } .pop .inside b { font: 800 1.7rem var(--display); color: var(--accent); }
+  css: `.pop { width: min(330px, 100%); aspect-ratio: 5/6; perspective: 1100px; position: relative; } .app .pop { display: block; padding: 0; background: none; border: 0; color: inherit; } .pop > div { position: absolute; inset: 0; border-radius: 20px; } .pop .inside { background: var(--panel); padding: 22px; display: grid; align-content: center; justify-items: center; gap: 10px; text-align: center; box-shadow: 0 18px 36px -20px #0009; } .pop .inside p { font: 700 1.2rem/1.35 var(--display); overflow-wrap: anywhere; } .pop .inside b { font: 800 1.7rem var(--display); color: var(--link); }
 .pop .front { transform-origin: left; transition: transform 1s cubic-bezier(.3,.7,.2,1); overflow: hidden; backface-visibility: hidden; } .pop .front svg { width: 100%; height: 100%; display: block; } .pop.open .front { transform: rotateY(-118deg); } .pop .bob { animation: bob 2.4s ease-in-out infinite; } @keyframes bob { 50% { transform: translateY(-9px); } }`,
   solidity: studio("PopCard", `
     struct Card { uint256 id; address from; string name; string message; uint8 design; uint256 amount; address key; uint256 made; address openedBy; uint8 state; }
-    struct Look { uint256 time; uint256 made; uint256 opened; uint256 given; Card[] sent; }
+    struct Look { uint256 time; uint256 pages; uint256 made; uint256 opened; uint256 given; Card[] sent; }
 
     uint256 public opened;
     uint256 public given;
@@ -507,17 +516,17 @@ const popCard = studioApp({
 
     function cardOf(uint256 id) external view returns (Card memory) { return cards[id]; }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         uint256[] storage mine = sentBy[user];
-        uint256 size = _min(mine.length, 12);
-        v = Look(block.timestamp, cards.length, opened, given, new Card[](size));
-        for (uint256 i; i < size; ++i) v.sent[i] = cards[mine[mine.length - 1 - i]];
+        (uint256 top, uint256 size) = _page(mine.length, back, 12);
+        v = Look(block.timestamp, _pages(mine.length, 12), cards.length, opened, given, new Card[](size));
+        for (uint256 i; i < size; ++i) v.sent[i] = cards[mine[top - 1 - i]];
     }
 `, 'import {ECDSA} from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";\nimport {MessageHashUtils} from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";\n'),
   code: `
 const NOBODY = "0x" + "0".repeat(40) as Address, DESIGNS = ["Birthday", "Thank you", "Good luck", "Love"];
 type Gift = Data["sent"][number];
-const sample: Data = { time: T, made: 63n, opened: 51n, given: G(21400), sent: [{ id: 62n, from: P(1), name: "Ada", message: "Happy birthday Tobi! Buy yourself something silly.", design: 0, amount: G(500), key: P(9), made: T - 86400n, openedBy: NOBODY, state: 0 }, { id: 40n, from: P(1), name: "Ada", message: "Thank you for the notes.", design: 1, amount: G(200), key: P(8), made: T - 900000n, openedBy: P(4), state: 1 }] };
+const sample: Data = { time: T, pages: 1n, made: 63n, opened: 51n, given: G(21400), sent: [{ id: 62n, from: P(1), name: "Ada", message: "Happy birthday Tobi! Buy yourself something silly.", design: 0, amount: G(500), key: P(9), made: T - 86400n, openedBy: NOBODY, state: 0 }, { id: 40n, from: P(1), name: "Ada", message: "Thank you for the notes.", design: 1, amount: G(200), key: P(8), made: T - 900000n, openedBy: P(4), state: 1 }] };
 
 function Front({ design }: { design: number }) {
   const bg = ["#ff5d8f", "#ffb703", "#2a9d8f", "#d62839"][design] ?? "#ff5d8f";
@@ -579,10 +588,10 @@ const nextUp = studioApp({
   day: 55, id: "next-up", quest: "move", level: 3, name: "Next Up",
   heading: "Join the line from bed.", tagline: "Take a number on your phone, watch the line move, and come when it’s your turn.",
   mission: "Ship a waiting line that respects people’s time.",
-  accent: "#0f4c5c", spark: "#ffb703", font: "plain", icon: "Ticket", contractName: "NextUp",
+  icon: "Ticket", contractName: "NextUp",
   how: ["The shop opens the line and sets a small deposit.", "Join with your name. Your deposit holds your place.", "Leave any time before you’re called and get it all back.", "When you’re served, your deposit comes straight back.", "If you’re called and don’t show for 10 minutes, the shop keeps it."],
   css: `.board { width: min(420px, 100%); display: grid; gap: 14px; } .board .now { background: #17151c; color: var(--spark); border-radius: 22px; text-align: center; padding: 16px; } .board .now b { display: block; font: 800 4.6rem/1 ui-monospace, Menlo, monospace; animation: flip .5s; } .board .now span { color: #fff; }
-.board .line { display: flex; gap: 0; list-style: none; padding: 0 0 0 4px; margin: 0; min-height: 78px; } .board .line li { flex: 0 1 56px; min-width: 24px; display: grid; justify-items: center; font-size: .74rem; font-weight: 700; animation: step .5s backwards; } .board .line svg { width: 46px; } .board .line .me svg { filter: drop-shadow(0 0 0 var(--accent)); } .board .line .me { color: var(--accent); }
+.board .line { display: flex; gap: 0; list-style: none; padding: 0 0 0 4px; margin: 0; min-height: 78px; } .board .line li { flex: 0 1 56px; min-width: 24px; display: grid; justify-items: center; font-size: .74rem; font-weight: 700; animation: step .5s backwards; } .board .line svg { width: 46px; } .board .line .me svg { filter: drop-shadow(0 0 0 var(--accent)); } .board .line .me { color: var(--link); }
 @keyframes flip { from { transform: rotateX(90deg); } } @keyframes step { from { transform: translateX(30px); opacity: 0; } }`,
   solidity: studio("NextUp", `
     struct Ticket { uint256 id; address who; string name; uint256 joined; uint256 called; uint8 state; }
@@ -728,9 +737,9 @@ const wallOfDots = studioApp({
   day: 56, id: "wall-of-dots", quest: "move", level: 3, name: "Wall of Dots",
   heading: "1,024 dots. One wall.", tagline: "Everyone paints the same picture, live. A new wall every week, and every old one is kept.",
   mission: "Ship a shared canvas that stays smooth on any phone.",
-  accent: "#2b2d6e", spark: "#7ae0c3", font: "mono", icon: "Grid3x3", contractName: "WallOfDots", imports: 'import { useEffect, useRef, useState } from "react";',
+  icon: "Grid3x3", contractName: "WallOfDots", imports: 'import { useEffect, useRef, useState } from "react";',
   how: ["Pick a colour and tap up to 16 dots.", "Send them together in one go. It’s free.", "Then rest for five minutes while others paint.", "Every Thursday a blank wall starts and the old one goes in the gallery."],
-  css: `.wall { width: min(420px, 100%); display: grid; gap: 10px; } .wall canvas { width: 100%; aspect-ratio: 1; border-radius: 16px; background: #fff; touch-action: manipulation; cursor: crosshair; image-rendering: pixelated; } .wall .paint { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; } .wall .paint button { min-width: 0; min-height: 34px; padding: 0; border-radius: 9px; border: 2px solid #0002; } .wall .paint .on { outline: 3px solid var(--accent); outline-offset: 1px; }`,
+  css: `.wall { width: min(420px, 100%); display: grid; gap: 10px; } .wall canvas { width: 100%; aspect-ratio: 1; border-radius: 16px; background: var(--panel); touch-action: manipulation; cursor: crosshair; image-rendering: pixelated; } .wall .paint { display: grid; grid-template-columns: repeat(8, 1fr); gap: 5px; } .wall .paint button { min-width: 0; min-height: 34px; padding: 0; border-radius: 9px; border: 2px solid #0002; } .wall .paint .on { outline: 3px solid var(--accent); outline-offset: 1px; }`,
   solidity: studio("WallOfDots", `
     error LetYourBrushDry();
 

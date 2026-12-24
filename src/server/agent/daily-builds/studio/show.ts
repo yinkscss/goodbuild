@@ -7,12 +7,12 @@ const clapWall = studioApp({
   day: 71, id: "clap-wall", quest: "show", level: 2, name: "Clap Wall",
   heading: "Your work. Real applause.", tagline: "Put your best work on the wall. Everyone gets ten claps a day, so every clap means something.",
   mission: "Ship a portfolio wall where applause is scarce.",
-  accent: "#3d2a7d", spark: "#ffb3c7", font: "serif", icon: "GalleryVerticalEnd", contractName: "ClapWall",
+  icon: "GalleryVerticalEnd", contractName: "ClapWall",
   how: ["Hang up to six pieces: a title, a line about it and a link.", "Everyone gets ten free claps a day to give out.", "Give one clap or all ten, to one piece or many.", "You can’t clap for yourself.", "The pieces with the most claps this week hang at the top."],
-  css: `.wall { width: min(430px, 100%); display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; background: #e9dfce; padding: 14px; border-radius: 16px; } .wall div { background: #fff; border: 5px solid #2a2140; padding: 10px; display: grid; align-content: space-between; min-height: 92px; font-weight: 700; font-size: .84rem; overflow-wrap: anywhere; } .wall div:first-child { grid-row: span 2; font: 700 1.2rem/1.2 var(--display); background: var(--spark); } .wall small { color: #54505c; font: 700 .78rem ui-sans-serif, system-ui, sans-serif; } .hands { display: flex; gap: 5px; justify-content: center; } .hands i { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); } .hands .gone { background: #fff; box-shadow: inset 0 0 0 2px var(--accent); }`,
+  css: `.wall { width: min(430px, 100%); display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; background: #e9dfce; padding: 14px; border-radius: 16px; } .wall div { background: var(--panel); border: 5px solid #2a2140; padding: 10px; display: grid; align-content: space-between; min-height: 92px; font-weight: 700; font-size: .84rem; overflow-wrap: anywhere; } .wall div:first-child { grid-row: span 2; font: 700 1.2rem/1.2 var(--display); background: var(--spark); } .wall small { color: var(--muted); font: 700 .78rem ui-sans-serif, system-ui, sans-serif; } .hands { display: flex; gap: 5px; justify-content: center; } .hands i { width: 20px; height: 20px; border-radius: 50%; background: var(--accent); } .hands .gone { background: var(--panel); box-shadow: inset 0 0 0 2px var(--accent); }`,
   solidity: studio("ClapWall", `
     struct Piece { uint256 id; address maker; string title; string line; string link; uint256 claps; uint256 week; uint256 hung; bool down; }
-    struct Look { uint256 time; uint256 pieces; uint256 claps; uint256 left; uint256 received; uint256 mine; Piece[] wall; }
+    struct Look { uint256 time; uint256 pages; uint256 pieces; uint256 claps; uint256 left; uint256 received; uint256 mine; Piece[] best; Piece[] wall; }
 
     uint256 public claps;
     Piece[] private pieces;
@@ -51,23 +51,45 @@ const clapWall = studioApp({
         --piecesBy[pieces[id].maker];
     }
 
-    function look(address user) external view returns (Look memory v) {
-        v = Look(block.timestamp, pieces.length, claps, 10 - given[user][block.timestamp / 1 days], received[user], piecesBy[user], new Piece[](_min(pieces.length, 40)));
-        for (uint256 i; i < v.wall.length; ++i) {
-            v.wall[i] = pieces[pieces.length - 1 - i];
-            v.wall[i].week = weekly[v.wall[i].id][block.timestamp / 7 days];
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(pieces.length, back, 20);
+        v = Look(block.timestamp, _pages(pieces.length, 20), pieces.length, claps, 10 - given[user][block.timestamp / 1 days], received[user], piecesBy[user], _best(), new Piece[](size));
+        for (uint256 i; i < size; ++i) v.wall[i] = _piece(top - 1 - i);
+    }
+
+    function _piece(uint256 id) private view returns (Piece memory piece) {
+        piece = pieces[id];
+        piece.week = weekly[id][block.timestamp / 7 days];
+    }
+
+    /// The three most clapped this week, out of every piece on the wall.
+    function _best() private view returns (Piece[] memory out) {
+        uint256 week = block.timestamp / 7 days;
+        uint256[3] memory ids;
+        uint256 found;
+        for (uint256 i = pieces.length; i != 0; --i) {
+            if (pieces[i - 1].down) continue;
+            uint256 at = found;
+            while (at != 0 && weekly[ids[at - 1]][week] < weekly[i - 1][week]) --at;
+            if (at == 3) continue;
+            if (found < 3) ++found;
+            for (uint256 k = found - 1; k > at; --k) ids[k] = ids[k - 1];
+            ids[at] = i - 1;
         }
+        out = new Piece[](found);
+        for (uint256 i; i < found; ++i) out[i] = _piece(ids[i]);
     }
 `),
   code: `
 const piece = (id: number, n: number, title: string, line: string, claps: number, week: number) => ({ id: BigInt(id), maker: P(n), title, line, link: "https://goodbuildit.xyz", claps: BigInt(claps), week: BigInt(week), hung: T - BigInt(id * 9000), down: false });
-const sample: Data = { time: T, pieces: 34n, claps: 1260n, left: 6n, received: 88n, mine: 2n, wall: [piece(1, 2, "Lagos in one line", "A whole skyline, never lifting the pen", 210, 64), piece(2, 1, "Kiosk rebrand", "New sign, menu and colours for Iya Basira", 88, 41), piece(3, 3, "Night market, photos", "Twelve frames, one lamp", 140, 33), piece(4, 4, "Campus map app", "Finds the nearest open lecture hall", 97, 20)] };
+const top3 = [piece(1, 2, "Lagos in one line", "A whole skyline, never lifting the pen", 210, 64), piece(2, 1, "Kiosk rebrand", "New sign, menu and colours for Iya Basira", 88, 41), piece(3, 3, "Night market, photos", "Twelve frames, one lamp", 140, 33)];
+const sample: Data = { time: T, pages: 1n, pieces: 34n, claps: 1260n, left: 6n, received: 88n, mine: 2n, best: top3, wall: [...top3, piece(4, 4, "Campus map app", "Finds the nearest open lecture hall", 97, 20)] };
 ${LINK_CHECK}
 
 function view({ d, me, boss }: Ctx<Data>): View {
   const wall = d.wall.filter((p) => !p.down).sort((a, b) => Number(b.week - a.week) || Number(b.claps - a.claps));
   return {
-    scene: <><div className="wall">{[0, 1, 2].map((i) => wall[i] ? <div key={i}><span>{wall[i].title}</span><small>{many(wall[i].week, "clap")} this week</small></div> : <div key={i}><span>Space for you</span><small>Nothing yet</small></div>)}</div><div className="hands" role="img" aria-label={many(d.left, "clap") + " left today"}>{Array.from({ length: 10 }, (_, i) => <i key={i} className={i < Number(d.left) ? "" : "gone"} />)}</div></>,
+    scene: <><div className="wall">{[0, 1, 2].map((i) => d.best[i] ? <div key={i}><span>{d.best[i].title}</span><small>{many(d.best[i].week, "clap")} this week</small></div> : <div key={i}><span>Space for you</span><small>Nothing yet</small></div>)}</div><div className="hands" role="img" aria-label={many(d.left, "clap") + " left today"}>{Array.from({ length: 10 }, (_, i) => <i key={i} className={i < Number(d.left) ? "" : "gone"} />)}</div></>,
     stats: [["Claps left today", String(d.left)], ["You’ve received", String(d.received)], ["Pieces hung", String(d.pieces)]],
     title: d.mine ? (d.left ? "Give today’s claps away" : "All claps given") : "Hang your best work", text: d.mine ? (d.left ? "They don’t roll over. Find something you love below." : "Ten more tomorrow.") : "One strong piece beats ten average ones.",
     acts: [d.mine < 6n && { label: "Hang a piece", done: "It’s on the wall", method: "hang", fields: [{ key: "title", label: "Title", kind: "text", hint: "Kiosk rebrand" }, { key: "line", label: "One line about it", kind: "text", hint: "New sign, menu and colours" }, { key: "link", label: "Where to see it", kind: "text", hint: "https://…" }], args: (f) => { if (!safeLink(f.text("link"))) throw new Error("The link needs to start with https://"); return [f.text("title"), f.text("line"), f.text("link")]; } }],
@@ -90,7 +112,7 @@ const pitchThirty = studioApp({
   day: 72, id: "pitch-thirty", quest: "show", level: 3, name: "Pitch Thirty",
   heading: "Thirty seconds. Go.", tagline: "Write it, rehearse it with a scrolling script, then let judges score every part.",
   mission: "Ship a pitch stage with a teleprompter and judges.",
-  accent: "#7a1220", spark: "#ffe08a", font: "poster", icon: "Mic", contractName: "PitchThirty", imports: 'import { useEffect, useState } from "react";',
+  icon: "Mic", contractName: "PitchThirty", imports: 'import { useEffect, useState } from "react";',
   how: ["Write your pitch in three parts: the problem, your fix, and what you need.", "Rehearse it with the scrolling script until it fits in 30 seconds.", "Put it on stage. The owner picks the judges by tapping people who asked to judge.", "Judges score how clear, how useful and how convincing it is, out of ten.", "The best average, with at least two judges, takes the top spot."],
   css: `.prompter { width: min(400px, 100%); height: 236px; overflow: hidden; position: relative; background: #17151c; color: #fff; border-radius: 22px; } .prompter .words { position: absolute; inset: auto 22px; top: 96px; font: 800 1.42rem/1.4 var(--display); overflow-wrap: anywhere; } .prompter .words b { color: var(--spark); display: block; font-size: .92rem; } .prompter .clock { position: absolute; z-index: 1; right: 12px; top: 12px; background: var(--spark); color: #17151c; border-radius: 99px; padding: 5px 13px; font: 800 1.1rem var(--display); } .prompter:after { content: ""; position: absolute; inset: 0; background: linear-gradient(#17151c 4%, #0000 32% 68%, #17151c); }
 .scores { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; font-size: .8rem; margin-top: 6px; } .scores span { background: var(--tint); border-radius: 9px; padding: 6px 8px; font-weight: 700; }`,
@@ -197,12 +219,12 @@ const threadMill = studioApp({
   day: 73, id: "thread-mill", quest: "show", level: 2, name: "Thread Mill",
   heading: "Write it here. Post it there.", tagline: "Draft a thread that fits, date it on Celo, and send it to X one post at a time.",
   mission: "Ship a thread writer that proves you said it first.",
-  accent: "#0f3f6e", spark: "#b6f09c", font: "round", icon: "ListOrdered", contractName: "ThreadMill", imports: 'import { useState } from "react";',
+  icon: "ListOrdered", contractName: "ThreadMill", imports: 'import { useState } from "react";',
   how: ["Write up to eight posts. The counter shows what fits.", "Save it and it gets a date and number nobody can change.", "Open each post in X, already filled in.", "Readers save the threads they love. Ten saves makes it a keeper.", "Only save what you’re happy for everyone to read. It can’t be deleted."],
-  css: `.thread { width: min(420px, 100%); display: grid; gap: 8px; } .thread .post { display: grid; grid-template-columns: 30px 1fr; gap: 9px; } .thread .post > b { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: .86rem; position: relative; } .thread .post:not(.last) > b:after { content: ""; position: absolute; top: 34px; width: 3px; height: 70px; background: var(--accent); opacity: .3; } .thread .box { background: #fff; border-radius: 15px; padding: 10px 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; } .thread textarea { width: 100%; border: 0; resize: vertical; min-height: 78px; font: inherit; font-size: 1rem; background: none; color: inherit; } .thread .left { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; color: #54505c; gap: 8px; } .thread .left button { min-height: 34px; padding: 0 10px; } .thread .row { display: flex; gap: 8px; flex-wrap: wrap; } .posts { display: grid; gap: 7px; margin-top: 7px; } .posts p { margin: 0; background: var(--tint); border-radius: 11px; padding: 9px; overflow-wrap: anywhere; } .posts a { display: inline-block; margin-top: 5px; }`,
+  css: `.thread { width: min(420px, 100%); display: grid; gap: 8px; } .thread .post { display: grid; grid-template-columns: 30px 1fr; gap: 9px; } .thread .post > b { width: 30px; height: 30px; border-radius: 50%; background: var(--accent); color: var(--on); display: grid; place-items: center; font-size: .86rem; position: relative; } .thread .post:not(.last) > b:after { content: ""; position: absolute; top: 34px; width: 3px; height: 70px; background: var(--accent); opacity: .3; } .thread .box { background: var(--panel); border-radius: 15px; padding: 10px 12px; font-weight: 600; overflow-wrap: anywhere; min-width: 0; } .thread textarea { width: 100%; border: 0; resize: vertical; min-height: 78px; font: inherit; font-size: 1rem; background: none; color: inherit; } .thread .left { display: flex; justify-content: space-between; align-items: center; font-size: .8rem; color: var(--muted); gap: 8px; } .thread .left button { min-height: 34px; padding: 0 10px; } .thread .row { display: flex; gap: 8px; flex-wrap: wrap; } .posts { display: grid; gap: 7px; margin-top: 7px; } .posts p { margin: 0; background: var(--tint); border-radius: 11px; padding: 9px; overflow-wrap: anywhere; } .posts a { display: inline-block; margin-top: 5px; }`,
   solidity: studio("ThreadMill", `
     struct Thread { uint256 id; address author; string title; string[] posts; uint256 at; uint256 saves; bool saved; }
-    struct Look { uint256 time; uint256 count; uint256 mine; uint256 savesForMe; Thread[] threads; }
+    struct Look { uint256 time; uint256 pages; uint256 count; uint256 mine; uint256 savesForMe; Thread[] threads; }
 
     Thread[] private threads;
     mapping(address => uint256) public threadsBy;
@@ -229,17 +251,17 @@ const threadMill = studioApp({
         ++savesFor[threads[id].author];
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(threads.length, 12);
-        v = Look(block.timestamp, threads.length, threadsBy[user], savesFor[user], new Thread[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(threads.length, back, 12);
+        v = Look(block.timestamp, _pages(threads.length, 12), threads.length, threadsBy[user], savesFor[user], new Thread[](size));
         for (uint256 i; i < size; ++i) {
-            v.threads[i] = threads[threads.length - 1 - i];
+            v.threads[i] = threads[top - 1 - i];
             v.threads[i].saved = savedBy[v.threads[i].id][user];
         }
     }
 `),
   code: `
-const sample: Data = { time: T, count: 19n, mine: 3n, savesForMe: 27n, threads: [{ id: 18n, author: P(2), title: "How I sold 40 bags of puff puff", posts: ["I sold 40 bags of puff puff in one weekend with no shop. Here’s how.", "First I asked 20 people what time they get hungry. 14 said 4pm.", "So I took orders at noon and delivered at 4. Nothing was left over."], at: T - 7200n, saves: 14n, saved: false }, { id: 17n, author: P(1), title: "Three lessons from my first app", posts: ["I shipped my first app this week.", "Lesson one: the smallest version is still too big."], at: T - 90000n, saves: 6n, saved: false }] };
+const sample: Data = { time: T, pages: 1n, count: 19n, mine: 3n, savesForMe: 27n, threads: [{ id: 18n, author: P(2), title: "How I sold 40 bags of puff puff", posts: ["I sold 40 bags of puff puff in one weekend with no shop. Here’s how.", "First I asked 20 people what time they get hungry. 14 said 4pm.", "So I took orders at noon and delivered at 4. Nothing was left over."], at: T - 7200n, saves: 14n, saved: false }, { id: 17n, author: P(1), title: "Three lessons from my first app", posts: ["I shipped my first app this week.", "Lesson one: the smallest version is still too big."], at: T - 90000n, saves: 6n, saved: false }] };
 /** X counts most emoji and non-Latin letters as two, so this counts by the byte, which never runs over. */
 const size = (text: string) => new TextEncoder().encode(text).length;
 const onX = (text: string) => "https://x.com/intent/post?text=" + encodeURIComponent(text);
@@ -273,9 +295,9 @@ const liveQuestions = studioApp({
   day: 74, id: "live-questions", quest: "show", level: 3, name: "Live Questions",
   heading: "The best question goes first.", tagline: "Run a live Q&A where the room decides what gets asked, and a boost comes back if it’s skipped.",
   mission: "Ship a live Q&A for your next talk.",
-  accent: "#5b1a86", spark: "#8be9fd", font: "round", icon: "MessagesSquare", contractName: "LiveQuestions",
+  icon: "MessagesSquare", contractName: "LiveQuestions",
   how: ["The host opens a session and puts the link on the screen.", "Anyone can ask. Everyone taps the questions they want answered.", "Add G$ to boost a question. The host only gets it by answering.", "When the session ends, boosts on unanswered questions go back to whoever sent them.", "If the host forgets to end it, it ends by itself after a day."],
-  css: `.stage-q { width: min(430px, 100%); background: var(--accent); color: #fff; border-radius: 24px; padding: 22px 20px; display: grid; gap: 14px; min-height: 178px; align-content: space-between; } .stage-q small { font-weight: 800; color: var(--spark); } .stage-q p { margin: 0; font: 800 1.45rem/1.25 var(--display); overflow-wrap: anywhere; } .stage-q .up { display: flex; gap: 9px; align-items: center; font-weight: 700; } .stage-q .up i { height: 9px; border-radius: 9px; background: var(--spark); } .live { display: inline-flex; gap: 6px; align-items: center; } .live:before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #ff4d6d; animation: live 1.1s infinite; } @keyframes live { 50% { opacity: .25; } }`,
+  css: `.stage-q { width: min(430px, 100%); background: var(--accent); color: var(--on); border-radius: 24px; padding: 22px 20px; display: grid; gap: 14px; min-height: 178px; align-content: space-between; } .stage-q small { font-weight: 800; color: var(--spark); } .stage-q p { margin: 0; font: 800 1.45rem/1.25 var(--display); overflow-wrap: anywhere; } .stage-q .up { display: flex; gap: 9px; align-items: center; font-weight: 700; } .stage-q .up i { height: 9px; border-radius: 9px; background: var(--spark); } .live { display: inline-flex; gap: 6px; align-items: center; } .live:before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #ff4d6d; animation: live 1.1s infinite; } @keyframes live { 50% { opacity: .25; } }`,
   solidity: studio("LiveQuestions", `
     struct Session { uint256 id; address host; string title; uint256 started; uint256 answered; uint256 earned; bool ended; }
     struct Question { uint256 id; uint256 session; address by; string text; uint256 ups; uint256 boost; uint8 state; bool upped; uint256 mine; }
@@ -369,10 +391,9 @@ const liveQuestions = studioApp({
         v.questions = _list(asked[last], user);
         uint256[] storage mine = boostedBy[user];
         uint256 size;
-        uint256 from = mine.length > 50 ? mine.length - 50 : 0;
-        for (uint256 i = from; i < mine.length; ++i) if (_owed(mine[i], user)) ++size;
+        for (uint256 i; i < mine.length; ++i) if (_owed(mine[i], user)) ++size;
         uint256[] memory ids = new uint256[](size);
-        for (uint256 i = from; i < mine.length; ++i) if (_owed(mine[i], user)) ids[--size] = mine[i];
+        for (uint256 i; i < mine.length; ++i) if (_owed(mine[i], user)) ids[--size] = mine[i];
         v.owed = _list(ids, user);
     }
 
@@ -418,13 +439,13 @@ const beforeAfter = studioApp({
   day: 75, id: "before-after", quest: "show", level: 2, name: "Before After",
   heading: "Show the change.", tagline: "Log where you started, update it as you go, and let people who saw it back you up.",
   mission: "Ship a progress tracker that others can vouch for.",
-  accent: "#205c2c", spark: "#ffcb77", font: "slab", icon: "TrendingUp", contractName: "BeforeAfter",
+  icon: "TrendingUp", contractName: "BeforeAfter",
   how: ["Pick something you can count, like followers, pages or kilos.", "Set where you are now and where you want to be.", "Add an update whenever the number changes. Old ones stay, so nobody can rewrite the story.", "People who’ve seen it can vouch for an update.", "Reach your number with three people vouching and it’s marked proven."],
-  css: `.climb { width: min(420px, 100%); } .ends { width: min(420px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ends div { background: #fff; border-radius: 15px; padding: 11px 14px; font-weight: 700; font-size: .84rem; } .ends div:last-child { background: var(--accent); color: #fff; } .ends b { display: block; font: 800 1.6rem/1.1 var(--display); overflow-wrap: anywhere; }`,
+  css: `.climb { width: min(420px, 100%); } .ends { width: min(420px, 100%); display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .ends div { background: var(--panel); border-radius: 15px; padding: 11px 14px; font-weight: 700; font-size: .84rem; } .ends div:last-child { background: var(--accent); color: var(--on); } .ends b { display: block; font: 800 1.6rem/1.1 var(--display); overflow-wrap: anywhere; }`,
   solidity: studio("BeforeAfter", `
     struct Step { uint256 value; string note; uint256 at; uint256 vouches; }
     struct Story { uint256 id; address who; string goal; string unit; uint256 start; uint256 target; uint256 at; bool proven; bool vouched; Step[] steps; }
-    struct Look { uint256 time; uint256 stories; uint256 proven; uint256 vouches; Story[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 stories; uint256 proven; uint256 vouches; Story[] list; }
 
     uint256 public proven;
     uint256 private count;
@@ -467,19 +488,19 @@ const beforeAfter = studioApp({
         }
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(count, 12);
-        v = Look(block.timestamp, count, proven, vouchesBy[user], new Story[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(count, back, 12);
+        v = Look(block.timestamp, _pages(count, 12), count, proven, vouchesBy[user], new Story[](size));
         for (uint256 i; i < size; ++i) {
-            v.list[i] = stories[count - 1 - i];
+            v.list[i] = stories[top - 1 - i];
             uint256 steps = v.list[i].steps.length;
-            v.list[i].vouched = steps != 0 && vouched[count - 1 - i][steps - 1][user];
+            v.list[i].vouched = steps != 0 && vouched[top - 1 - i][steps - 1][user];
         }
     }
 `),
   code: `
 const step = (value: number, note: string, ago: number, vouches: number) => ({ value: BigInt(value), note, at: T - BigInt(ago * DAY), vouches: BigInt(vouches) });
-const sample: Data = { time: T, stories: 14n, proven: 5n, vouches: 8n, list: [{ id: 13n, who: P(1), goal: "Grow my braids page", unit: "followers", start: 120n, target: 1000n, at: T - 1900000n, proven: false, vouched: false, steps: [step(180, "Posted every day", 18, 2), step(310, "First reel did numbers", 12, 4), step(520, "Two reposts", 6, 3), step(790, "The braid challenge", 1, 2)] }, { id: 12n, who: P(2), goal: "Finish my first novel", unit: "pages", start: 0n, target: 200n, at: T - 900000n, proven: true, vouched: true, steps: [step(204, "The end", 2, 3)] }] };
+const sample: Data = { time: T, pages: 1n, stories: 14n, proven: 5n, vouches: 8n, list: [{ id: 13n, who: P(1), goal: "Grow my braids page", unit: "followers", start: 120n, target: 1000n, at: T - 1900000n, proven: false, vouched: false, steps: [step(180, "Posted every day", 18, 2), step(310, "First reel did numbers", 12, 4), step(520, "Two reposts", 6, 3), step(790, "The braid challenge", 1, 2)] }, { id: 12n, who: P(2), goal: "Finish my first novel", unit: "pages", start: 0n, target: 200n, at: T - 900000n, proven: true, vouched: true, steps: [step(204, "The end", 2, 3)] }] };
 const last = (s: Data["list"][number]) => s.steps.length ? s.steps[s.steps.length - 1].value : s.start;
 const share = (s: Data["list"][number]) => Math.max(0, Math.min(1, (Number(last(s)) - Number(s.start)) / (Number(s.target) - Number(s.start))));
 
@@ -491,13 +512,14 @@ function Climb({ s }: { s?: Data["list"][number] }) {
 
 function view({ d, me }: Ctx<Data>): View {
   const mine = d.list.find((s) => same(s.who, me) && !s.proven), s = mine ?? d.list[0], newest = s?.steps[s.steps.length - 1];
+  const update = (x: Data["list"][number]): Act => ({ label: "Add an update", done: "Progress saved", method: "update", fields: [{ key: "value", label: "Number now (" + x.unit + ")", kind: "number" }, { key: "note", label: "What did it?", kind: "text", hint: "Posted every day" }], args: (f) => [x.id, f.int("value"), f.text("note")] });
   const begin: Act = { label: "Start a story", done: "Before, saved", method: "begin", fields: [{ key: "goal", label: "What are you changing?", kind: "text", hint: "Grow my braids page" }, { key: "unit", label: "Counted in…", kind: "text", hint: "followers" }, { key: "start", label: "Where you are now", kind: "number", hint: "120" }, { key: "target", label: "Where you want to be", kind: "number", hint: "1000" }], args: (f) => [f.text("goal"), f.text("unit"), f.int("start"), f.int("target")] };
   return {
     scene: <><Climb s={s} /><div className="ends"><div>Before<b>{s ? s.start.toLocaleString() : "0"}</b>{s?.unit ?? "Your start"}</div><div>Now<b>{s ? last(s).toLocaleString() : "?"}</b>{s ? Math.round(share(s) * 100) + "% of the way" : "Your progress"}</div></div></>,
     stats: [["Stories", String(d.stories)], ["Proven", String(d.proven)], ["You vouched", String(d.vouches)]],
     title: !mine ? "Pick your next change" : !newest ? "Before is saved" : share(mine) === 1 ? "You got there" : mine.goal, text: !mine ? "Set your before today. The after is the fun part." : !newest ? "Come back with your first update." : share(mine) === 1 ? many(3n - (newest.vouches > 3n ? 3n : newest.vouches), "more person", "more people") + " vouching makes it proven." : many(newest.vouches, "person has", "people have") + " vouched for your last update.",
-    acts: [mine && { label: "Add an update", done: "Progress saved", method: "update", fields: [{ key: "value", label: "Number now (" + mine.unit + ")", kind: "number" }, { key: "note", label: "What did it?", kind: "text", hint: "Posted every day" }], args: (f) => [mine.id, f.int("value"), f.text("note")] }, begin],
-    list: { title: "Everyone’s stories", empty: "No stories yet.", cards: d.list.map((x) => { const n = x.steps.length, latest = x.steps[n - 1]; return { id: String(x.id), title: x.goal, value: x.start.toLocaleString() + " to " + last(x).toLocaleString(), bar: share(x), tag: x.proven ? "Proven" : latest ? many(latest.vouches, "vouch", "vouches") : "Just started", tone: x.proven ? "good" as const : undefined, note: who(x.who, me) + (latest ? ": “" + latest.note + "”" : ""), acts: [n > 0 && !x.vouched && !x.proven && !same(x.who, me) && { label: "I’ve seen it", done: "Vouched", method: "vouch", say: "Only vouch for what you’ve really seen.", args: () => [x.id, BigInt(n - 1)] }] }; }) },
+    acts: [mine && update(mine), begin],
+    list: { title: "Everyone’s stories", empty: "No stories yet.", cards: d.list.map((x) => { const n = x.steps.length, latest = x.steps[n - 1]; return { id: String(x.id), title: x.goal, value: x.start.toLocaleString() + " to " + last(x).toLocaleString(), bar: share(x), tag: x.proven ? "Proven" : latest ? many(latest.vouches, "vouch", "vouches") : "Just started", tone: x.proven ? "good" as const : undefined, note: who(x.who, me) + (latest ? ": “" + latest.note + "”" : ""), acts: [same(x.who, me) && !x.proven && x.id !== mine?.id && update(x), n > 0 && !x.vouched && !x.proven && !same(x.who, me) && { label: "I’ve seen it", done: "Vouched", method: "vouch", say: "Only vouch for what you’ve really seen.", args: () => [x.id, BigInt(n - 1)] }] }; }) },
   };
 }`,
   safety: {
@@ -514,19 +536,21 @@ const mentorMatch = studioApp({
   day: 76, id: "mentor-match", quest: "show", level: 3, name: "Mentor Match",
   heading: "Learn from someone real.", tagline: "Book an hour with someone who knows it. They get paid once you’ve had your lesson.",
   mission: "Ship a lesson board that holds the money safely.",
-  accent: "#0a4f63", spark: "#ffd49b", font: "round", icon: "GraduationCap", contractName: "MentorMatch",
+  icon: "GraduationCap", contractName: "MentorMatch",
   how: ["Teach something: say what, your price for an hour and how to reach you.", "Book a lesson and your G$ is held here, not by the mentor.", "The mentor accepts, and you agree a time together.", "After the lesson, tap to release the money and leave stars.", "Changed your mind? Cancel any time before the mentor accepts.", "If a mentor accepts but you never release or object within seven days, the mentor can collect. If you object, the money stays put until one of you gives way: you release it, or they refund it."],
-  css: `.lesson { width: min(400px, 100%); } .stars { color: var(--accent); letter-spacing: 1px; }`,
+  css: `.lesson { width: min(400px, 100%); } .stars { color: var(--link); letter-spacing: 1px; }`,
   solidity: studio("MentorMatch", `
     struct Mentor { address who; string name; string teaches; string reach; uint256 price; uint256 lessons; uint256 stars; bool away; }
     struct Lesson { uint256 id; address mentor; address student; string wants; uint256 paid; uint256 at; uint8 state; }
-    struct Look { uint256 time; uint256 done; uint256 safe; bool teaching; Mentor[] mentors; Lesson[] lessons; }
+    struct Look { uint256 time; uint256 pages; uint256 done; uint256 safe; bool teaching; Mentor[] mentors; Lesson[] lessons; }
 
     /// Lesson state: 0 asked, 1 accepted, 2 done, 3 refunded, 4 the student objected.
     uint256 public done;
     Mentor[] private mentors;
     Lesson[] private lessons;
     mapping(address => uint256) private spot;
+    /// Lessons a person is in, taught or taken.
+    mapping(address => uint256[]) private lessonsOf;
 
     function teach(string calldata name, string calldata teaches, string calldata reach, uint256 price) external {
         if (spot[_msgSender()] != 0 || mentors.length == 60) revert AlreadyDone();
@@ -549,6 +573,8 @@ const mentorMatch = studioApp({
         if (pick.away) revert NotOpenRightNow();
         if (price != pick.price) revert CheckTheDetails();
         _words(wants);
+        lessonsOf[mentor].push(lessons.length);
+        lessonsOf[_msgSender()].push(lessons.length);
         lessons.push(Lesson(lessons.length, mentor, _msgSender(), wants, price, block.timestamp, 0));
         _take(price);
     }
@@ -605,26 +631,25 @@ const mentorMatch = studioApp({
         return lessons[id];
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         v.time = block.timestamp;
         v.done = done;
         v.safe = held;
         v.teaching = spot[user] != 0;
         v.mentors = mentors;
-        uint256 from = lessons.length > 200 ? lessons.length - 200 : 0;
-        uint256 size;
-        for (uint256 i = lessons.length; i > from && size < 12; --i) if (lessons[i - 1].student == user || lessons[i - 1].mentor == user) ++size;
+        uint256[] storage mine = lessonsOf[user];
+        v.pages = _pages(mine.length, 12);
+        (uint256 top, uint256 size) = _page(mine.length, back, 12);
         v.lessons = new Lesson[](size);
-        uint256 at;
-        for (uint256 i = lessons.length; i > from && at < size; --i) if (lessons[i - 1].student == user || lessons[i - 1].mentor == user) v.lessons[at++] = lessons[i - 1];
+        for (uint256 i; i < size; ++i) v.lessons[i] = lessons[mine[top - 1 - i]];
     }
 `),
   code: `
 const mentor = (n: number, name: string, teaches: string, price: number, lessons: number, stars: number) => ({ who: P(n), name, teaches, reach: "WhatsApp 0800 000 0000", price: G(price), lessons: BigInt(lessons), stars: BigInt(stars), away: false });
-const sample: Data = { time: T, done: 63n, safe: G(2400), teaching: false, mentors: [mentor(2, "Bola", "Canva posters that sell", 300, 22, 107), mentor(3, "Chidi", "Excel, from zero", 250, 17, 80), mentor(4, "Efe", "Speaking to a crowd", 400, 9, 45)], lessons: [{ id: 70n, mentor: P(2), student: P(1), wants: "Fix my event poster", paid: G(300), at: T - 4000n, state: 1 }] };
+const sample: Data = { time: T, pages: 1n, done: 63n, safe: G(2400), teaching: false, mentors: [mentor(2, "Bola", "Canva posters that sell", 300, 22, 107), mentor(3, "Chidi", "Excel, from zero", 250, 17, 80), mentor(4, "Efe", "Speaking to a crowd", 400, 9, 45)], lessons: [{ id: 70n, mentor: P(2), student: P(1), wants: "Fix my event poster", paid: G(300), at: T - 4000n, state: 1 }] };
 const stars = (m: Data["mentors"][number]) => m.lessons ? (Number(m.stars) / Number(m.lessons)).toFixed(1) : "";
 
-function view({ d, me, now }: Ctx<Data>): View {
+function view({ d, me, now, back }: Ctx<Data>): View {
   const mine = d.lessons.find((l) => same(l.student, me) && l.state === 1), asked = d.lessons.find((l) => same(l.mentor, me) && l.state === 0), name = (a: Address) => d.mentors.find((m) => same(m.who, a))?.name ?? who(a, me), self = d.mentors.find((m) => same(m.who, me)), best = [...d.mentors].filter((m) => !m.away).sort((a, b) => Number(stars(b)) - Number(stars(a)) || Number(b.lessons - a.lessons)), pick = d.mentors.find((m) => same(m.who, mine?.mentor ?? best[0]?.who));
   const release = (l: Data["lessons"][number]): Act => ({ label: "Release the money", done: "Paid. Thank you", method: "release", fields: [{ key: "stars", label: "How was it?", kind: "pick", start: "5", options: [["5", "5 stars"], ["4", "4 stars"], ["3", "3 stars"], ["2", "2 stars"], ["1", "1 star"]] }], args: (f) => [l.id, f.int("stars")] });
   return {
@@ -634,7 +659,7 @@ function view({ d, me, now }: Ctx<Data>): View {
     acts: [asked && { label: "Accept the lesson", done: "Accepted", method: "accept", args: () => [asked.id] }, mine && release(mine), !d.teaching && { label: "Teach something", done: "You’re on the board", method: "teach", say: "Everyone can see how to reach you, so use a contact you’re happy to share.", fields: [{ key: "name", label: "Your name", kind: "text", hint: "Bola" }, { key: "teaches", label: "What you’ll teach", kind: "text", hint: "Canva posters that sell" }, { key: "reach", label: "How they reach you", kind: "text", hint: "@bola on Telegram" }, { key: "price", label: "Price for an hour (G$)", kind: "gd", hint: "300" }], args: (f) => [f.text("name"), f.text("teaches"), f.text("reach"), f.gd("price")] }, self && { label: self.away ? "Take bookings again" : "Take a break", done: "Updated", method: "setAway", args: () => [!self.away] }],
     list: { title: "Lessons and mentors", empty: "No mentors yet. Be the first.", cards: [...d.lessons.map((l) => { const student = same(l.student, me); return { id: "l" + l.id, title: l.wants, value: gd(l.paid), note: student ? "with " + name(l.mentor) : "for " + who(l.student, me), tag: ["Asked", "On", "Done", "Refunded", "On hold"][l.state], tone: l.state === 2 ? "good" as const : l.state > 2 ? "warn" as const : undefined,
       acts: [student && (l.state === 1 || l.state === 4) && release(l), student && l.state === 0 && { label: "Cancel it", done: "Your G$ is back", method: "refund", args: () => [l.id] }, student && l.state === 1 && { label: "It didn’t happen", done: "The money is on hold", method: "object", say: "The money stays here until the mentor refunds you or you release it.", args: () => [l.id] }, !student && l.state === 0 && { label: "Accept", done: "Accepted", method: "accept", args: () => [l.id] }, !student && l.state !== 2 && l.state !== 3 && { label: "Refund them", done: "Refunded", method: "refund", args: () => [l.id] }, !student && l.state === 1 && now >= Number(l.at) + 7 * DAY && { label: "Collect my pay", done: "Paid", method: "collectLate", args: () => [l.id] }] }; }),
-      ...best.map((m) => ({ id: m.who, title: m.name + ": " + m.teaches, value: gd(m.price), tag: m.lessons ? stars(m) + " of 5" : "New", tone: "good" as const, note: many(m.lessons, "lesson") + " rated", acts: [!same(m.who, me) && { label: "Book an hour", done: "Booked. They’ll reply soon", method: "book", fields: [{ key: "wants", label: "What do you want to learn?", kind: "text" as const, hint: "Fix my event poster" }], args: (f: Form) => [m.who, f.text("wants"), m.price], spend: m.price, say: "Held safely until you’ve had your lesson." }] }))] },
+      ...(back ? [] : best).map((m) => ({ id: m.who, title: m.name + ": " + m.teaches, value: gd(m.price), tag: m.lessons ? stars(m) + " of 5" : "New", tone: "good" as const, note: many(m.lessons, "lesson") + " rated", acts: [!same(m.who, me) && { label: "Book an hour", done: "Booked. They’ll reply soon", method: "book", fields: [{ key: "wants", label: "What do you want to learn?", kind: "text" as const, hint: "Fix my event poster" }], args: (f: Form) => [m.who, f.text("wants"), m.price], spend: m.price, say: "Held safely until you’ve had your lesson." }] }))] },
   };
 }`,
   safety: {
@@ -655,9 +680,9 @@ const demoDay = studioApp({
   day: 77, id: "demo-day", quest: "show", level: 3, name: "Demo Day",
   heading: "Show up. Show off.", tagline: "Teams demo, the room spreads its votes, and the top three share the prize.",
   mission: "Ship a demo day that runs itself.",
-  accent: "#8a3206", spark: "#9ae6de", font: "poster", icon: "Presentation", contractName: "DemoDay",
+  icon: "Presentation", contractName: "DemoDay",
   how: ["The owner names the day and sets when voting ends. Anyone can add to the prize.", "Teams enter with a name, a line and a link.", "Everyone gets 25 points. One vote costs 1 point, two cost 4, three cost 9, four cost 16, five cost 25.", "So spreading your votes counts for more than piling them on one team.", "When voting ends, the top three share the prize 50, 30 and 20. If two teams tie, the one that entered first goes ahead.", "If fewer than three teams get votes, what’s left goes back to the people who put it in."],
-  css: `.podium { width: min(420px, 100%); display: grid; grid-template-columns: 1fr 1.1fr 1fr; align-items: end; gap: 7px; text-align: center; font-weight: 800; font-size: .84rem; } .podium div { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; } .podium i { font: 800 2.2rem/1 var(--display); color: #fff; background: var(--accent); display: grid; place-items: center; border-radius: 13px 13px 0 0; height: 78px; } .podium .p0 i { height: 124px; background: var(--spark); color: #17151c; } .podium .p2 i { height: 54px; } .podium small { font-weight: 700; color: #54505c; }`,
+  css: `.podium { width: min(420px, 100%); display: grid; grid-template-columns: 1fr 1.1fr 1fr; align-items: end; gap: 7px; text-align: center; font-weight: 800; font-size: .84rem; } .podium div { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; } .podium i { font: 800 2.2rem/1 var(--display); color: var(--on); background: var(--accent); display: grid; place-items: center; border-radius: 13px 13px 0 0; height: 78px; } .podium .p0 i { height: 124px; background: var(--spark); color: #17151c; } .podium .p2 i { height: 54px; } .podium small { font-weight: 700; color: var(--muted); }`,
   solidity: studio("DemoDay", `
     struct Team { uint256 id; address owner; string name; string line; string link; uint256 votes; uint256 mine; uint256 prize; bool paid; }
     struct Look { uint256 time; string title; uint256 ends; uint256 pool; uint256 voters; uint256 spent; uint256 back; bool entered; Team[] teams; }
@@ -800,12 +825,12 @@ const launchVows = studioApp({
   day: 78, id: "launch-vows", quest: "launch", level: 3, name: "Launch Vows",
   heading: "Say it. Stake it. Ship it.", tagline: "Promise what you’ll launch and by when, put G$ behind it, and let your supporters judge.",
   mission: "Ship the page that makes you finish your real product.",
-  accent: "#1f1147", spark: "#ff9f68", font: "poster", icon: "Rocket", contractName: "LaunchVows",
+  icon: "Rocket", contractName: "LaunchVows",
   how: ["Write what you’ll launch, choose the day and put your own G$ behind it.", "People who believe you join as supporters, free, until launch day.", "Launch, then add the link that proves it.", "Supporters have three days after the date to say kept or broken.", "Kept, a tie or nobody voted: you get it all back. Broken: it goes into the bonus pot.", "Keep a vow that at least one supporter confirmed and you get up to a tenth extra from the bonus pot.", "Supporters are never paid, so nobody gains by voting against you."],
   css: `.pad { width: min(380px, 100%); } .pad .flame { animation: burn .35s infinite alternate; transform-origin: 160px 176px; } @keyframes burn { to { transform: scaleY(1.22); } } .pad .ship { transition: transform 1s; }`,
   solidity: studio("LaunchVows", `
     struct Vow { uint256 id; address maker; string what; uint256 stake; uint256 due; string proof; uint256 supporters; uint256 kept; uint256 broken; uint8 state; uint8 me; }
-    struct Look { uint256 time; uint256 vows; uint256 launched; uint256 bonus; Vow[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 vows; uint256 launched; uint256 bonus; Vow[] list; }
 
     /// Vow state: 0 on, 1 kept, 2 broken. A person: 0 nothing, 1 supporter, 2 said kept, 3 said broken.
     uint256 public launched;
@@ -872,11 +897,11 @@ const launchVows = studioApp({
         _give(vow.maker, vow.stake + extra);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(vows.length, 12);
-        v = Look(block.timestamp, vows.length, launched, bonus, new Vow[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(vows.length, back, 12);
+        v = Look(block.timestamp, _pages(vows.length, 12), vows.length, launched, bonus, new Vow[](size));
         for (uint256 i; i < size; ++i) {
-            uint256 id = vows.length - 1 - i;
+            uint256 id = top - 1 - i;
             v.list[i] = vows[id];
             v.list[i].me = roleOf[id][user];
         }
@@ -884,20 +909,22 @@ const launchVows = studioApp({
 `),
   code: `
 const vow = (id: number, n: number, what: string, stake: number, due: bigint, supporters: number, proof = "", state = 0) => ({ id: BigInt(id), maker: P(n), what, stake: G(stake), due, proof, supporters: BigInt(supporters), kept: 0n, broken: 0n, state, me: 0 });
-const sample: Data = { time: T, vows: 12n, launched: 7n, bonus: G(1850), list: [vow(11, 1, "QueueLess, live at two campus kiosks", 1000, T + 500000n, 26), vow(10, 2, "My first five track EP", 2500, T + 1200000n, 41), vow(9, 3, "A shop for my crochet", 800, T - 90000n, 12, "https://goodbuildit.xyz")] };
+const sample: Data = { time: T, pages: 1n, vows: 12n, launched: 7n, bonus: G(1850), list: [vow(11, 1, "QueueLess, live at two campus kiosks", 1000, T + 500000n, 26), vow(10, 2, "My first five track EP", 2500, T + 1200000n, 41), vow(9, 3, "A shop for my crochet", 800, T - 90000n, 12, "https://goodbuildit.xyz")] };
 ${LINK_CHECK}
 
 function view({ d, me, now }: Ctx<Data>): View {
   const mine = d.list.find((v) => same(v.maker, me) && v.state === 0), v = mine ?? d.list.find((x) => x.state === 0) ?? d.list[0], due = (x: Data["list"][number]) => now >= Number(x.due), over = (x: Data["list"][number]) => now >= Number(x.due) + 3 * DAY, toJudge = d.list.find((x) => x.state === 0 && x.me === 1 && due(x) && !over(x));
+  const prove = (x: Data["list"][number]): Act => ({ label: x.proof ? "Change the proof" : "I launched it", done: "Proof added", method: "prove", fields: [{ key: "link", label: "Where can people see it?", kind: "text", hint: "https://…" }], args: (f) => { if (!safeLink(f.text("link"))) throw new Error("The link needs to start with https://"); return [x.id, f.text("link")]; } });
+  const judge = (x: Data["list"][number]): Act[] => [{ label: "Yes, they kept it", done: "Your word is in", method: "judge", args: () => [x.id, true] }, { label: "No, it’s broken", done: "Your word is in", method: "judge", args: () => [x.id, false] }];
   const up = v && (v.proof || v.state === 1) ? -34 : 0, make: Act = { label: "Make my vow", done: "It’s out there now", method: "makeVow", fields: [{ key: "what", label: "I’ll launch…", kind: "text", hint: "QueueLess, live at two kiosks" }, { key: "stake", label: "G$ behind it", kind: "gd", hint: "500" }, { key: "days", label: "Launch day", kind: "pick", start: "7", options: [["3", "In 3 days"], ["7", "In a week"], ["14", "In 2 weeks"], ["30", "In a month"]] }], args: (f) => [f.text("what"), f.gd("stake"), f.int("days")], spend: (f) => f.gd("stake") };
   return {
     scene: <svg className="pad" viewBox="0 0 320 250" role="img" aria-label={v ? v.what : "A rocket waiting for a vow"}><rect width="320" height="250" rx="22" fill="var(--accent)" />{[[30, 40], [70, 90], [260, 34], [292, 110], [230, 78], [44, 150], [276, 170]].map(([x, y]) => <circle key={x} cx={x} cy={y} r="2.4" fill="#fff" />)}<path d="M0 226h320v2a22 22 0 0 1-22 22H22a22 22 0 0 1-22-22z" fill="#4b3a86" /><g className="ship" transform={"translate(0 " + up + ")"}>{up !== 0 && <path className="flame" d="M144 178q-4 32 16 54 20-22 16-54z" fill="var(--spark)" />}<path d="M160 26q38 40 34 122l-10 30h-48l-10-30q-4-82 34-122z" fill="#fff" /><path d="M126 128l-28 44 32 2zM194 128l28 44-32 2z" fill="var(--spark)" /><circle cx="160" cy="92" r="16" fill="#8be0ff" stroke="var(--accent)" strokeWidth="5" /><path d="M160 26q17 18 25 42h-50q8-24 25-42z" fill="var(--spark)" /></g><text x="160" y="243" textAnchor="middle" fontSize="13" fontWeight="800" fill="#fff">{v ? (v.state ? (v.state === 1 ? "Vow kept" : "Vow broken") : due(v) ? "Being judged" : "Launches in " + left(v.due, now)) : "Ready when you are"}</text></svg>,
     stats: [["Bonus pot", gd(d.bonus)], ["Vows made", String(d.vows)], ["Launched", String(d.launched)]],
     title: toJudge ? "Did they launch?" : mine ? (due(mine) ? (over(mine) ? "Judging is over" : "Your supporters are deciding") : mine.proof ? "Proof is in" : mine.what) : "What are you launching?", text: toJudge ? "“" + toJudge.what + "”. " + (toJudge.proof ? "Open their link below, then decide." : "They never added proof.") : mine ? (due(mine) ? (over(mine) ? "Close it to finish." : "They have three days from launch day.") : mine.proof ? "You can change the link until launch day." : many(mine.supporters, "supporter") + " watching. Launch, then add your link.") : "Say it where people can see it, and you’ll finish it.",
-    acts: [toJudge && { label: "Yes, they kept it", done: "Your word is in", method: "judge", args: () => [toJudge.id, true] }, toJudge && { label: "No, it’s broken", done: "Your word is in", method: "judge", args: () => [toJudge.id, false] }, mine && over(mine) && { label: "Close it", done: "Settled", method: "settle", args: () => [mine.id] }, mine && !due(mine) && { label: mine.proof ? "Change the proof" : "I launched it", done: "Proof added", method: "prove", fields: [{ key: "link", label: "Where can people see it?", kind: "text", hint: "https://…" }], args: (f) => { if (!safeLink(f.text("link"))) throw new Error("The link needs to start with https://"); return [mine.id, f.text("link")]; } }, !mine && make],
+    acts: [...(toJudge ? judge(toJudge) : []), mine && over(mine) && { label: "Close it", done: "Settled", method: "settle", args: () => [mine.id] }, mine && !due(mine) && prove(mine), !mine && make],
     extra: mine && !due(mine) && <section className="panel"><h2>Get people watching</h2><SendLink label="Send my vow" text={"I promised to launch this: " + mine.what + ". Hold me to it:"} url={location.href.split("#")[0]} /></section>,
     list: { title: "Every vow", empty: "No vows yet. Be brave.", cards: d.list.map((x) => ({ id: String(x.id), title: x.what, value: gd(x.stake), tag: x.state ? (x.state === 1 ? "Kept" : "Broken") : due(x) ? "Being judged" : left(x.due, now) + " to go", tone: x.state === 1 ? "good" : x.state ? "warn" : undefined, note: who(x.maker, me) + " · " + many(x.supporters, "supporter"), more: x.proof && safeLink(x.proof) ? <a href={x.proof} target="_blank" rel="noreferrer nofollow">See the launch</a> : undefined,
-      acts: [x.state === 0 && !due(x) && !x.me && !same(x.maker, me) && { label: "I believe you", done: "You’re a supporter", method: "support", args: () => [x.id] }, x.state === 0 && over(x) && { label: "Close it", done: "Settled", method: "settle", args: () => [x.id] }] })) },
+      acts: [x.state === 0 && !due(x) && !x.me && !same(x.maker, me) && { label: "I believe you", done: "You’re a supporter", method: "support", args: () => [x.id] }, x.state === 0 && !due(x) && same(x.maker, me) && x.id !== mine?.id && prove(x), ...(x.state === 0 && x.me === 1 && due(x) && !over(x) && x.id !== toJudge?.id ? judge(x) : []), x.state === 0 && over(x) && { label: "Close it", done: "Settled", method: "settle", args: () => [x.id] }] })) },
   };
 }`,
   safety: {

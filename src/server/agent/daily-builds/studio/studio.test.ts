@@ -1,7 +1,9 @@
 // @vitest-environment node
 // The 50 quest apps (D265), each in a real browser. STUDIO_ONLY=ajo-ring,safe-trade runs just those, and STUDIO_PART=1/3 the
 // first of three equal parts, which is how CI runs them side by side (`pnpm test:quests`).
-import { mkdir } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { Page } from "playwright-core";
 import { describe, expect, it, vi } from "vitest";
 
@@ -21,12 +23,12 @@ import { browserWithPageHooks, launchPilotBrowser, PILOT_CHAIN_ID } from "../bro
 import type { DailyBuild } from "../types";
 
 import { STUDIO_BUILDS } from "./index";
-import { easy, FOURTH, studioScenarios } from "./scenarios";
+import { easy, FOURTH, longLists, studioScenarios } from "./scenarios";
 
 const only = process.env.STUDIO_ONLY?.split(",");
 const [part, parts] = (process.env.STUDIO_PART ?? "1/1").split("/").map(Number);
 const builds = only ? STUDIO_BUILDS.filter((b) => only.includes(b.id)) : STUDIO_BUILDS.filter((_, i) => i % parts === part - 1);
-const SCREENS = "/private/tmp/claude-501/daily-screens";
+const SCREENS = process.env.DAILY_SCREENS_DIR ?? join(tmpdir(), "daily-screens");
 const project = (build: DailyBuild) => ({ ...starterFiles(PILOT_CHAIN_ID), ...build.files });
 
 const compiled = new Map<string, ReturnType<typeof checkContracts>>();
@@ -42,10 +44,30 @@ function wire(files: Record<string, string>, contracts: Awaited<ReturnType<typeo
 
 const flowsOf = (build: DailyBuild): Flow[] => build.acceptance.filter((f) => f.needs === "deployed").map((f) => ({ ...f, needs: "wallet" }));
 
+/** The check's browser can't reach the internet, so pictures get the app's fonts handed to them. */
+async function withFonts(page: Page, build: DailyBuild) {
+  const faces = [...build.files["src/styles.css"].matchAll(/@font-face \{[^}]*url\(([^)]+)\)[^}]*\}/g)];
+  await mkdir(join(SCREENS, "fonts"), { recursive: true });
+  const css = await Promise.all(faces.map(async ([face, url]) => {
+    const file = join(SCREENS, "fonts", url.split("/").at(-1)!);
+    const bytes = await readFile(file).catch(async () => {
+      const answer = await fetch(url);
+      if (!answer.ok) throw new Error(`${url} answered ${answer.status}`);
+      const data = Buffer.from(await answer.arrayBuffer());
+      await writeFile(file, data);
+      return data;
+    });
+    return face.replace(url, `data:font/woff2;base64,${bytes.toString("base64")}`);
+  }));
+  await page.addStyleTag({ content: css.join("\n") });
+  await page.evaluate(async () => { await Promise.all([...document.fonts].map((f) => f.load().catch(() => undefined))); });
+}
+
 /** The example a person sees before their app is live: this is also the challenge card's picture. */
 async function sampleShots(page: Page, build: DailyBuild) {
   await mkdir(SCREENS, { recursive: true });
   await page.getByText("Example data.").waitFor({ timeout: 8000 });
+  await withFonts(page, build);
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${build.id} fits ${width}px`).toBe(true);
@@ -58,6 +80,7 @@ async function screenshots(page: Page, build: DailyBuild) {
   await page.getByTestId("live-metric").waitFor({ timeout: 8000 });
   await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
   await pickBrowserWallet(page);
+  await withFonts(page, build);
   await page.waitForTimeout(400);
   for (const width of [1280, 390, 360]) {
     await page.setViewportSize({ width, height: width === 1280 ? 800 : 844 });
@@ -79,6 +102,22 @@ describe.each(builds)("$day $id", (build) => {
     expect(types.issues).toEqual([]);
     expect(tests.issues).toEqual([]);
     expect(tests.results.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it.runIf(longLists[build.id])("can reach every record, not just the newest", { timeout: 120_000 }, async () => {
+    const c = easy(await appChain(project(build)));
+    for (const w of [MEMBER, GUEST]) await c.approve(BigInt(40_000) * UNIT, w);
+    const { count, list, add, before } = longLists[build.id];
+    await before?.(c);
+    for (let i = 0; i < count; i++) await add(c, i);
+    const { pages } = await c.look() as unknown as { pages: bigint };
+    expect(Number(pages)).toBeGreaterThan(1);
+    const seen: bigint[] = [];
+    for (let at = 0; at < Number(pages); at++) seen.push(...((await c.look(MEMBER, at))[list] as { id: bigint }[]).map((x) => x.id));
+    expect(new Set(seen).size, "each record once").toBe(seen.length);
+    expect(seen).toHaveLength(count);
+    expect(seen).toEqual([...seen].sort((a, b) => Number(b - a)));
+    expect((await c.look(MEMBER, Number(pages) + 5))[list]).toHaveLength(0);
   });
 
   // Through a pointer to a shared master, the way most people's days go on Celo; the browser flow uses the whole contract.
@@ -120,21 +159,34 @@ describe.each(builds)("$day $id", (build) => {
     } finally { await fixture.close(); }
   });
 
-  it.skipIf(process.env.DAILY_SCREENS !== "1")("takes pictures on a laptop and two phones", { timeout: 120_000 }, async () => {
+  // DAILY_SCREENS=1 takes every picture; DAILY_SCREENS=example only the example page, without building a contract.
+  it.skipIf(!process.env.DAILY_SCREENS)("takes pictures on a laptop and two phones", { timeout: 120_000 }, async () => {
+    const example = process.env.DAILY_SCREENS === "example";
     const files = project(build);
-    const { contracts } = await contractsOf(build);
-    wire(files, contracts);
+    const contracts = example ? [{ name: /contracts\/(\w+)\.sol$/m.exec(Object.keys(build.files).find((f) => /^contracts\/\w+\.sol$/.test(f))!)![1], abi: [], bytecode: "0x" }] : (await contractsOf(build)).contracts;
+    wire(files, contracts as Awaited<ReturnType<typeof contractsOf>>["contracts"]);
+    const taken: string[] = [];
     let failed: unknown;
-    const shoot = (take: typeof screenshots) => async (page: Page) => { try { await take(page, build); } catch (e) { failed ??= e; } };
+    const shoot = (name: string, take: typeof screenshots) => async (page: Page) => { try { await take(page, build); taken.push(name); } catch (e) { failed ??= e; } };
     const native = await launchPilotBrowser();
-    try { await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: browserWithPageHooks(native, async () => {}, shoot(sampleShots)) }); } finally { await native.close(); }
-    const chain = await appChain(files);
-    const fixture = await chain.browser(shoot(screenshots));
     try {
-      wire(files, contracts, chain.deployed);
-      await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
-    } finally { await fixture.close(); }
-    if (failed) throw failed;
+      const checked = await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: browserWithPageHooks(native, async () => {}, shoot("example", sampleShots)) });
+      if (failed) throw failed;
+      expect(checked.ran, checked.note).toBe(true);
+      expect(checked.issues).toEqual([]);
+    } finally { await native.close(); }
+    if (!example) {
+      const chain = await appChain(files);
+      const fixture = await chain.browser(shoot("live", screenshots));
+      try {
+        wire(files, contracts as Awaited<ReturnType<typeof contractsOf>>["contracts"], chain.deployed);
+        const checked = await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+        if (failed) throw failed;
+        expect(checked.ran, checked.note).toBe(true);
+        expect(checked.issues).toEqual([]);
+      } finally { await fixture.close(); }
+    }
+    expect(taken).toEqual(example ? ["example"] : ["example", "live"]);
   });
 });
 

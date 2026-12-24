@@ -11,7 +11,11 @@ export const FOURTH: Address = "0x4000000000000000000000000000000000000001";
 export const easy = (c: Chain) => ({
   ...c,
   no: (name: string, args: readonly unknown[] = [], from?: Address) => expect(c.write(name, args, from), name + " should be refused").rejects.toThrow(),
-  look: (user: Address = MEMBER) => c.read("look", [user]) as Promise<Record<string, unknown> & { time: bigint }>,
+  /** `at` is a page, or a record's number in an app that shows one at a time. Most apps take one; the rest ignore it here. */
+  look: (user: Address = MEMBER, at = 0) => {
+    const takesPage = c.main.abi.some((item) => item.type === "function" && item.name === "look" && item.inputs.length === 2);
+    return c.read("look", takesPage ? [user, BigInt(at)] : [user]) as Promise<Record<string, unknown> & { time: bigint }>;
+  },
   days: (n: number) => c.advance(BigInt(Math.round(n * 86400))),
   /** How much a wallet's G$ changed while `run` ran. */
   gain: async (who: Address, run: () => Promise<unknown>) => {
@@ -222,6 +226,10 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("buyResale", [n(5), g(80)], GUEST);
     await c.write("takeSeat", [n(6)], GUEST);
     expect(await c.gain(GUEST, () => c.write("handBack", [n(6)], GUEST))).toBe(100);
+    // A seat someone has already used can't be handed back for its price.
+    await c.write("takeSeat", [n(6)], GUEST);
+    await c.write("letIn", [n(6)]);
+    await c.no("handBack", [n(6)], GUEST);
     c.days(2.5);
     await c.no("handBack", [n(5)], THIRD);
     await c.no("collect");
@@ -229,7 +237,7 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("letIn", [n(5)], THIRD);
     await c.write("letIn", [n(5)]);
     await c.no("letIn", [n(5)]);
-    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(100);
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(200);
     await c.no("collect");
     await c.no("handBack", [n(5)], THIRD);
     expect(await c.read("held")).toBe(n(0));
@@ -291,6 +299,10 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("buyResale", [n(1), g(200)], GUEST);
     await c.write("buyPrint", [n(1), g(100)], THIRD);
     await c.no("buyPrint", [n(1), g(100)], THIRD);
+    const { copies, from } = await c.look(MEMBER, 0) as unknown as { copies: { id: bigint; owner: string }[]; from: { id: bigint }[] };
+    expect(copies.map((x) => Number(x.id))).toEqual([2, 1]);
+    expect(from.map((x) => Number(x.id))).toEqual([1, 1]);
+    for (const x of copies) expect(await c.read("ownerOf", [x.id])).toBe(x.owner);
   },
   "golden-hour": async (c) => {
     await c.write("startDrop", ["Bridge", g(200), g(100), n(10), n(3)]);
@@ -397,8 +409,17 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("drop", [n(5), n(0)], GUEST);
     await c.no("claimTime", [n(5)]);
     c.days(1.1);
-    await c.no("claimTime", [n(5)], GUEST);
-    expect(await c.gain(MEMBER, () => c.write("claimTime", [n(5)]))).toBe(20);
+    await c.no("claimTime", [n(5)], THIRD);
+    // The one who ran out of time can end it too, and the other player still gets the money.
+    expect(await c.gain(MEMBER, () => c.write("claimTime", [n(5)], GUEST))).toBe(20);
+    expect((await c.look(MEMBER, 0) as unknown as { yours: unknown[] }).yours).toHaveLength(0);
+    // Six games at once, none lost behind newer ones, and each can be cancelled.
+    for (let i = 0; i < 6; i++) await c.write("startGame", [g(1)]);
+    await c.no("startGame", [g(1)]);
+    for (let i = 0; i < 6; i++) await c.write("startGame", [g(1)], i % 2 ? GUEST : THIRD);
+    expect((await c.look(MEMBER, 0) as unknown as { yours: { id: bigint }[] }).yours.map((x) => Number(x.id))).toEqual([6, 7, 8, 9, 10, 11]);
+    for (let i = 6; i < 12; i++) await c.write("cancelGame", [n(i)]);
+    for (let i = 12; i < 18; i++) await c.write("cancelGame", [n(i)], i % 2 ? GUEST : THIRD);
     expect(await c.read("held")).toBe(n(0));
   },
   "noughts-cup": async (c) => {
@@ -788,6 +809,9 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     expect(await c.gain(FOURTH, () => c.write("collect", [n(1)], FOURTH))).toBe(60);
     expect(await c.gain(THIRD, () => c.write("collect", [n(1)], THIRD))).toBe(15);
     expect(await c.gain(MEMBER, () => c.write("collect", [n(1)]))).toBe(15);
+    // An older event opens by its number, with its own guests.
+    const first = await c.look(MEMBER, 1) as unknown as { list: { name: string }[]; guests: unknown[] };
+    expect([first.list[0].name, first.guests.length]).toEqual(["Football", 3]);
     // A host who marks nobody can't make anyone lose out.
     await c.write("makeEvent", ["Quiet", c.time() + n(100), g(10), n(3)]);
     await c.write("sayYes", [n(2), "Ada", g(10)], GUEST);
@@ -809,6 +833,10 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     await c.no("payMine", [n(1), [n(3), n(0)], part * n(3)]);
     await c.write("payMine", [n(1), [n(2)], part * n(2)]);
     expect(await c.read("settled")).toBe(bill.total);
+    // An older bill opens by its number, however many came after it.
+    await c.write("startBill", ["Lunch"], THIRD);
+    const named = async (no: number) => (await c.look(MEMBER, no) as unknown as { bill: { name: string } }).bill.name;
+    expect([await named(0), await named(1), await named(2), await named(9)]).toEqual(["Lunch", "Dinner", "Lunch", "Lunch"]);
   },
   "skip-ahead": async (c) => {
     await c.no("join", ["Ada", n(0)], GUEST);
@@ -851,22 +879,34 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     await c.no("addProduct", ["Mine", "Mine", g(1)], GUEST);
     await c.no("buy", [n(0), g(1)], GUEST);
     for (let i = 0; i < 9; i++) await c.write("buy", [n(0), g(100)], GUEST);
-    await c.no("buyFree", [n(1)], GUEST);
-    await c.write("buyFree", [n(0)], GUEST);
+    // Buying alone earns nothing: a stamp needs the shop to hand the order over.
     await c.no("buyFree", [n(0)], GUEST);
     await c.no("collect");
     await c.no("handOver", [n(1)], GUEST);
-    await c.write("handOver", [n(1)]);
+    for (let i = 1; i < 10; i++) await c.write("handOver", [n(i)]);
+    await c.no("buyFree", [n(1)], GUEST);
+    await c.write("buyFree", [n(0)], GUEST);
+    await c.no("buyFree", [n(0)], GUEST);
     await c.no("refund", [n(1)]);
-    await c.no("refund", [n(2)], GUEST);
-    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(100);
+    await c.write("buy", [n(0), g(100)], GUEST);
+    await c.no("refund", [n(11)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(900);
     c.days(1.1);
-    expect(await c.gain(GUEST, () => c.write("refund", [n(2)], GUEST))).toBe(100);
-    await c.no("refund", [n(3)], THIRD);
+    expect((await c.look()).waiting).toBe(n(2));
+    expect(await c.gain(GUEST, () => c.write("refund", [n(11)], GUEST))).toBe(100);
+    expect(await c.read("stampsOf", [GUEST])).toBe(n(0));
+    await c.no("refund", [n(10)], THIRD);
     await c.write("setProduct", [n(0), g(100), true]);
     await c.no("buy", [n(0), g(100)], GUEST);
     expect((await c.look(THIRD) as unknown as { orders: unknown[] }).orders).toHaveLength(0);
-    expect((await c.look() as unknown as { orders: unknown[] }).orders).toHaveLength(10);
+    // Everyone can page back to their first order.
+    for (const w of [MEMBER, GUEST]) {
+      await c.write("setProduct", [n(0), g(100), false]);
+      for (let i = 0; i < 4; i++) await c.write("buy", [n(0), g(1 + 99)], GUEST);
+      const page = async (at: number) => (await c.look(w, at) as unknown as { orders: { id: bigint }[] }).orders.map((o) => Number(o.id));
+      expect((await page(0)).length + (await page(1)).length).toBe(w === MEMBER ? 15 : 19);
+      if (w === GUEST) expect((await page(1)).at(-1)).toBe(1);
+    }
   },
   "treasure-trail": async (c) => {
     const codes = [1, 2, 3, 4].map((i) => privateKeyToAccount(("0x" + String(i).repeat(64)) as Hex));
@@ -921,8 +961,15 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     await c.no("clapFor", [n(0), n(1)], THIRD);
     c.days(8);
     await c.write("clapFor", [n(0), n(2)], THIRD);
+    await c.write("hang", ["Mine", "Line", "https://a.b"]);
+    await c.write("hang", ["Mine too", "Line", "https://a.b"]);
+    await c.write("hang", ["Quiet", "Line", "https://a.b"]);
+    await c.write("clapFor", [n(1), n(1)], THIRD);
+    await c.write("clapFor", [n(2), n(3)], THIRD);
+    expect((await c.look() as unknown as { best: { title: string }[] }).best.map((x) => x.title)).toEqual(["Mine too", "One", "Mine"]);
+    for (const id of [1, 2, 3]) await c.write("takeDown", [n(id)]);
     const { wall, left } = await c.look(THIRD) as unknown as { wall: { claps: bigint; week: bigint }[]; left: bigint };
-    expect([wall[0].claps, wall[0].week, left]).toEqual([n(12), n(2), n(8)]);
+    expect([wall.at(-1)!.claps, wall.at(-1)!.week, left]).toEqual([n(12), n(2), n(4)]);
     for (let i = 0; i < 5; i++) await c.write("hang", ["More", "Line", "https://a.b"], GUEST);
     await c.no("hang", ["Seven", "Line", "https://a.b"], GUEST);
     await c.no("takeDown", [n(0)], THIRD);
@@ -1089,4 +1136,25 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     expect(await c.read("held")).toBe(g(81));
     expect(await c.read("launched")).toBe(n(2));
   },
+};
+
+/** Fills an app past its first page, one record at a time. `list` is where look() puts them. */
+export const longLists: Record<string, { count: number; list: string; add: (c: Easy, i: number) => Promise<unknown>; before?: (c: Easy) => Promise<unknown> }> = {
+  "safe-trade": { count: 26, list: "deals", add: (c, i) => c.write("listItem", ["Item " + i, g(1)]) },
+  "group-buy": { count: 26, list: "list", add: (c, i) => c.write("startOrder", ["Order " + i, g(1), n(2), n(3)]) },
+  "rent-it": { count: 26, list: "things", add: (c, i) => c.write("listThing", ["Thing " + i, g(1), g(2)]) },
+  "print-shop": { count: 26, list: "shop", add: (c, i) => c.write("publishWork", ["Work " + i, 0, g(1), n(2)]) },
+  "four-up": { count: 14, list: "list", add: async (c, i) => { await c.write("startGame", [g(1)]); await c.write("cancelGame", [n(i)]); } },
+  "three-lanes": { count: 14, list: "list", before: (c) => c.write("getFighter"), add: (c) => c.write("sealFight", [SALT]) },
+  "quick-fire": { count: 18, list: "list", add: (c) => c.write("ask", [["Q", "A", "B", "C", "D"], SALT, n(10), g(1)]) },
+  "boss-bash": { count: 10, list: "old", add: async (c, i) => { await c.write("wakeBoss", ["Boss", n(20), n(1)]); await c.write("addLoot", [n(i), g(1)]); c.days(1.1); } },
+  "pop-card": { count: 26, list: "sent", add: (c) => c.write("makeCard", ["Ada", "Hi", 0, GUEST, g(1)]) },
+  "double-up": { count: 26, list: "list", add: (c, i) => c.write("postCause", ["Cause " + i]) },
+  "top-ten": { count: 42, list: "fresh", add: (c, i) => c.write("listApp", ["App " + i, "https://a.b", g(10)]) },
+  "shout-swap": { count: 26, list: "list", add: (c) => c.write("offer", ["Story", "Reel", g(1), n(3)]) },
+  "clap-wall": { count: 24, list: "wall", add: async (c, i) => { await c.write("hang", ["Piece", "Line", "https://a.b"]); if (i < 19) await c.write("takeDown", [n(i)]); } },
+  "thread-mill": { count: 14, list: "threads", add: (c) => c.write("saveThread", ["Title", ["One"]]) },
+  "before-after": { count: 14, list: "list", add: (c, i) => c.write("begin", ["Read", "pages", n(0), n(9)], i % 2 ? GUEST : MEMBER) },
+  "mentor-match": { count: 26, list: "lessons", before: (c) => c.write("teach", ["Bola", "Canva", "@bola", g(1)], GUEST), add: (c) => c.write("book", [GUEST, "Poster", g(1)]) },
+  "launch-vows": { count: 26, list: "list", add: (c) => c.write("makeVow", ["Launch", g(1), n(3)]) },
 };

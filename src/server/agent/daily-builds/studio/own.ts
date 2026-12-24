@@ -5,14 +5,14 @@ const crewPass = studioApp({
   day: 36, id: "crew-pass", quest: "own", level: 2, name: "Crew Pass",
   heading: "Your name’s on the list.", tagline: "A season pass you own, with room for two guests.",
   mission: "Ship a members’ pass people own, and can bring two friends with.",
-  accent: "#3d1f8a", spark: "#ffb3f0", font: "poster", icon: "IdCard", scenes: ["Pass"], contractName: "CrewPass",
+  icon: "IdCard", scenes: ["Pass"], contractName: "CrewPass",
   how: ["The crew sets the price and how many days a season lasts.", "A pass is an NFT in your wallet. Renew it to add another season.", "Two friends can ask to be your guests. You say yes, and they’re in for as long as you are.", "Members tap in once a day, so the crew can see who really shows up.", "You can sell or give your pass away. Your guests stay with the pass."],
   solidity: studioNft("CrewPass", "Crew Pass", "CREW", `
     error GuestListIsFull();
     error OnePassEach();
 
     struct PassInfo { uint256 id; address owner; uint256 until; uint256 visits; address[] guests; address[] asking; }
-    struct Look { uint256 time; uint256 price; uint256 season; uint256 members; uint256 visits; uint256 takings; uint256 myPass; uint256 guestOf; bool tappedToday; PassInfo[] passes; }
+    struct Look { uint256 time; uint256 pages; uint256 price; uint256 season; uint256 members; uint256 visits; uint256 takings; uint256 myPass; uint256 guestOf; bool tappedToday; PassInfo mine; PassInfo host; PassInfo[] passes; }
 
     uint256 public price;
     uint256 public season;
@@ -101,23 +101,35 @@ const crewPass = studioApp({
         return _art("Crew Pass", string.concat(info[id].visits.toString(), " visits"), "#3d1f8a", id);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(minted, 12);
-        v = Look(block.timestamp, price, season, minted, visits, takings, passOf[user], guestOf[user] != 0 ? guestOf[user] : askedFor[user], lastTap[user] == block.timestamp / 1 days, new PassInfo[](size));
-        for (uint256 i; i < size; ++i) {
-            v.passes[i] = info[minted - i];
-            v.passes[i].owner = ownerOf(minted - i);
-        }
-        // Your own pass always comes first.
-        if (v.myPass != 0 && size != 0) { v.passes[0] = info[v.myPass]; v.passes[0].owner = user; }
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        v.time = block.timestamp;
+        v.pages = _pages(minted, 12);
+        v.price = price;
+        v.season = season;
+        v.members = minted;
+        v.visits = visits;
+        v.takings = takings;
+        v.myPass = passOf[user];
+        v.guestOf = guestOf[user] != 0 ? guestOf[user] : askedFor[user];
+        v.tappedToday = lastTap[user] == block.timestamp / 1 days;
+        if (v.myPass != 0) v.mine = _passInfo(v.myPass);
+        if (v.guestOf != 0) v.host = _passInfo(v.guestOf);
+        (uint256 top, uint256 size) = _page(minted, back, 12);
+        v.passes = new PassInfo[](size);
+        for (uint256 i; i < size; ++i) v.passes[i] = _passInfo(top - i);
+    }
+
+    function _passInfo(uint256 id) private view returns (PassInfo memory pass) {
+        pass = info[id];
+        pass.owner = ownerOf(id);
     }
 `),
   code: `
-const sample: Data = { time: T, price: G(800), season: 2592000n, members: 27n, visits: 214n, takings: G(5600), myPass: 27n, guestOf: 0n, tappedToday: false, passes: [
+const sample: Data = { time: T, pages: 1n, price: G(800), season: 2592000n, members: 27n, visits: 214n, takings: G(5600), myPass: 27n, guestOf: 0n, tappedToday: false, mine: { id: 27n, owner: P(1), until: T + 1600000n, visits: 9n, guests: [P(2)], asking: [P(5)] }, host: { id: 0n, owner: P(0), until: 0n, visits: 0n, guests: [], asking: [] }, passes: [
   { id: 27n, owner: P(1), until: T + 1600000n, visits: 9n, guests: [P(2)], asking: [P(5)] }, { id: 26n, owner: P(3), until: T + 900000n, visits: 14n, guests: [P(4), P(6)], asking: [] }] };
 
-function view({ d, me, boss, now }: Ctx<Data>): View {
-  const mine = d.myPass ? d.passes[0] : undefined, good = mine && now < Number(mine.until), guest = !mine && d.guestOf > 0n ? d.passes.find((p) => p.id === d.guestOf) : undefined;
+function view({ d, me, boss, now, back }: Ctx<Data>): View {
+  const mine = d.myPass ? d.mine : undefined, good = mine && now < Number(mine.until), guest = !mine && d.guestOf > 0n ? d.host : undefined;
   const isGuest = guest?.guests.some((g) => same(g, me));
   const open: Act = { label: d.price ? "Change the season" : "Open the season", done: "The season is open", method: "openSeason", fields: [{ key: "price", label: "Pass price (G$)", kind: "gd", hint: "800" }, { key: "days", label: "A season lasts", kind: "pick", start: "30", options: [["7", "1 week"], ["30", "1 month"], ["90", "3 months"]] }], args: (f) => [f.gd("price"), f.int("days")] };
   const buy: Act = { label: mine ? "Renew for " + gd(d.price) : "Get my pass", done: mine ? "Season added" : "You’re on the list", method: "getPass", args: () => [d.price], spend: d.price };
@@ -130,7 +142,7 @@ function view({ d, me, boss, now }: Ctx<Data>): View {
     text: !d.price ? "Set a price and how long a season lasts." : mine ? (good ? left(mine.until, now) + " left this season." : "Renew to get back on the list.") : isGuest ? "You’re in for as long as your host is." : guest ? "The pass owner can say yes from their own phone." : "Get your own pass, or ask a member below to bring you.",
     acts: [boss && !d.price && open, (good || isGuest) && !d.tappedToday && tap, d.price > 0n && !isGuest && buy, boss && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Takings collected", method: "collect" }, boss && d.price > 0n && open],
     list: { title: "The list", empty: "No members yet. Yours could be number one.", cards: [
-      ...(mine?.asking ?? []).map((friend) => ({ id: "ask" + friend, title: who(friend, me) + " wants to come with you", tag: "Asking", tone: "warn" as const, acts: [{ label: "Yes, my guest", done: "Guest added", method: "answerGuest", args: () => [friend, true] }, { label: "No", done: "Answered", method: "answerGuest", args: () => [friend, false] }] })),
+      ...(back ? [] : mine?.asking ?? []).map((friend) => ({ id: "ask" + friend, title: who(friend, me) + " wants to come with you", tag: "Asking", tone: "warn" as const, acts: [{ label: "Yes, my guest", done: "Guest added", method: "answerGuest", args: () => [friend, true] }, { label: "No", done: "Answered", method: "answerGuest", args: () => [friend, false] }] })),
       ...d.passes.map((p) => ({ id: String(p.id), title: "No. " + p.id + " · " + who(p.owner, me), tag: now < Number(p.until) ? "In" : "Ended", tone: now < Number(p.until) ? "good" as const : undefined, note: many(p.visits, "visit") + " · " + many(p.guests.length, "guest"),
         acts: [!mine && !d.guestOf && p.guests.length < 2 && { label: "Ask to be a guest", done: "Asked. Now tell them", method: "askToBeGuest", args: () => [p.id] }] }))] },
   };
@@ -150,7 +162,7 @@ const pocketBeast = studioApp({
   day: 37, id: "pocket-beast", quest: "own", level: 2, name: "Pocket Beast",
   heading: "Feed it. Watch it grow.", tagline: "A little beast that lives on Celo and changes as you look after it.",
   mission: "Ship an NFT that levels up every day someone looks after it.",
-  accent: "#1f5b2e", spark: "#ffcf4d", font: "round", icon: "PawPrint", contractName: "PocketBeast",
+  icon: "PawPrint", contractName: "PocketBeast",
   how: ["Adopt a beast. It’s free, one for each wallet, and it’s an NFT.", "Feed it once a day. Days in a row give it more.", "Each feed trains one thing: speed, strength or wit.", "It grows at levels 2, 4, 7 and 10. The picture on Celo changes too.", "Send a treat to someone else’s beast: 5 G$ goes to its owner and the beast gets a boost."],
   css: `.beast { width: 250px; } .beast .body { animation: breathe 2.6s ease-in-out infinite; transform-origin: 50% 90%; } .beast .eye { animation: blink 4s infinite; transform-box: fill-box; transform-origin: center; }
 .list .beast { width: 52px; }
@@ -160,7 +172,7 @@ const pocketBeast = studioApp({
     error OneBeastEach();
 
     struct Beast { uint256 id; address owner; string name; uint256 xp; uint256 streak; uint256 lastDay; uint256 speed; uint256 strength; uint256 wit; }
-    struct Look { uint256 time; uint256 beasts; uint256 feeds; uint256 treats; uint256 mine; bool fed; Beast[] top; }
+    struct Look { uint256 time; uint256 pages; uint256 beasts; uint256 feeds; uint256 treats; uint256 mine; bool fed; Beast my; Beast[] top; }
 
     uint256 public constant TREAT = 5 ether;
     uint256 public feeds;
@@ -224,16 +236,15 @@ const pocketBeast = studioApp({
         return _art("Pocket Beast", string.concat("Level ", levelOf(id).toString()), "#1f5b2e", id);
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         uint256 id = beastOf[user];
-        uint256 size = _min(minted, 12);
-        v = Look(block.timestamp, minted, feeds, treats, id, id != 0 && beasts[id].lastDay == block.timestamp / 1 days, new Beast[](size));
-        for (uint256 i; i < size; ++i) v.top[i] = beasts[minted - i];
-        if (id != 0) v.top[0] = beasts[id];
+        (uint256 top, uint256 size) = _page(minted, back, 12);
+        v = Look(block.timestamp, _pages(minted, 12), minted, feeds, treats, id, id != 0 && beasts[id].lastDay == block.timestamp / 1 days, beasts[id], new Beast[](size));
+        for (uint256 i; i < size; ++i) v.top[i] = beasts[top - i];
     }
 `),
   code: `
-const sample: Data = { time: T, beasts: 34n, feeds: 412n, treats: 58n, mine: 34n, fed: false, top: [
+const sample: Data = { time: T, pages: 1n, beasts: 34n, feeds: 412n, treats: 58n, mine: 34n, fed: false, my: { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, top: [
   { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, { id: 33n, owner: P(2), name: "Sir Hops", xp: 620n, streak: 19n, lastDay: 1n, speed: 14n, strength: 6n, wit: 9n }, { id: 32n, owner: P(3), name: "Mimi", xp: 90n, streak: 2n, lastDay: 1n, speed: 2n, strength: 2n, wit: 5n }] };
 const levelOf = (xp: number) => { let level = 1; while (level < 50 && xp >= 10 * level * (level + 1)) level++; return level; };
 const COLOURS = ["#ff9f5a", "#7cc6fe", "#c9a2ff", "#ff7f9f", "#8edb7a"];
@@ -254,7 +265,7 @@ function Beast({ id, level, name }: { id: number; level: number; name: string })
 }
 
 function view({ d, me }: Ctx<Data>): View {
-  const mine = d.mine ? d.top[0] : undefined, level = mine ? levelOf(Number(mine.xp)) : 1, from = 10 * (level - 1) * level, to = 10 * level * (level + 1);
+  const mine = d.mine ? d.my : undefined, level = mine ? levelOf(Number(mine.xp)) : 1, from = 10 * (level - 1) * level, to = 10 * level * (level + 1);
   const feed = (train: number, label: string): Act => ({ label, done: "Yum! It’s growing", method: "feed", args: () => [train] });
   return {
     scene: <Beast id={Number(mine?.id ?? d.beasts + 1n)} level={level} name={mine?.name ?? "Your beast"} />,
@@ -282,9 +293,9 @@ const frontRow = studioApp({
   day: 38, id: "front-row", quest: "own", level: 3, name: "Front Row",
   heading: "Pick your seat.", tagline: "Real tickets you own. Hand them back before the day, or resell for no more than you paid.",
   mission: "Ship event tickets with a live seat map and no touts.",
-  accent: "#7a1022", spark: "#ffd23f", font: "poster", icon: "Armchair", scenes: ["Cells"], contractName: "FrontRow",
+  icon: "Armchair", scenes: ["Cells"], contractName: "FrontRow",
   how: ["The organiser names the event, the price and the day. There are 40 seats.", "Tap a seat to buy it. The ticket is an NFT.", "Changed your mind? Hand it back up to a day before and get your G$.", "Resell it here for the same price or less, never more.", "The organiser is paid only after the event starts. If it’s cancelled, everyone is refunded."],
-  css: `.hall { width: min(400px, 100%); display: grid; gap: 14px; justify-items: center; } .hall .screen { width: 82%; text-align: center; padding: 7px; border-radius: 50% 50% 10px 10px / 26px 26px 10px 10px; background: var(--accent); color: #fff; font: 700 1rem var(--display); overflow-wrap: anywhere; }
+  css: `.hall { width: min(400px, 100%); display: grid; gap: 14px; justify-items: center; } .hall .screen { width: 82%; text-align: center; padding: 7px; border-radius: 50% 50% 10px 10px / 26px 26px 10px 10px; background: var(--accent); color: var(--on); font: 700 1rem var(--display); overflow-wrap: anywhere; }
 .hall .cells button { border-radius: 9px 9px 4px 4px; font-size: .78rem; }`,
   solidity: studioNft("FrontRow", "Front Row", "SEAT", `
     error SeatIsTaken();
@@ -326,7 +337,7 @@ const frontRow = studioApp({
 
     function handBack(uint256 seat) external nonReentrant {
         if (ownerOf(seat) != _msgSender()) revert NotForThisWallet();
-        if (!cancelled && block.timestamp + 1 days > starts) revert NotOpenRightNow();
+        if (used[seat] || (!cancelled && block.timestamp + 1 days > starts)) revert NotOpenRightNow();
         --sold;
         _burn(seat);
         _give(_msgSender(), price);
@@ -426,10 +437,10 @@ const fullSet = studioApp({
   day: 39, id: "full-set", quest: "own", level: 2, name: "Full Set",
   heading: "Twelve cards. Get them all.", tagline: "A free card every day, and friends to swap the doubles with.",
   mission: "Ship a card collection people swap to finish.",
-  accent: "#0a4a8f", spark: "#ff8fa3", font: "round", icon: "Layers", contractName: "FullSet",
+  icon: "Layers", contractName: "FullSet",
   how: ["Open one free card a day. Each card is an NFT.", "There are 12 in the set, and you’ll get doubles.", "Offer a double and say which card you want for it.", "When someone takes your offer, both cards move at the same moment.", "Finish the set to put your name on the wall, first come first."],
   css: `.album { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; width: min(400px, 100%); }
-.album figure { margin: 0; aspect-ratio: 5/7; border-radius: 12px; background: #fff; display: grid; align-content: space-between; justify-items: center; padding: 5px; position: relative; overflow: hidden; transition: transform .3s; } .album figure:hover { transform: rotate(-3deg) scale(1.05); }
+.album figure { margin: 0; aspect-ratio: 5/7; border-radius: 12px; background: var(--panel); display: grid; align-content: space-between; justify-items: center; padding: 5px; position: relative; overflow: hidden; transition: transform .3s; } .album figure:hover { transform: rotate(-3deg) scale(1.05); }
 .album .need { background: transparent; border: 2px dashed var(--accent); opacity: .55; } .album svg { width: 100%; } .album figcaption { font: 700 .72rem var(--display); }
 .album b { position: absolute; top: 4px; right: 4px; background: var(--spark); border-radius: 9px; padding: 0 6px; font-size: .72rem; }`,
   solidity: studioNft("FullSet", "Full Set", "CARD", `
@@ -438,7 +449,7 @@ const fullSet = studioApp({
     error SetIsNotComplete();
 
     struct Offer { uint256 id; address from; uint256 card; uint8 kind; uint8 want; bool open; }
-    struct Look { uint256 time; uint256 cards; uint256 swaps; uint256 finished; bool openedToday; uint256 place; uint256[12] mine; uint256[12] firstCard; Offer[] offers; address[] wall; }
+    struct Look { uint256 time; uint256 pages; uint256 cards; uint256 swaps; uint256 finished; bool openedToday; uint256 place; uint256[12] mine; uint256[12] firstCard; Offer[] offers; address[] wall; }
 
     uint256 public swaps;
     Offer[] private offers;
@@ -507,7 +518,7 @@ const fullSet = studioApp({
         return _art("Full Set", string.concat("Card ", (uint256(kindOf[id]) + 1).toString(), " of 12"), "#0a4a8f", kindOf[id] + 1);
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         v.time = block.timestamp;
         v.cards = minted;
         v.swaps = swaps;
@@ -517,10 +528,11 @@ const fullSet = studioApp({
         v.mine = counts[user];
         for (uint256 i; i < 12; ++i) if (v.mine[i] != 0) v.firstCard[i] = held12[user][i][v.mine[i] - 1];
         uint256 size;
-        uint256 from = offers.length > 40 ? offers.length - 40 : 0;
-        for (uint256 i = from; i < offers.length; ++i) if (_live(i)) ++size;
+        v.pages = _pages(offers.length, 40);
+        (uint256 top, uint256 some) = _page(offers.length, back, 40);
+        for (uint256 i = top - some; i < top; ++i) if (_live(i)) ++size;
         v.offers = new Offer[](size);
-        for (uint256 i = from; i < offers.length; ++i) if (_live(i)) v.offers[--size] = offers[i];
+        for (uint256 i = top - some; i < top; ++i) if (_live(i)) v.offers[--size] = offers[i];
         v.wall = new address[](_min(wall.length, 5));
         for (uint256 i; i < v.wall.length; ++i) v.wall[i] = wall[i];
     }
@@ -528,7 +540,7 @@ const fullSet = studioApp({
     function _live(uint256 i) private view returns (bool) { return offers[i].open && _ownerOf(offers[i].card) == offers[i].from; }
 `),
   code: `
-const sample: Data = { time: T, cards: 318n, swaps: 42n, finished: 3n, openedToday: false, place: 0n, mine: [1n, 2n, 0n, 1n, 1n, 0n, 3n, 1n, 0n, 1n, 0n, 1n], firstCard: [1n, 2n, 0n, 3n, 4n, 0n, 5n, 6n, 0n, 7n, 0n, 8n],
+const sample: Data = { time: T, pages: 1n, cards: 318n, swaps: 42n, finished: 3n, openedToday: false, place: 0n, mine: [1n, 2n, 0n, 1n, 1n, 0n, 3n, 1n, 0n, 1n, 0n, 1n], firstCard: [1n, 2n, 0n, 3n, 4n, 0n, 5n, 6n, 0n, 7n, 0n, 8n],
   offers: [{ id: 4n, from: P(2), card: 40n, kind: 2, want: 6, open: true }, { id: 3n, from: P(3), card: 41n, kind: 8, want: 1, open: true }], wall: [P(4), P(5), P(6)] };
 const NAMES = ["Sun", "Drum", "Kite", "Palm", "Wave", "Comet", "Fish", "Lamp", "Boat", "Bird", "Bell", "Crown"];
 const ART = ["M30 14a16 16 0 1 0 .1 0M30 4v5M30 51v5M4 30h5M51 30h5M12 12l4 4M44 44l4 4M48 12l-4 4M16 44l-4 4", "M14 18h32l-6 32H20zM14 18a16 6 0 0 1 32 0", "M30 6l18 22-18 18-18-18zM30 46q8 6 0 12", "M30 56V24M30 24q-20-12-24 6 14-6 24-6 10 0 24 6-4-18-24-6M30 24q-6-18 10-20",
@@ -536,7 +548,7 @@ const ART = ["M30 14a16 16 0 1 0 .1 0M30 4v5M30 51v5M4 30h5M51 30h5M12 12l4 4M44
   "M8 38h44l-8 14H16zM28 34V8l18 22z", "M6 26q12-14 24 4 12-18 24-4-14 0-18 20H24Q20 26 6 26", "M16 42q4-4 4-16a10 10 0 0 1 20 0q0 12 4 16zM26 48q4 6 8 0", "M8 46V20l12 12L30 12l10 20 12-12v26z"];
 const Art = ({ kind }: { kind: number }) => <svg viewBox="0 0 60 60" aria-hidden><circle cx="30" cy="30" r="29" fill={"hsl(" + kind * 30 + " 85% 88%)"} /><path d={ART[kind]} fill="none" stroke={"hsl(" + kind * 30 + " 70% 30%)"} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-function view({ d, me }: Ctx<Data>): View {
+function view({ d, me, back }: Ctx<Data>): View {
   const have = d.mine.filter((n) => n > 0n).length;
   const need = NAMES.map((name, i) => [String(i), name] as [string, string]).filter(([i]) => !d.mine[Number(i)]);
   return {
@@ -548,9 +560,9 @@ function view({ d, me }: Ctx<Data>): View {
     list: { title: "Swaps and doubles", empty: "No swaps yet. When you have a double, offer it here.", cards: [
       ...d.offers.map((o) => ({ id: "o" + o.id, title: NAMES[o.kind] + " for " + NAMES[o.want], art: <Art kind={o.kind} />, tag: d.mine[o.kind] ? undefined : "You need this", tone: "good" as const, note: "from " + who(o.from, me),
         acts: [same(o.from, me) ? { label: "Take it down", done: "Offer closed", method: "closeOffer", args: () => [o.id] } : d.mine[o.want] > 0n && { label: "Give my " + NAMES[o.want], done: "Swapped", method: "takeSwap", args: () => [o.id, d.firstCard[o.want]] }] })),
-      ...NAMES.map((name, i) => ({ name, i })).filter(({ i }) => d.mine[i] > 1n).map(({ name, i }) => ({ id: "d" + i, title: "Your spare " + name, art: <Art kind={i} />, note: "You have " + d.mine[i],
+      ...NAMES.map((name, i) => ({ name, i })).filter(({ i }) => !back && d.mine[i] > 1n).map(({ name, i }) => ({ id: "d" + i, title: "Your spare " + name, art: <Art kind={i} />, note: "You have " + d.mine[i],
         acts: [need.length > 0 && { label: "Offer a swap", done: "Your offer is up", method: "offerSwap", fields: [{ key: "want", label: "I want", kind: "pick" as const, options: need }], args: (f: { int: (k: string) => bigint }) => [d.firstCard[i], Number(f.int("want"))] }] })),
-      ...d.wall.map((w, i) => ({ id: "w" + w, title: i + 1 + ". " + who(w, me), tag: "Full set", tone: "good" as const }))] },
+      ...(back ? [] : d.wall).map((w, i) => ({ id: "w" + w, title: i + 1 + ". " + who(w, me), tag: "Full set", tone: "good" as const }))] },
   };
 }`,
   safety: {
@@ -567,13 +579,13 @@ const skillProof = studioApp({
   day: 40, id: "skill-proof", quest: "own", level: 3, name: "Skill Proof",
   heading: "Learn it. Prove it. Own it.", tagline: "Four steps, checked by a teacher, then a certificate that’s yours for good.",
   mission: "Ship a course that ends in a certificate nobody can fake.",
-  accent: "#14532d", spark: "#f7c948", font: "serif", icon: "GraduationCap", scenes: ["Track"], contractName: "SkillProof",
+  icon: "GraduationCap", scenes: ["Track"], contractName: "SkillProof",
   how: ["The teacher names the course and its four steps.", "You join with your name and send your work for each step.", "The teacher says it’s good, or asks you to try again.", "After step four your certificate is made. It’s an NFT that can’t be sold or moved, so it always means you did it.", "Anyone can put G$ in the prize fund. Each graduate gets the prize while it lasts."],
   solidity: studioNft("SkillProof", "Skill Proof", "PROOF", `
     error ItStaysWithYou();
 
     struct Learner { address who; string name; string work; uint8 step; bool waiting; uint256 certificate; }
-    struct Look { uint256 time; string course; string[4] steps; uint256 prize; uint256 fund; uint256 graduates; Learner me; Learner[] learners; }
+    struct Look { uint256 time; uint256 pages; string course; string[4] steps; uint256 prize; uint256 fund; uint256 graduates; Learner me; Learner[] learners; }
 
     string public course;
     string[4] private steps;
@@ -636,8 +648,9 @@ const skillProof = studioApp({
         return _art("Skill Proof", "All four steps done", "#14532d", id);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(learners.length, 20);
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(learners.length, back, 20);
+        v.pages = _pages(learners.length, 20);
         v.time = block.timestamp;
         v.course = course;
         v.steps = steps;
@@ -646,11 +659,11 @@ const skillProof = studioApp({
         v.graduates = minted;
         v.learners = new Learner[](size);
         if (spot[user] != 0) v.me = learners[spot[user] - 1];
-        for (uint256 i; i < size; ++i) v.learners[i] = learners[learners.length - 1 - i];
+        for (uint256 i; i < size; ++i) v.learners[i] = learners[top - 1 - i];
     }
 `),
   code: `
-const sample: Data = { time: T, course: "Fix a phone screen", steps: ["Open it safely", "Take out the old screen", "Fit the new one", "Test every button"], prize: G(250), fund: G(3000), graduates: 6n, me: { who: P(1), name: "Ada", work: "Photo is in the group", step: 2, waiting: true, certificate: 0n },
+const sample: Data = { time: T, pages: 1n, course: "Fix a phone screen", steps: ["Open it safely", "Take out the old screen", "Fit the new one", "Test every button"], prize: G(250), fund: G(3000), graduates: 6n, me: { who: P(1), name: "Ada", work: "Photo is in the group", step: 2, waiting: true, certificate: 0n },
   learners: [{ who: P(2), name: "Bola", work: "Video of the new screen working", step: 3, waiting: true, certificate: 0n }, { who: P(3), name: "Chidi", work: "", step: 4, waiting: false, certificate: 6n }] };
 
 function view({ d, me, boss }: Ctx<Data>): View {
@@ -685,16 +698,16 @@ const printShop = studioApp({
   day: 41, id: "print-shop", quest: "own", level: 3, name: "Print Shop",
   heading: "Artists get paid. Every time.", tagline: "Buy a numbered print. When it’s resold here, the artist earns again.",
   mission: "Ship an art shop where the artist earns on every resale.",
-  accent: "#8f1f4f", spark: "#ffd9a0", font: "serif", icon: "Palette", contractName: "PrintShop",
+  icon: "Palette", contractName: "PrintShop",
   how: ["Any artist can put up a print: a title, a style, a price and how many copies.", "Each copy is a numbered NFT. The first sale pays the artist in full.", "Owners can resell here at any price.", "On each resale the artist gets 10% and the seller gets the rest."],
   css: `.wall { width: min(420px, 100%); display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: end; } .wall > :first-child { grid-column: span 2; grid-row: span 2; }
-.print { display: block; width: 100%; background: #fff; padding: 6%; box-shadow: 0 10px 22px -12px #0009; border: 3px solid #17151c; } .list .print { border-width: 2px; }`,
+.print { display: block; width: 100%; background: var(--panel); padding: 6%; box-shadow: 0 10px 22px -12px #0009; border: 3px solid #17151c; } .list .print { border-width: 2px; }`,
   solidity: studioNft("PrintShop", "Print Shop", "PRINT", `
     error SoldOut();
 
     struct Work { uint256 id; address artist; string title; uint8 style; uint256 price; uint256 copies; uint256 sold; uint256 earned; }
     struct Copy { uint256 id; uint256 work; uint256 number; address owner; uint256 price; }
-    struct Look { uint256 time; uint256 works; uint256 prints; uint256 royalties; uint256 myEarnings; Work[] shop; Copy[] copies; }
+    struct Look { uint256 time; uint256 pages; uint256 works; uint256 prints; uint256 royalties; uint256 myEarnings; Work[] shop; Copy[] copies; Work[] from; }
 
     Work[] private works;
     uint256 public royalties;
@@ -711,7 +724,8 @@ const printShop = studioApp({
         if (id == 0 || id > works.length || works[id - 1].price != price) revert CheckTheDetails();
         Work storage work = works[id - 1];
         if (work.sold == work.copies) revert SoldOut();
-        copies[++minted] = Copy(minted, id, ++work.sold, _msgSender(), 0);
+        ++minted;
+        copies[minted] = Copy(minted, id, ++work.sold, _msgSender(), 0);
         work.earned += price;
         earnedBy[work.artist] += price;
         _mint(_msgSender(), minted);
@@ -748,17 +762,24 @@ const printShop = studioApp({
         return _art("Print Shop", string.concat("Print ", copies[id].number.toString(), " of ", works[copies[id].work - 1].copies.toString()), "#8f1f4f", copies[id].work);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(works.length, 12);
-        v = Look(block.timestamp, works.length, minted, royalties, earnedBy[user], new Work[](size), new Copy[](_min(minted, 24)));
-        for (uint256 i; i < size; ++i) v.shop[i] = works[works.length - 1 - i];
-        for (uint256 i; i < v.copies.length; ++i) v.copies[i] = copies[minted - i];
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(works.length, back, 12);
+        v = Look(block.timestamp, _pages(works.length, 12), works.length, minted, royalties, earnedBy[user], new Work[](size), new Copy[](0), new Work[](0));
+        for (uint256 i; i < size; ++i) v.shop[i] = works[top - 1 - i];
+        if (_pages(minted, 24) > v.pages) v.pages = _pages(minted, 24);
+        (top, size) = _page(minted, back, 24);
+        (v.copies, v.from) = (new Copy[](size), new Work[](size));
+        for (uint256 i; i < size; ++i) {
+            v.copies[i] = copies[top - i];
+            v.from[i] = works[v.copies[i].work - 1];
+        }
     }
 `),
   code: `
-const sample: Data = { time: T, works: 3n, prints: 41n, royalties: G(1260), myEarnings: G(3400), shop: [
+const sample: Data = { time: T, pages: 1n, works: 3n, prints: 41n, royalties: G(1260), myEarnings: G(3400), shop: [
   { id: 3n, artist: P(1), title: "Lagos at 6am", style: 0, price: G(400), copies: 20n, sold: 13n, earned: G(5600) }, { id: 2n, artist: P(2), title: "Danfo Dreams", style: 2, price: G(250), copies: 50n, sold: 24n, earned: G(6200) }, { id: 1n, artist: P(3), title: "Still Water", style: 4, price: G(900), copies: 4n, sold: 4n, earned: G(3900) }],
-  copies: [{ id: 41n, work: 1n, number: 4n, owner: P(4), price: G(1500) }] };
+  copies: [{ id: 41n, work: 1n, number: 4n, owner: P(4), price: G(1500) }],
+  from: [{ id: 1n, artist: P(3), title: "Still Water", style: 4, price: G(900), copies: 4n, sold: 4n, earned: G(3900) }] };
 const STYLES = ["Sunrise", "Hills", "City", "Waves", "Moon", "Shapes"];
 
 /** Each print is drawn from its style and number, so no two works look the same. */
@@ -775,7 +796,7 @@ function Print({ style, seed, title }: { style: number; seed: number; title: str
 }
 
 function view({ d, me }: Ctx<Data>): View {
-  const work = (id: bigint) => d.shop.find((w) => w.id === id);
+  const work = (id: bigint) => d.from.find((w) => w.id === id);
   return {
     scene: <div className="wall">{(d.shop.length ? d.shop.slice(0, 3) : [{ id: 1n, style: 0, title: "Your print here" }, { id: 2n, style: 1, title: "And here" }, { id: 3n, style: 5, title: "And here" }]).map((w) => <Print key={String(w.id)} style={w.style} seed={Number(w.id)} title={w.title} />)}</div>,
     stats: [["Prints sold", String(d.prints)], ["Resale pay to artists", gd(d.royalties)], ["You’ve earned", gd(d.myEarnings)]],
@@ -802,7 +823,7 @@ const goldenHour = studioApp({
   day: 42, id: "golden-hour", quest: "own", level: 3, name: "Golden Hour",
   heading: "The price falls with the sun.", tagline: "One photo, a few copies. Wait for a better price, or grab yours before it’s gone.",
   mission: "Ship a photo drop where the price falls until people buy.",
-  accent: "#8c3b00", spark: "#ffc857", font: "serif", icon: "Sunset", contractName: "GoldenHour",
+  icon: "Sunset", contractName: "GoldenHour",
   how: ["The photographer sets a high start price, a low end price, the hours and the copies.", "The price falls every second until the drop ends or sells out.", "Buy when it feels right. Each copy is an NFT.", "Everyone pays the same in the end: the last price anyone paid. If you paid more, you get the difference back."],
   css: `.sky { width: min(400px, 100%); border-radius: 18px; overflow: hidden; display: grid; background: #17151c; } .sky svg { width: 100%; } .sky b { color: #fff; font: 700 1.9rem var(--display); padding: 10px 16px 0; } .sky span { color: #fff; opacity: .85; padding: 0 16px 12px; }`,
   solidity: studioNft("GoldenHour", "Golden Hour", "HOUR", `

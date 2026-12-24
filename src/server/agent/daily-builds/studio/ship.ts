@@ -5,7 +5,7 @@ const ajoRing = studioApp({
   day: 29, id: "ajo-ring", quest: "ship", level: 2, name: "Ajo Ring",
   heading: "Save together. Collect in turn.", tagline: "Everyone pays the same share. Each turn, one person takes the whole pot.",
   mission: "Ship a real ajo: friends pay in, and the pot goes round by itself.",
-  accent: "#7b2d14", spark: "#ffb545", font: "round", icon: "HandCoins", scenes: ["Ring"], contractName: "AjoRing",
+  icon: "HandCoins", scenes: ["Ring"], contractName: "AjoRing",
   how: ["The organiser sets the share, the number of seats and the days per turn.", "You join with one share as a safety deposit.",
     "Every turn, everyone pays one share and the next person in the ring collects.", "Miss a turn and your deposit pays for you. Miss again and that pot comes up short, so save with people you know.",
     "When the ring is finished, unused deposits go back."],
@@ -148,7 +148,7 @@ const safeTrade = studioApp({
   day: 30, id: "safe-trade", quest: "ship", level: 3, name: "Safe Trade",
   heading: "Buy from anyone. Pay when it lands.", tagline: "Your G$ waits in the middle until the item is in your hands.",
   mission: "Ship a marketplace where the money waits until the buyer is happy.",
-  accent: "#0f5c4d", spark: "#ffd166", font: "plain", icon: "ShieldCheck", scenes: ["Track"], contractName: "SafeTrade",
+  icon: "ShieldCheck", scenes: ["Track"], contractName: "SafeTrade",
   how: ["A seller lists an item with a price.", "The buyer pays. The G$ is held by this app, not by the seller.", "The seller marks it handed over, the buyer says it’s fine, and the seller is paid.",
     "If the buyer goes quiet for 3 days after the handover, the seller can collect. If the seller goes quiet for 3 days, the buyer can take the money back.", "A problem goes to the app’s owner to decide. If they don’t, or they’re in the trade, either side can split it after 7 days."],
   solidity: studio("SafeTrade", `
@@ -156,7 +156,7 @@ const safeTrade = studioApp({
     error WaitALittleLonger();
 
     struct Deal { uint256 id; address seller; address buyer; uint256 price; uint256 at; uint8 state; string title; }
-    struct Look { uint256 time; uint256 count; uint256 sold; uint256 waiting; Deal[] deals; }
+    struct Look { uint256 time; uint256 pages; uint256 count; uint256 sold; uint256 waiting; Deal[] deals; }
 
     // 0 for sale, 1 paid, 2 handed over, 3 done, 4 problem, 5 refunded, 6 taken down, 7 split
     Deal[] private deals;
@@ -248,14 +248,14 @@ const safeTrade = studioApp({
         if (deal.state != state) revert NotOpenRightNow();
     }
 
-    function look(address) external view returns (Look memory v) {
-        uint256 size = _min(deals.length, 20);
-        v = Look(block.timestamp, deals.length, sold, held, new Deal[](size));
-        for (uint256 i; i < size; ++i) v.deals[i] = deals[deals.length - 1 - i];
+    function look(address, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(deals.length, back, 12);
+        v = Look(block.timestamp, _pages(deals.length, 12), deals.length, sold, held, new Deal[](size));
+        for (uint256 i; i < size; ++i) v.deals[i] = deals[top - 1 - i];
     }
 `),
   code: `
-const sample: Data = { time: T, count: 3n, sold: 14n, waiting: G(4200), deals: [
+const sample: Data = { time: T, pages: 1n, count: 3n, sold: 14n, waiting: G(4200), deals: [
   { id: 3n, seller: P(1), buyer: P(2), price: G(4200), at: T - 90000n, state: 2, title: "Used calculator, works fine" },
   { id: 2n, seller: P(3), buyer: P(9), price: G(900), at: T - 4000n, state: 0, title: "Drawing board" },
   { id: 1n, seller: P(4), buyer: P(5), price: G(1500), at: T - 200000n, state: 3, title: "Lab coat, size M" }] };
@@ -307,7 +307,7 @@ const fanClub = studioApp({
   day: 31, id: "fan-club", quest: "ship", level: 3, name: "Fan Club",
   heading: "Monthly support, paid by the second.", tagline: "Join for as long as you like. Leave any time and unused days come back.",
   mission: "Ship G$ subscriptions: fans pay ahead, and you earn it second by second.",
-  accent: "#8a1c5b", spark: "#ffc4e1", font: "round", icon: "Heart", scenes: ["Dial"], contractName: "FanClub",
+  icon: "Heart", scenes: ["Dial"], contractName: "FanClub",
   how: ["The creator sets a price for 30 days.", "A fan pays for one or more months ahead. The G$ is held here.", "The creator can only collect what has been earned so far, second by second.", "A fan who leaves gets every unused second back."],
   solidity: studio("FanClub", `
     error ClubIsFull();
@@ -450,14 +450,14 @@ const stageFund = studioApp({
   day: 32, id: "stage-fund", quest: "ship", level: 3, name: "Stage Fund",
   heading: "Fund it step by step.", tagline: "Backers release the money one stage at a time, only when the work shows.",
   mission: "Ship a crowdfund with stages, where backers vote before each payment.",
-  accent: "#1c3f94", spark: "#ffcf33", font: "slab", icon: "Milestone", scenes: ["Track"], contractName: "StageFund",
+  icon: "Milestone", scenes: ["Track"], contractName: "StageFund",
   how: ["The maker sets a goal, an end date and three stages.", "People back it with G$. If the goal isn’t reached, everyone takes their G$ back.", "For each stage the maker shows the work and asks for a third of the money.",
     "Backers have 2 days to answer, and bigger backers count for more. No answer means it’s fine.", "If backers say no, or the maker goes quiet for 30 days, what’s left goes back to backers."],
   solidity: studio("StageFund", `
     error VotingIsStillOpen();
     error ThisFundHasStopped();
 
-    struct Look { uint256 time; uint256 goal; uint256 raised; uint256 end; uint256 stage; uint256 askEnds; uint256 yes; uint256 no; uint256 backers; uint256 mine; uint256 canRefund; bool answered; bool stopped; string proof; string[3] stages; }
+    struct Look { uint256 time; uint256 goal; uint256 raised; uint256 end; uint256 lastMove; uint256 stage; uint256 askEnds; uint256 yes; uint256 no; uint256 backers; uint256 mine; uint256 canRefund; bool answered; bool stopped; string proof; string[3] stages; }
 
     uint256 public goal;
     uint256 public raised;
@@ -549,11 +549,11 @@ const stageFund = studioApp({
     }
 
     function look(address user) external view returns (Look memory) {
-        return Look(block.timestamp, goal, raised, end, stage, askEnds, yes, no, backers, backed[user], _refundOf(user), answered[stage][user], stopped, proof, stages);
+        return Look(block.timestamp, goal, raised, end, lastMove, stage, askEnds, yes, no, backers, backed[user], _refundOf(user), answered[stage][user], stopped, proof, stages);
     }
 `),
   code: `
-const sample: Data = { time: T, goal: G(60000), raised: G(72000), end: T - 500000n, stage: 1n, askEnds: T + 90000n, yes: G(26000), no: G(4000), backers: 31n, mine: G(2000), canRefund: 0n, answered: false, stopped: false,
+const sample: Data = { time: T, goal: G(60000), raised: G(72000), end: T - 500000n, lastMove: T - 90000n, stage: 1n, askEnds: T + 90000n, yes: G(26000), no: G(4000), backers: 31n, mine: G(2000), canRefund: 0n, answered: false, stopped: false,
   proof: "Frame is welded, photos in the group", stages: ["Buy the parts", "Build the frame", "Paint and hand over"] };
 
 function view({ d, boss, now }: Ctx<Data>): View {
@@ -575,7 +575,7 @@ function view({ d, boss, now }: Ctx<Data>): View {
       voting && !canClose && d.mine > 0n && !d.answered && { label: "Yes, pay this stage", done: "Your yes is in", method: "answer", args: () => [true] },
       voting && !canClose && d.mine > 0n && !d.answered && { label: "No, stop here", done: "Your no is in", method: "answer", args: () => [false], say: "If more G$ says no than yes, the rest goes back to backers." },
       canClose && { label: "Close the vote", done: "Vote closed", method: "closeVote" },
-      !d.stopped && (missed || (running && !voting && now > Number(d.end) + 30 * DAY && !boss)) && { label: "Open refunds", done: "Refunds are open", method: "stopFund" },
+      !d.stopped && (missed || (running && !voting && now > Number(d.lastMove) + 30 * DAY && !boss)) && { label: "Open refunds", done: "Refunds are open", method: "stopFund" },
       d.canRefund > 0n && { label: "Take back " + gd(d.canRefund), done: "Refund taken", method: "takeRefund" }],
     list: voting ? { title: "The vote so far", empty: "", cards: [{ id: "yes", title: "Yes", value: gd(d.yes), bar: Number(d.yes) / Number(d.raised), tone: "good" }, { id: "no", title: "No", value: gd(d.no), bar: Number(d.no) / Number(d.raised) }] } : undefined,
   };
@@ -596,7 +596,7 @@ const paySplit = studioApp({
   day: 33, id: "pay-split", quest: "ship", level: 2, name: "Pay Split",
   heading: "One payment. Everyone gets their cut.", tagline: "Clients pay the team once, and each person’s share is ready to collect.",
   mission: "Ship a payroll that splits every payment by itself.",
-  accent: "#3b4a12", spark: "#d6f36b", font: "mono", icon: "ChartPie", contractName: "PaySplit",
+  icon: "ChartPie", contractName: "PaySplit",
   how: ["Teammates ask to join with their name.", "The team lead gives each person parts. Two parts earn twice as much as one.", "Every payment is split by the parts at that moment.", "Each person collects their own G$. Nobody can collect for them, or take it back."],
   css: `.pie text { font-weight: 800; }
 .pie path { stroke: var(--tint); stroke-width: 3; transition: opacity .3s; }`,
@@ -729,7 +729,7 @@ const groupBuy = studioApp({
   day: 34, id: "group-buy", quest: "ship", level: 2, name: "Bulk Buddies",
   heading: "Enough of us? Then it’s cheaper.", tagline: "Join a bulk order. If it doesn’t fill in time, your G$ comes back.",
   mission: "Ship a group buy that fills up, or gives everyone their money back.",
-  accent: "#a13a00", spark: "#ffe08a", font: "poster", icon: "ShoppingBasket", contractName: "BulkBuy",
+  icon: "ShoppingBasket", contractName: "BulkBuy",
   how: ["Anyone can start an order: what it is, the price each, how many people it needs, and how long.", "You pay when you join. The G$ is held here.", "If it fills, the organiser buys in bulk and hands items over.",
     "Tap “Got it” when the item is in your hand. That pays the organiser for yours.", "If the order doesn’t fill, or 14 days pass after it fills and you haven’t tapped “Got it”, you can take your G$ back."],
   css: `.crate { width: min(360px, 100%); display: grid; gap: 7px; background: var(--accent); padding: 16px; border-radius: 20px; }
@@ -739,7 +739,7 @@ const groupBuy = studioApp({
 .crate strong { color: #fff; font: 700 1.35rem/1.15 var(--display); overflow-wrap: anywhere; } .crate span { color: #fff; font-weight: 650; }`,
   solidity: studio("BulkBuy", `
     struct Order { uint256 id; address organiser; string title; uint256 price; uint256 need; uint256 count; uint256 end; uint256 filledAt; uint256 delivered; uint8 mine; }
-    struct Look { uint256 time; uint256 orders; uint256 waiting; uint256 delivered; Order[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 orders; uint256 waiting; uint256 delivered; Order[] list; }
 
     Order[] private orders;
     uint256 public delivered;
@@ -784,17 +784,17 @@ const groupBuy = studioApp({
         return orders[id - 1];
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(orders.length, 12);
-        v = Look(block.timestamp, orders.length, held, delivered, new Order[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(orders.length, back, 12);
+        v = Look(block.timestamp, _pages(orders.length, 12), orders.length, held, delivered, new Order[](size));
         for (uint256 i; i < size; ++i) {
-            v.list[i] = orders[orders.length - 1 - i];
+            v.list[i] = orders[top - 1 - i];
             v.list[i].mine = stateOf[v.list[i].id][user];
         }
     }
 `),
   code: `
-const sample: Data = { time: T, orders: 2n, waiting: G(18200), delivered: 41n, list: [
+const sample: Data = { time: T, pages: 1n, orders: 2n, waiting: G(18200), delivered: 41n, list: [
   { id: 2n, organiser: P(1), title: "Bag of rice, shared by paint bucket", price: G(2600), need: 10n, count: 7n, end: T + 170000n, filledAt: 0n, delivered: 0n, mine: 1 },
   { id: 1n, organiser: P(2), title: "Department hoodies, black", price: G(5200), need: 20n, count: 20n, end: T - 90000n, filledAt: T - 200000n, delivered: 13n, mine: 0 }] };
 
@@ -832,14 +832,14 @@ const rentIt = studioApp({
   day: 35, id: "rent-it", quest: "ship", level: 3, name: "Rent It",
   heading: "Borrow it. Bring it back.", tagline: "Pay by the day with a deposit that comes back when the thing does.",
   mission: "Ship a rental desk that keeps the deposit safe and counts the late days.",
-  accent: "#0b4f6c", spark: "#ff9f5a", font: "plain", icon: "KeyRound", scenes: ["Dial"], contractName: "RentDesk",
+  icon: "KeyRound", scenes: ["Dial"], contractName: "RentDesk",
   how: ["Owners list a thing with a daily price and a deposit.", "You pay the days plus the deposit when you rent.", "When it’s back, the owner taps “It’s back”. The owner gets the days, you get the deposit.", "Each late day costs one more day’s price, taken from the deposit.",
     "If the owner forgets, tap “I returned it”. After 2 days without an answer you get your deposit. If the owner disagrees, the app’s owner decides, or either side can split the deposit after 7 days."],
   solidity: studio("RentDesk", `
     error WaitALittleLonger();
 
     struct Thing { uint256 id; address owner; string title; uint256 daily; uint256 deposit; address renter; uint256 days_; uint256 due; uint256 backAt; uint256 rentals; uint8 state; }
-    struct Look { uint256 time; uint256 count; uint256 out; uint256 deposits; Thing[] things; }
+    struct Look { uint256 time; uint256 pages; uint256 count; uint256 out; uint256 deposits; Thing[] things; }
 
     // 0 free, 1 rented, 2 renter says it's back, 3 the two disagree, 4 taken down
     Thing[] private things;
@@ -940,14 +940,14 @@ const rentIt = studioApp({
         if (thing.state != state) revert NotOpenRightNow();
     }
 
-    function look(address) external view returns (Look memory v) {
-        uint256 size = _min(things.length, 20);
-        v = Look(block.timestamp, things.length, out, held, new Thing[](size));
-        for (uint256 i; i < size; ++i) v.things[i] = things[things.length - 1 - i];
+    function look(address, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(things.length, back, 12);
+        v = Look(block.timestamp, _pages(things.length, 12), things.length, out, held, new Thing[](size));
+        for (uint256 i; i < size; ++i) v.things[i] = things[top - 1 - i];
     }
 `),
   code: `
-const sample: Data = { time: T, count: 2n, out: 1n, deposits: G(6900), things: [
+const sample: Data = { time: T, pages: 1n, count: 2n, out: 1n, deposits: G(6900), things: [
   { id: 2n, owner: P(1), title: "Camera, with two batteries", daily: G(900), deposit: G(4200), renter: P(2), days_: 3n, due: T + 100000n, backAt: 0n, rentals: 6n, state: 1 },
   { id: 1n, owner: P(3), title: "Big speaker for hall week", daily: G(1500), deposit: G(6000), renter: P(9), days_: 0n, due: 0n, backAt: 0n, rentals: 11n, state: 0 }] };
 

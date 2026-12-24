@@ -1,5 +1,5 @@
 /** The files every quest app ships (D265): one screen, one next step, one sheet for every tap that goes to Celo. */
-export const KIT = String.raw`import { useEffect, useRef, useState, type ReactNode } from "react";
+export const KIT = String.raw`import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { erc20Abi, formatUnits, isAddress, parseUnits, zeroAddress, type Abi, type Address, type Hash } from "viem";
 import { RefreshButton } from "../components/ui/refresh-button";
@@ -63,6 +63,8 @@ export interface Act {
   /** Goes straight to the wallet, for moves in a game. */
   quick?: boolean;
   after?: () => void;
+  /** In an app that shows one record at a time: go to the newest one afterwards. */
+  fresh?: boolean;
 }
 
 export interface Card {
@@ -98,17 +100,26 @@ export interface Ctx<D> {
   boss: boolean;
   /** Celo's clock in seconds, moving with the page. */
   now: number;
+  /** 0 for the newest records, 1 for the page before them, and so on. Only the list turns pages. */
+  back: number;
   go: (act: Act) => void;
 }
+
+export type Part = "words" | "scene" | "stats" | "next" | "extra" | "list" | "how";
 
 export interface Product<D> {
   address?: Address;
   abi: Abi;
   icon: LucideIcon;
   how: string[];
-  load: (user: Address) => Promise<D>;
+  /** at is how many pages back, or for a picked app the number of the record to show, with 0 for the newest. */
+  load: (user: Address, at: bigint) => Promise<D>;
+  /** Shows one record at a time, such as a bill or an event. A link ending in #no=3 opens number 3. */
+  picked?: boolean;
   sample: D;
   view: (ctx: Ctx<D>) => View;
+  /** This app's own page: named zones from top to bottom, and what goes in each. styles.css draws them. */
+  layout: [zone: string, parts: Part[]][];
 }
 
 export const DAY = 86400;
@@ -188,8 +199,11 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
   const [hint, setHint] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
-  const read = useRead(async () => ({ d: await product.load(me), at: Date.now(), boss: same(await publicClient.readContract({
-    address: address!, abi: product.abi, functionName: "publisher", authorizationList: undefined }) as string, me) }), [me], Boolean(address));
+  const [back, setBack] = useState(0);
+  const [pick, setPick] = useState(() => product.picked ? Number(/^#no=([0-9]{1,9})$/.exec(location.hash)?.[1] ?? 0) : 0);
+  const read = useRead(async () => ({ d: await product.load(me, BigInt(pick)), at: Date.now(), boss: same(await publicClient.readContract({
+    address: address!, abi: product.abi, functionName: "publisher", authorizationList: undefined }) as string, me) }), [me, pick], Boolean(address));
+  const older = useRead(() => product.load(me, BigInt(back)), [me, back], Boolean(address) && back > 0);
 
   useEffect(() => {
     const timer = setInterval(() => setTick(Date.now()), 1000);
@@ -247,6 +261,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
       const receipt = await writeContract({ address, abi: product.abi, functionName: act.method, args });
       if (receipt.status !== "success") throw new Error("Celo didn’t accept this one. Try again.");
       act.after?.();
+      if (act.fresh) setPick(0);
       setSheet({ act, stage: "done", hash: receipt.transactionHash });
       celebrate();
     } catch (error) {
@@ -266,10 +281,56 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
     }
   }
 
-  const view = product.view({ d, me: read.data ? me : P(1), signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go });
+  const ctx = { me: read.data ? me : P(1), signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go };
+  const view = product.view({ ...ctx, d, back: 0 });
+  const pages = "pages" in d && typeof d.pages === "bigint" ? Number(d.pages) : 1;
+  /** Which page is showing, with 0 for the newest. */
+  const page = product.picked ? (pick && pick < pages ? pages - pick : 0) : back;
+  const turn = (to: number) => product.picked ? setPick(to ? pages - to : 0) : setBack(to);
+  const list = back && older.data ? product.view({ ...ctx, d: older.data, back }).list : view.list;
   const Icon = product.icon;
   const buttons = (acts: View["acts"], small = false) => acts?.filter((a): a is Act => Boolean(a)).map((act, i) =>
     <button key={act.label} type="button" className={small ? "chip" : i ? "second" : "first"} onClick={() => go(act)}>{act.label}</button>);
+
+  const parts: Record<Part, ReactNode> = {
+    words: <div className="words"><h1>{HEADING}</h1><p>{INTRO}</p></div>,
+    scene: <div className="scene">{view.scene}</div>,
+    stats: <dl className="stats">{view.stats.map(([label, value], i) =>
+      <div key={label}><dt>{label}</dt><dd data-testid={i === 0 && live ? "live-metric" : undefined}>{value}</dd></div>)}</dl>,
+    next: <section className="next" id="next" aria-labelledby="next-title">
+      <h2 id="next-title">{view.title}</h2>
+      <p className="tell">{view.text}</p>
+      {live && !wallet.account ? <button type="button" className="first" disabled={wallet.connecting} onClick={() => void wallet.connect()}>{wallet.connecting ? "Check your wallet…" : "Connect wallet"}</button>
+        : wallet.wrongNetwork ? <button type="button" className="first" onClick={() => void wallet.switchNetwork()}>Switch to {wallet.networkName}</button>
+        : <div className="acts">{buttons(view.acts)}</div>}
+      {wallet.error && <p className="bad" role="alert">{wallet.error}</p>}
+      {!address ? <p className="small">Example data. Yours starts empty when your app is live.</p>
+        : read.error ? <div className="bad" role="alert">Celo is slow to answer. <button type="button" className="chip" onClick={() => void read.refresh()}>Try again</button></div>
+        : !read.data ? <p className="small" role="status">Reading Celo…</p>
+        : <p className="small">{wallet.account && formatted ? "You have " + formatted + " G$ " : "Live from Celo "}<RefreshButton read={read} label="Refresh" /></p>}
+    </section>,
+    extra: view.extra,
+    list: list && <section className="list" aria-labelledby="list-title" aria-busy={back > 0 && older.loading}>
+      <h2 id="list-title">{list.title}</h2>
+      {list.cards.length ? <ul>{list.cards.map((card) => <li key={card.id} className={card.art ? "has-art" : undefined}>
+        {card.art && <div className="art">{card.art}</div>}
+        <div className="body">
+          <div className="line"><strong>{card.title}</strong>{card.value && <b>{card.value}</b>}</div>
+          {(card.note || card.tag) && <div className="meta">{card.tag && <span className={"tag " + (card.tone ?? "")}>{card.tag}</span>}{card.note}</div>}
+          {card.bar !== undefined && <div className="bar"><i style={{ width: Math.min(100, Math.max(0, card.bar * 100)) + "%" }} /></div>}
+          {card.acts?.some(Boolean) && <div className="acts row">{buttons(card.acts, true)}</div>}
+          {card.more}
+        </div>
+      </li>)}</ul> : <p className="empty">{back ? "Nothing on this page. Try an older one." : list.empty}</p>}
+      {back > 0 && older.error && <p className="bad" role="alert">Celo is slow to answer. Try again.</p>}
+      {pages > 1 && <nav className="pages" aria-label="More pages">
+        <button type="button" className="chip" disabled={!page} onClick={() => turn(page - 1)}>Newer</button>
+        <span role="status">{page + 1} of {pages}</span>
+        <button type="button" className="chip" disabled={page + 1 >= pages} onClick={() => turn(page + 1)}>Older</button>
+      </nav>}
+    </section>,
+    how: <details className="how"><summary>How it works</summary><ol>{product.how.map((step) => <li key={step}>{step}</li>)}</ol></details>,
+  };
 
   return <div className="app">
     <a className="skip" href="#next">Skip to your next step</a>
@@ -280,41 +341,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
         {wallet.account && <button type="button" className="chip" aria-label="Disconnect wallet" onClick={() => void wallet.disconnect()}>{shortAddress(wallet.account)}</button>}
       </div>
     </header>
-    <main>
-      <section className="stage" aria-labelledby="top">
-        <div className="words"><h1 id="top">{HEADING}</h1><p>{INTRO}</p></div>
-        <div className="scene">{view.scene}</div>
-        <dl className="stats">{view.stats.map(([label, value], i) =>
-          <div key={label}><dt>{label}</dt><dd className={value.length > 8 ? "long" : undefined} data-testid={i === 0 && live ? "live-metric" : undefined}>{value}</dd></div>)}</dl>
-      </section>
-      <section className="next" id="next" aria-labelledby="next-title">
-        <h2 id="next-title">{view.title}</h2>
-        <p>{view.text}</p>
-        {live && !wallet.account ? <button type="button" className="first" disabled={wallet.connecting} onClick={() => void wallet.connect()}>{wallet.connecting ? "Check your wallet…" : "Connect wallet"}</button>
-          : wallet.wrongNetwork ? <button type="button" className="first" onClick={() => void wallet.switchNetwork()}>Switch to {wallet.networkName}</button>
-          : <div className="acts">{buttons(view.acts)}</div>}
-        {wallet.error && <p className="bad" role="alert">{wallet.error}</p>}
-        {!address ? <p className="small">Example data. Yours starts empty when your app is live.</p>
-          : read.error ? <div className="bad" role="alert">Celo is slow to answer. <button type="button" className="chip" onClick={() => void read.refresh()}>Try again</button></div>
-          : !read.data ? <p className="small" role="status">Reading Celo…</p>
-          : <p className="small">{wallet.account && formatted ? "You have " + formatted + " G$ " : "Live from Celo "}<RefreshButton read={read} label="Refresh" /></p>}
-      </section>
-      {view.extra}
-      {view.list && <section className="list" aria-labelledby="list-title">
-        <h2 id="list-title">{view.list.title}</h2>
-        {view.list.cards.length ? <ul>{view.list.cards.map((card) => <li key={card.id}>
-          {card.art && <div className="art">{card.art}</div>}
-          <div className="body">
-            <div className="line"><strong>{card.title}</strong>{card.value && <b>{card.value}</b>}</div>
-            {(card.note || card.tag) && <div className="meta">{card.tag && <span className={"tag " + (card.tone ?? "")}>{card.tag}</span>}{card.note}</div>}
-            {card.bar !== undefined && <div className="bar"><i style={{ width: Math.min(100, Math.max(0, card.bar * 100)) + "%" }} /></div>}
-            {card.acts?.some(Boolean) && <div className="acts row">{buttons(card.acts, true)}</div>}
-            {card.more}
-          </div>
-        </li>)}</ul> : <p className="empty">{view.list.empty}</p>}
-      </section>}
-      <details className="how"><summary>How it works</summary><ol>{product.how.map((step) => <li key={step}>{step}</li>)}</ol></details>
-    </main>
+    <main>{product.layout.map(([zone, names]) => <div key={zone} className={"zone " + zone}>{names.map((name) => <Fragment key={name}>{parts[name]}</Fragment>)}</div>)}</main>
     {hint && <div className="hint" role="status">{hint}</div>}
     <dialog ref={dialog} aria-labelledby="sheet-title" onClose={() => setSheet(undefined)} {...{ closedby: "any" }}>
       {sheet?.stage === "done" ? <div className="done">
@@ -343,87 +370,84 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
 }
 `;
 
-export const KIT_CSS = String.raw`.app .stats .long { font-size: .84rem; }
-html { color-scheme: light; }
-body { margin: 0; background: var(--canvas); }
-.app { --ink: #17151c; --muted: #54505c; --line: #0000001a; --r: 22px; min-height: 100svh; color: var(--ink); background: var(--canvas); font: 400 1rem/1.5 "Avenir Next", "Segoe UI", system-ui, sans-serif; padding: 0 max(14px, env(safe-area-inset-right)) 32px max(14px, env(safe-area-inset-left)); }
+/** What every app shares: how things work and stay readable. How a page looks is in looks.ts, one design per app. */
+export const KIT_CSS = String.raw`body { margin: 0; background: var(--canvas); }
+.app { --r: 18px; --btn: 12px; position: relative; min-height: 100svh; overflow-x: clip; color: var(--ink); background: var(--canvas); font: 400 1rem/1.5 var(--text); padding: 0 max(16px, env(safe-area-inset-right)) 32px max(16px, env(safe-area-inset-left)); }
 .app *, .app *::before, .app *::after { box-sizing: border-box; }
-.app h1, .app h2, .app p, .app dl, .app dd, .app ul, .app ol { margin: 0; padding: 0; }
+.app h1, .app h2, .app h3, .app p, .app dl, .app dd, .app ul, .app ol { margin: 0; padding: 0; }
 .app ul { list-style: none; }
-.app h1, .app h2 { font-family: var(--display); letter-spacing: -.03em; line-height: 1.08; text-wrap: balance; }
-.app h1 { font-size: clamp(1.75rem, 8vw, 3.1rem); font-weight: 800; }
-.app h2 { font-size: 1.3rem; font-weight: 780; }
-.app a { color: var(--accent); }
+.app h1, .app h2 { font-family: var(--display); font-weight: 400; line-height: 1.1; text-wrap: balance; overflow-wrap: anywhere; }
+.app h1 { font-size: 2.2rem; }
+.app h2 { font-size: 1.35rem; }
+.app a { color: var(--link); }
 .app button, .app input, .app select, .app textarea { font: inherit; }
-.app button { cursor: pointer; border: 0; touch-action: manipulation; transition: transform .12s, background-color .2s; }
+.app button { cursor: pointer; border: 0; color: inherit; touch-action: manipulation; transition: transform .12s, background-color .2s; }
 .app button:active:enabled { transform: scale(.96); }
-.app :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.app :focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
 .skip:not(:focus) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-.app header, .app main { max-width: 1040px; margin-inline: auto; }
-.app header { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 62px; }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 780; min-width: 0; overflow-wrap: anywhere; line-height: 1.15; }
-.brand span { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; color: #fff; background: var(--accent); }
+.app header, .app main { max-width: 1080px; margin-inline: auto; position: relative; }
+.app header { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 58px; z-index: 2; }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 750; min-width: 0; overflow-wrap: anywhere; line-height: 1.15; }
+.brand span { flex: none; display: grid; place-items: center; }
 .tools { display: flex; gap: 6px; flex: none; }
-.first, .second, .chip { border-radius: 99px; font-weight: 700 !important; min-height: 44px; padding: 8px 16px; }
-.first { background: var(--accent); color: #fff; width: 100%; min-height: 50px; }
-.first:disabled { background: var(--tint); color: var(--ink); cursor: default; }
-.second { background: var(--tint); color: var(--accent); width: 100%; }
-.scene .second, .scene .first:disabled { background: #fff; }
-.chip { background: #fff; color: var(--accent); font-size: .88rem; padding: 6px 13px; box-shadow: inset 0 0 0 1.5px var(--tint); }
-.app main { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
-.stage, .next, .list, .panel, .how { background: #fff; border-radius: var(--r); padding: 18px; min-width: 0; }
-.stage { background: var(--tint); display: grid; gap: 14px; overflow: hidden; }
-.words p { margin-top: 7px; max-width: 48ch; }
-.scene { display: grid; place-items: center; min-height: 190px; }
+.app .first, .app .second, .app .chip { border-radius: var(--btn); font-weight: 700; min-height: 44px; padding: 8px 16px; }
+.app .first { background: var(--accent); color: var(--on); width: 100%; min-height: 52px; }
+.app .first:disabled { background: var(--tint); color: var(--ink); cursor: default; }
+.app .second { background: var(--tint); color: var(--ink); width: 100%; }
+.app .chip { background: var(--panel); color: var(--link); font-size: .88rem; padding: 6px 13px; }
+.app .chip:disabled { opacity: .45; cursor: default; }
+.app main, .zone { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.zone > * { min-width: 0; }
+.words p { margin-top: 8px; max-width: 48ch; }
+.scene { display: grid; place-items: center; }
+.scene > * { min-width: 0; }
 .scene svg { display: block; max-width: 100%; height: auto; font-family: var(--display); }
-.stats { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; }
-.stats div { background: #fff; border-radius: 15px; padding: 9px 11px; min-width: 0; }
-.stats dt { font-size: .76rem; color: var(--muted); font-weight: 620; }
-.stats dd { font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.25; }
-.next { box-shadow: inset 0 0 0 2px var(--accent); }
-.next p { margin: 5px 0 12px; }
-.app .small { font-size: .84rem; color: var(--muted); margin: 9px 0 0; display: flex; align-items: center; gap: 4px; justify-content: center; }
+.stats { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.stats dt { font-size: .82rem; color: var(--muted); }
+.stats dd { font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.25; }
+.next .tell { margin: 4px 0 12px; }
+.app .small { font-size: .84rem; color: var(--muted); margin: 8px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .acts { display: grid; gap: 8px; }
 .acts.row { display: flex; flex-wrap: wrap; margin-top: 8px; }
-.list ul { margin-top: 8px; }
-.list li { display: flex; gap: 12px; padding: 13px 0; border-top: 1px solid var(--line); }
-.list .art { flex: none; width: 52px; }
-.list .body { flex: 1; min-width: 0; }
+.list ul { margin-top: 10px; }
+.list li { min-width: 0; padding: 12px 0; }
+.list li.has-art { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 12px; }
 .line { display: flex; justify-content: space-between; gap: 10px; overflow-wrap: anywhere; }
 .line strong { min-width: 0; }
-.line b { color: var(--accent); flex: none; max-width: 48%; }
-.meta { font-size: .86rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; }
-.tag { font-weight: 700; font-size: .76rem; color: var(--accent); background: var(--tint); border-radius: 99px; padding: 2px 9px; }
-.tag.good { background: #dff2e3; color: #17592c; }
-.tag.warn { background: #ffecd1; color: #7a3d00; }
-.bar { height: 8px; border-radius: 9px; background: var(--tint); overflow: hidden; margin-top: 8px; }
-.bar i { display: block; height: 100%; border-radius: 9px; background: var(--accent); transition: width .7s cubic-bezier(.2,.8,.2,1); }
-.empty { color: var(--muted); margin-top: 8px !important; }
-.how summary { font-weight: 720; cursor: pointer; min-height: 28px; }
-.how ol { padding-left: 20px; margin-top: 8px; display: grid; gap: 5px; }
-.app .bad { background: #ffeef0; color: #83172c; border-radius: 13px; padding: 9px 12px; margin: 8px 0; overflow-wrap: anywhere; }
-.hint { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; background: var(--ink); color: #fff; border-radius: 99px; padding: 10px 18px; font-weight: 640; z-index: 5; width: max-content; max-width: calc(100vw - 28px); animation: rise .25s; }
-.app dialog { border: 0; color: var(--ink); background: #fff; padding: 22px 18px max(18px, env(safe-area-inset-bottom)); width: min(460px, 100vw); max-width: none; max-height: 88svh; border-radius: 26px 26px 0 0; margin: auto auto 0; overscroll-behavior: contain; }
+.line b { flex: none; max-width: 48%; color: var(--link); }
+.meta { font-size: .87rem; color: var(--muted); display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; overflow-wrap: anywhere; }
+.tag { font-weight: 700; color: var(--link); }
+.tag.warn::before { content: "! "; }
+.bar { height: 7px; background: var(--tint); overflow: hidden; margin-top: 8px; }
+.bar i { display: block; height: 100%; background: var(--accent); transition: width .7s cubic-bezier(.2,.8,.2,1); }
+.app .empty { color: var(--muted); margin-top: 8px; }
+.pages { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
+.how summary { font-weight: 700; cursor: pointer; min-height: 32px; }
+.app .how ol { padding-left: 20px; margin-top: 8px; display: grid; gap: 5px; }
+.app .bad { background: #ffeef0; color: #83172c; border-radius: 10px; padding: 9px 12px; margin: 8px 0; overflow-wrap: anywhere; }
+.hint { position: fixed; left: 50%; bottom: 22px; translate: -50% 0; background: var(--ink); color: var(--canvas); border-radius: var(--btn); padding: 10px 18px; font-weight: 640; z-index: 5; width: max-content; max-width: calc(100vw - 28px); animation: rise .25s; }
+.app dialog { border: 0; color: var(--ink); background: var(--panel); padding: 22px 18px max(18px, env(safe-area-inset-bottom)); width: min(460px, 100vw); max-width: none; max-height: 88svh; border-radius: var(--r) var(--r) 0 0; margin: auto auto 0; overscroll-behavior: contain; }
 .app dialog[open] { animation: rise .28s cubic-bezier(.2,.9,.3,1); }
-.app dialog::backdrop { background: #17151c99; overflow: hidden; overscroll-behavior: contain; }
+.app dialog::backdrop { background: #000a; overflow: hidden; overscroll-behavior: contain; }
 .app dialog form, .done { display: grid; gap: 12px; }
 .app dialog label { display: grid; gap: 4px; font-weight: 660; font-size: .9rem; }
 .app dialog textarea { resize: vertical; }
-.app dialog input, .app dialog select, .app dialog textarea { width: 100%; min-width: 0; min-height: 48px; border-radius: 14px; border: 1.5px solid #8f8899; background: #fff; color: var(--ink); padding: 8px 13px; font-size: 1rem; }
-.cost { display: flex; justify-content: space-between; background: var(--tint); border-radius: 14px; padding: 10px 13px !important; }
+.app dialog input, .app dialog select, .app dialog textarea { width: 100%; min-width: 0; min-height: 48px; border-radius: var(--btn); border: 1.5px solid var(--muted); background: var(--panel); color: var(--ink); padding: 8px 13px; font-size: 1rem; }
+.app dialog ::placeholder { color: var(--muted); }
+.app .cost { display: flex; justify-content: space-between; background: var(--tint); border-radius: var(--btn); padding: 10px 13px; }
 .done { text-align: center; justify-items: center; padding-top: 8px; }
 .done a { min-height: 44px; display: grid; place-items: center; font-weight: 700; }
 .tick { width: 76px; border-radius: 50%; background: var(--accent); animation: pop .5s cubic-bezier(.2,1.6,.4,1); }
-.tick path { fill: none; stroke: #fff; stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 34; animation: draw .5s .15s backwards; }
+.tick path { fill: none; stroke: var(--on); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 34; animation: draw .5s .15s backwards; }
 .bit { position: fixed; left: 50%; top: 45%; width: 9px; height: 13px; border-radius: 2px; pointer-events: none; z-index: 9; }
 @keyframes rise { from { transform: translateY(24px); opacity: 0; } }
 @keyframes pop { from { transform: scale(.2); } }
 @keyframes draw { from { stroke-dashoffset: 34; } }
 @media (min-width: 800px) {
-  .app { padding-inline: 28px; }
-  .app main { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; grid-template-rows: repeat(4, auto) 1fr; }
-  .stage { grid-row: 1 / span 5; padding: 28px; }
-  .app dialog { margin: auto; border-radius: 26px; }
+  .app { padding-inline: 32px; }
+  .app h1 { font-size: 3.2rem; }
+  .app main { grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 32px; align-items: start; }
+  .app dialog { margin: auto; border-radius: var(--r); }
 }
 @media (prefers-reduced-motion: reduce) { .app *, .app *::before, .app *::after { animation: none !important; transition: none !important; } }
 `;

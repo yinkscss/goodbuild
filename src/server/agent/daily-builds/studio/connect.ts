@@ -5,12 +5,12 @@ const doubleUp = studioApp({
   day: 57, id: "double-up", quest: "connect", level: 2, name: "Double Up",
   heading: "Your 50 becomes 100.", tagline: "Support a cause and a shared pool matches you, G$ for G$.",
   mission: "Ship a support board where sponsors match every giver.",
-  accent: "#14595a", spark: "#ffcf56", font: "slab", icon: "HeartHandshake", contractName: "DoubleUp",
+  icon: "HeartHandshake", contractName: "DoubleUp",
   how: ["Anyone can post a cause. Whoever runs the board checks it first.", "Sponsors fill the matching pool.", "Your first support for a cause is matched up to 50 G$, while the pool lasts.", "The person behind the cause collects both parts.", "You can’t support your own cause."],
   css: `.jars { width: min(430px, 100%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; text-align: center; font-size: .82rem; font-weight: 700; } .jars svg { width: 100%; } .jars span { overflow-wrap: anywhere; } .key { display: flex; gap: 16px; justify-content: center; font-size: .82rem; } .key i { display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -1px; }`,
   solidity: studio("DoubleUp", `
     struct Cause { uint256 id; address owner; string name; uint256 direct; uint256 matched; uint256 supporters; uint256 ready; uint8 state; bool matchedMe; }
-    struct Look { uint256 time; uint256 pool; uint256 raised; uint256 matched; uint256 waiting; Cause[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 pool; uint256 raised; uint256 matched; uint256 waiting; Cause[] list; }
 
     uint256 public constant MOST = 50 ether;
     uint256 public pool;
@@ -65,18 +65,18 @@ const doubleUp = studioApp({
         _give(_msgSender(), out);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(causes.length, 20);
-        v = Look(block.timestamp, pool, raised, matched, waiting, new Cause[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(causes.length, back, 12);
+        v = Look(block.timestamp, _pages(causes.length, 12), pool, raised, matched, waiting, new Cause[](size));
         for (uint256 i; i < size; ++i) {
-            v.list[i] = causes[causes.length - 1 - i];
+            v.list[i] = causes[top - 1 - i];
             v.list[i].matchedMe = supported[v.list[i].id][user];
         }
     }
 `),
   code: `
 const cause = (id: number, n: number, name: string, direct: number, matched: number, supporters: number, state = 1) => ({ id: BigInt(id), owner: P(n), name, direct: G(direct), matched: G(matched), supporters: BigInt(supporters), ready: G(n === 1 ? direct + matched : 0), state, matchedMe: false });
-const sample: Data = { time: T, pool: G(1850), raised: G(6240), matched: G(2150), waiting: 1n, list: [cause(4, 5, "New nets for the pitch", 0, 0, 0, 0), cause(3, 2, "Printer for the study room", 1400, 850, 22), cause(2, 3, "First aid box, Block C", 700, 500, 13), cause(1, 1, "Coding club snacks", 990, 800, 19)] };
+const sample: Data = { time: T, pages: 1n, pool: G(1850), raised: G(6240), matched: G(2150), waiting: 1n, list: [cause(4, 5, "New nets for the pitch", 0, 0, 0, 0), cause(3, 2, "Printer for the study room", 1400, 850, 22), cause(2, 3, "First aid box, Block C", 700, 500, 13), cause(1, 1, "Coding club snacks", 990, 800, 19)] };
 
 function Jar({ c, top }: { c?: Data["list"][number]; top: number }) {
   const a = c ? Number(c.direct) / top * 84 : 0, b = c ? Number(c.matched) / top * 84 : 0;
@@ -112,9 +112,9 @@ const giftMint = studioApp({
   day: 58, id: "gift-mint", quest: "connect", level: 3, name: "Gift Mint",
   heading: "Send art, not airtime.", tagline: "Pick a friend from the list and mint an NFT straight into their hands, from this shop or anyone else’s.",
   mission: "Ship a gift shop that sells NFTs from other people’s apps.",
-  accent: "#6b2150", spark: "#9be8d8", font: "serif", icon: "PackageOpen", contractName: "GiftMint",
+  icon: "PackageOpen", contractName: "GiftMint",
   how: ["Add your name to the list so friends can find you.", "Pick a friend, pick an NFT and write a note.", "Your G$ pays the NFT’s own shop, and it lands with your friend in the same tap.", "The owner can stock NFTs from other GoodBuild apps, so their makers earn too."],
-  css: `.shelf { width: min(430px, 100%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; padding: 14px 12px 0; border-bottom: 12px solid var(--accent); border-radius: 0 0 8px 8px; text-align: center; font-size: .8rem; font-weight: 700; } .shelf svg { width: 100%; animation: sway 3.4s ease-in-out infinite; transform-origin: 50% 0; } .shelf > :nth-child(2) svg { animation-delay: -1.2s; } .shelf b { display: block; color: var(--accent); padding-bottom: 8px; } @keyframes sway { 50% { transform: rotate(3deg); } }`,
+  css: `.shelf { width: min(430px, 100%); display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 12px; padding: 14px 12px 0; border-bottom: 12px solid var(--accent); border-radius: 0 0 8px 8px; text-align: center; font-size: .8rem; font-weight: 700; } .shelf svg { width: 100%; animation: sway 3.4s ease-in-out infinite; transform-origin: 50% 0; } .shelf > :nth-child(2) svg { animation-delay: -1.2s; } .shelf b { display: block; color: var(--link); padding-bottom: 8px; } @keyframes sway { 50% { transform: rotate(3deg); } }`,
   solidity: studioNft("GiftMint", "Gift Mint", "GIFT", `
     error ThatShopIsNotGoodDollar();
     error PriceChanged();
@@ -122,7 +122,7 @@ const giftMint = studioApp({
     struct Item { uint256 id; address nft; string name; uint256 price; }
     struct Friend { address who; string name; uint256 got; }
     struct Gift { address from; address to; string item; string note; uint256 at; }
-    struct Look { uint256 time; uint256 gifts; uint256 takings; uint256 sent; bool listed; Item[] shelf; Friend[] friends; Gift[] latest; }
+    struct Look { uint256 time; uint256 pages; uint256 gifts; uint256 takings; uint256 sent; bool listed; Item[] shelf; Friend[] friends; Gift[] latest; }
 
     uint256 public price;
     uint256 public takings;
@@ -192,10 +192,15 @@ const giftMint = studioApp({
         return _art("Gift Mint", string.concat("Gift number ", id.toString()), "#6b2150", id);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        v = Look(block.timestamp, gifts.length, takings, sentBy[user], spot[user] != 0, shelf, new Friend[](_min(friends.length, 40)), new Gift[](_min(gifts.length, 12)));
-        for (uint256 i; i < v.friends.length; ++i) v.friends[i] = friends[friends.length - 1 - i];
-        for (uint256 i; i < v.latest.length; ++i) v.latest[i] = gifts[gifts.length - 1 - i];
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        v = Look(block.timestamp, _pages(friends.length, 40), gifts.length, takings, sentBy[user], spot[user] != 0, shelf, new Friend[](0), new Gift[](0));
+        if (_pages(gifts.length, 12) > v.pages) v.pages = _pages(gifts.length, 12);
+        (uint256 top, uint256 size) = _page(friends.length, back, 40);
+        v.friends = new Friend[](size);
+        for (uint256 i; i < size; ++i) v.friends[i] = friends[top - 1 - i];
+        (top, size) = _page(gifts.length, back, 12);
+        v.latest = new Gift[](size);
+        for (uint256 i; i < size; ++i) v.latest[i] = gifts[top - 1 - i];
     }
 `).replace("\nerror AlreadySetUp", `
 interface IShopNft {
@@ -206,7 +211,7 @@ interface IShopNft {
 
 error AlreadySetUp`),
   code: `
-const sample: Data = { time: T, gifts: 87n, takings: G(620), sent: 4n, listed: true, shelf: [{ id: 0n, nft: P(9), name: "Sunday print", price: G(40) }, { id: 1n, nft: P(8), name: "Crew badge", price: G(100) }, { id: 2n, nft: P(7), name: "Lucky fish", price: 0n }],
+const sample: Data = { time: T, pages: 1n, gifts: 87n, takings: G(620), sent: 4n, listed: true, shelf: [{ id: 0n, nft: P(9), name: "Sunday print", price: G(40) }, { id: 1n, nft: P(8), name: "Crew badge", price: G(100) }, { id: 2n, nft: P(7), name: "Lucky fish", price: 0n }],
   friends: [{ who: P(1), name: "Ada", got: 3n }, { who: P(2), name: "Bola", got: 5n }, { who: P(3), name: "Chidi", got: 1n }], latest: [{ from: P(2), to: P(1), item: "Sunday print", note: "For carrying our group project", at: T - 4000n }, { from: P(3), to: P(2), item: "Lucky fish", note: "Good luck tomorrow", at: T - 90000n }] };
 
 function Frame({ seed }: { seed: number }) {
@@ -244,7 +249,7 @@ const appRadar = studioApp({
   day: 59, id: "app-radar", quest: "connect", level: 2, name: "App Radar",
   heading: "See who’s growing.", tagline: "Put any app on the radar and watch how much G$ it holds, hour by hour.",
   mission: "Ship a live tracker for other people’s apps.",
-  accent: "#0c5132", spark: "#8dff9e", font: "mono", icon: "Radar", contractName: "AppRadar",
+  icon: "Radar", contractName: "AppRadar",
   how: ["Add an app by pasting its address. It starts with your own.", "A reading saves how much G$ the app holds right then.", "Anyone can take a reading, once an hour for each app. It’s free.", "The line shows the last 24 readings. They come from Celo, so nobody can fake them."],
   css: `.radar { width: min(330px, 100%); } .radar .sweep { transform-origin: 150px 150px; animation: sweep 4s linear infinite; } @keyframes sweep { to { transform: rotate(360deg); } } .spark { width: 126px; display: block; margin-top: 6px; }`,
   solidity: studio("AppRadar", `
@@ -253,7 +258,7 @@ const appRadar = studioApp({
 
     struct Reading { uint64 at; uint192 amount; }
     struct Blip { uint256 id; address app; string name; address by; uint256 fans; bool mine; Reading[] readings; }
-    struct Look { uint256 time; uint256 readings; uint256 myReadings; uint256 watching; Blip[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 readings; uint256 myReadings; uint256 watching; Blip[] list; }
 
     uint256 public readings;
     uint256 private count;
@@ -292,11 +297,11 @@ const appRadar = studioApp({
         if (now_) ++blips[id].fans; else --blips[id].fans;
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(count, 12);
-        v = Look(block.timestamp, readings, readingsBy[user], count, new Blip[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(count, back, 12);
+        v = Look(block.timestamp, _pages(count, 12), readings, readingsBy[user], count, new Blip[](size));
         for (uint256 i; i < size; ++i) {
-            Blip storage from = blips[count - i];
+            Blip storage from = blips[top - i];
             uint256 keep = _min(from.readings.length, 24);
             v.list[i] = Blip(from.id, from.app, from.name, from.by, from.fans, follows[from.id][user], new Reading[](keep));
             for (uint256 k; k < keep; ++k) v.list[i].readings[k] = from.readings[from.readings.length - keep + k];
@@ -305,7 +310,7 @@ const appRadar = studioApp({
 `),
   code: `
 const line = (n: number, up: number) => Array.from({ length: 14 }, (_, i) => ({ at: T - BigInt((14 - i) * 3700), amount: G(Math.round(n * (1 + i * up + ((i * 7) % 5) / 20))) }));
-const sample: Data = { time: T, readings: 402n, myReadings: 31n, watching: 9n, list: [{ id: 9n, app: P(2), name: "Ajo Ring, Block C", by: P(1), fans: 12n, mine: true, readings: line(900, .09) }, { id: 8n, app: P(3), name: "Lights Off", by: P(2), fans: 7n, mine: false, readings: line(400, .2) }, { id: 7n, app: P(4), name: "Front Row", by: P(4), fans: 21n, mine: false, readings: line(2600, -.04) }] };
+const sample: Data = { time: T, pages: 1n, readings: 402n, myReadings: 31n, watching: 9n, list: [{ id: 9n, app: P(2), name: "Ajo Ring, Block C", by: P(1), fans: 12n, mine: true, readings: line(900, .09) }, { id: 8n, app: P(3), name: "Lights Off", by: P(2), fans: 7n, mine: false, readings: line(400, .2) }, { id: 7n, app: P(4), name: "Front Row", by: P(4), fans: 21n, mine: false, readings: line(2600, -.04) }] };
 type Readings = Data["list"][number]["readings"];
 const last = (r: Readings) => r[r.length - 1]?.amount ?? 0n;
 const change = (r: Readings) => r.length > 1 && r[0].amount ? Math.round(Number((last(r) - r[0].amount) * 100n / r[0].amount)) : 0;
@@ -342,9 +347,9 @@ const tripleCrown = studioApp({
   day: 60, id: "triple-crown", quest: "connect", level: 3, name: "Triple Crown",
   heading: "Three games. One champion.", tagline: "A league that reads real scores from different games and ranks everyone together.",
   mission: "Ship a league table fed by other people’s games.",
-  accent: "#4a2c0a", spark: "#ffd700", font: "poster", icon: "Crown", scenes: ["Bars"], contractName: "TripleCrown", imports: 'import { useEffect, useRef, useState } from "react";',
+  icon: "Crown", scenes: ["Bars"], contractName: "TripleCrown", imports: 'import { useEffect, useRef, useState } from "react";',
   how: ["The first game is built in: tap as fast as you can when the light turns green.", "The owner can add two more games made on GoodBuild, as long as they share their best scores.", "Join with your name. Your best in each game is read straight from that game.", "The record holder in a game gets 100 points. Everyone else gets their share of that.", "It’s for bragging rights. There’s no prize money."],
-  css: `.scene button.reflex, .reflex { width: 100%; max-width: 420px; min-height: 150px; border-radius: 22px; color: #fff; background: #6b5237; font: 800 1.5rem/1.2 var(--display); white-space: normal; touch-action: manipulation; } .reflex.wait { background: #a51d2d; } .reflex.now { background: #17803d; } .reflex small { display: block; font: 600 .9rem var(--display); margin-top: 6px; opacity: .92; } .games { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: .78rem; font-weight: 700; text-align: center; } .games span { background: #fff; border-radius: 13px; padding: 9px 5px; overflow-wrap: anywhere; } .games b { display: block; color: var(--accent); }`,
+  css: `.scene button.reflex, .reflex { width: 100%; max-width: 420px; min-height: 150px; border-radius: 22px; color: #fff; background: #6b5237; font: 800 1.5rem/1.2 var(--display); white-space: normal; touch-action: manipulation; } .reflex.wait { background: #a51d2d; } .reflex.now { background: #17803d; } .reflex small { display: block; font: 600 .9rem var(--display); margin-top: 6px; opacity: .92; } .games { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: .78rem; font-weight: 700; text-align: center; } .games span { background: var(--panel); border-radius: 13px; padding: 9px 5px; overflow-wrap: anywhere; } .games b { display: block; color: var(--link); }`,
   solidity: studio("TripleCrown", `
     error ThatGameSharesNoScores();
 
@@ -428,15 +433,17 @@ const sample: Data = { time: T, runs: 316n, joined: true, myReflex: 742n, count:
   players: [{ who: P(1), name: "Ada", best: [742n, 1240n, 61n], points: 261n }, { who: P(2), name: "Bola", best: [801n, 910n, 70n], points: 252n }, { who: P(3), name: "Chidi", best: [690n, 402n, 88n], points: 218n }, { who: P(4), name: "Efe", best: [710n, 0n, 40n], points: 133n }] };
 
 function Reflex({ best, save }: { best: number; save: (score: number) => void }) {
-  const [stage, setStage] = useState<"start" | "wait" | "now" | "early" | number>("start"), timer = useRef(0), lit = useRef(0);
+  const [stage, setStage] = useState<"start" | "wait" | "now" | "early" | number>("start"), timer = useRef(0), lit = useRef(0), pressed = useRef(false);
   useEffect(() => () => clearTimeout(timer.current), []);
   const tap = () => {
     if (stage === "wait") { clearTimeout(timer.current); setStage("early"); }
     else if (stage === "now") setStage(Math.max(100, Math.round(performance.now() - lit.current)));
     else { setStage("wait"); timer.current = window.setTimeout(() => { lit.current = performance.now(); setStage("now"); }, 1200 + Math.random() * 2600); }
   };
+  // A round is timed from the press, not the release, so the click that ends that same press is left out.
   const done = typeof stage === "number", score = done ? 1000 - stage : 0;
-  return <><button type="button" className={"reflex " + (stage === "wait" || stage === "now" ? stage : "")} onPointerDown={stage === "now" || stage === "wait" ? tap : undefined} onClick={(e) => { if (stage === "now" || stage === "wait") { if (e.detail === 0) tap(); } else tap(); }}>
+  return <><button type="button" className={"reflex " + (stage === "wait" || stage === "now" ? stage : "")} onPointerDown={() => { pressed.current = stage === "now" || stage === "wait"; if (pressed.current) tap(); }} onPointerCancel={() => { pressed.current = false; }}
+    onClick={(e) => { const counted = pressed.current && e.detail > 0; pressed.current = false; if (!counted) tap(); }}>
     {stage === "wait" ? "Wait for green" : stage === "now" ? "Tap!" : stage === "early" ? "Too early" : done ? stage + " ms" : "Quick hands"}<small>{done ? "Tap to try again" : stage === "early" ? "Tap to try again" : stage === "start" ? "Tap to start" : "Don’t blink"}</small></button>
     {done && score > best && score > 0 && <button type="button" className="first" onClick={() => save(score)}>Save {score} points</button>}</>;
 }
@@ -466,13 +473,13 @@ const duoStudio = studioApp({
   day: 61, id: "duo-studio", quest: "connect", level: 3, name: "Duo Studio",
   heading: "Two people. Two yeses.", tagline: "A shared pot for a side hustle, where nothing is spent until both partners agree.",
   mission: "Ship a shared purse that needs two people to open.",
-  accent: "#1a4a7a", spark: "#ffa8b6", font: "round", icon: "Handshake", contractName: "DuoStudio",
+  icon: "Handshake", contractName: "DuoStudio",
   how: ["Start a duo and share the link. You choose who you accept.", "Either of you can add G$ to the pot.", "Ask for money by saying what it’s for. It only moves when your partner says yes.", "Done working together? When you both agree to close, the pot is split in half.", "If your partner goes quiet for 30 days after you ask to close, you can close it yourself. It’s still split in half."],
   css: `.duo { width: min(380px, 100%); } .duo .hand { transition: transform .6s; }`,
   solidity: studio("DuoStudio", `
     struct Duo { uint256 id; string name; address one; address two; uint256 pot; uint256 spent; uint8 state; address closing; uint256 closingAt; }
     struct Ask { uint256 id; uint256 duo; address by; string what; uint256 amount; uint8 state; }
-    struct Look { uint256 time; uint256 duos; uint256 shared; Duo mine; Ask[] asks; Duo[] open; }
+    struct Look { uint256 time; uint256 pages; uint256 duos; uint256 shared; Duo mine; Ask[] asks; Duo[] open; }
 
     /// Duo state: 0 looking for a partner, 1 someone asked to join, 2 working, 3 closed. Ask state: 0 waiting, 1 yes, 2 no.
     uint256 public shared;
@@ -566,7 +573,7 @@ const duoStudio = studioApp({
         if (duo.state != 2) revert NotOpenRightNow();
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         v.time = block.timestamp;
         v.duos = duos.length;
         v.shared = shared;
@@ -574,19 +581,23 @@ const duoStudio = studioApp({
         if (mine != 0) {
             v.mine = duos[mine - 1];
             uint256[] storage ids = asksOf[mine];
-            v.asks = new Ask[](_min(ids.length, 12));
-            for (uint256 i; i < v.asks.length; ++i) v.asks[i] = asks[ids[ids.length - 1 - i]];
+            v.pages = _pages(ids.length, 12);
+            (uint256 last, uint256 shown) = _page(ids.length, back, 12);
+            v.asks = new Ask[](shown);
+            for (uint256 i; i < shown; ++i) v.asks[i] = asks[ids[last - 1 - i]];
+            return v;
         }
-        uint256 from = duos.length > 40 ? duos.length - 40 : 0;
+        v.pages = _pages(duos.length, 40);
+        (uint256 top, uint256 some) = _page(duos.length, back, 40);
         uint256 size;
-        for (uint256 i = from; i < duos.length; ++i) if (duos[i].state == 0) ++size;
+        for (uint256 i = top - some; i < top; ++i) if (duos[i].state == 0) ++size;
         v.open = new Duo[](size);
-        for (uint256 i = from; i < duos.length; ++i) if (duos[i].state == 0) v.open[--size] = duos[i];
+        for (uint256 i = top - some; i < top; ++i) if (duos[i].state == 0) v.open[--size] = duos[i];
     }
 `),
   code: `
 const NOBODY = "0x" + "0".repeat(40) as Address;
-const sample: Data = { time: T, duos: 16n, shared: G(48200), mine: { id: 9n, name: "Ada and Bola Braids", one: P(1), two: P(2), pot: G(6400), spent: G(3100), state: 2, closing: NOBODY, closingAt: 0n }, asks: [{ id: 4n, duo: 9n, by: P(2), what: "New clips and combs", amount: G(900), state: 0 }, { id: 3n, duo: 9n, by: P(1), what: "Flyers", amount: G(600), state: 1 }], open: [] };
+const sample: Data = { time: T, pages: 1n, duos: 16n, shared: G(48200), mine: { id: 9n, name: "Ada and Bola Braids", one: P(1), two: P(2), pot: G(6400), spent: G(3100), state: 2, closing: NOBODY, closingAt: 0n }, asks: [{ id: 4n, duo: 9n, by: P(2), what: "New clips and combs", amount: G(900), state: 0 }, { id: 3n, duo: 9n, by: P(1), what: "Flyers", amount: G(600), state: 1 }], open: [] };
 
 function view({ d, me, now }: Ctx<Data>): View {
   const duo = d.mine.id ? d.mine : undefined, starter = duo && same(duo.one, me), other = duo && (starter ? duo.two : duo.one), working = duo?.state === 2, waiting = d.asks.find((a) => a.state === 0 && !same(a.by, me)), closing = working && !none(duo.closing), iClose = closing && same(duo.closing, me);
@@ -600,7 +611,7 @@ function view({ d, me, now }: Ctx<Data>): View {
       working && waiting && { label: "Yes, pay " + gd(waiting.amount), done: "Paid", method: "answerAsk", args: () => [waiting.id, true] }, working && waiting && { label: "Not this time", done: "Answered", method: "answerAsk", args: () => [waiting.id, false] },
       working && !waiting && !closing && { label: "Add to the pot", done: "In the pot", method: "addMoney", fields: [{ key: "amount", label: "Amount (G$)", kind: "gd", hint: "500" }], args: (f) => [f.gd("amount")], spend: (f) => f.gd("amount") }, working && !waiting && !closing && duo.pot > 0n && { label: "Ask to spend", done: "Your partner will see it", method: "askFor", fields: [{ key: "what", label: "What’s it for?", kind: "text", hint: "New clips" }, { key: "amount", label: "Amount (G$)", kind: "gd", hint: "300" }], args: (f) => [f.text("what"), f.gd("amount")] },
       closing && (!iClose || now >= Number(duo.closingAt) + 30 * DAY) && { label: "Agree and split the pot", done: "Split in half", method: "closeDuo" }, closing && { label: "Keep going", done: "Back to work", method: "keepGoing" }, duo && !closing && { label: working ? "Ask to close the duo" : "Cancel", done: working ? "Your partner will see it" : "Cancelled", method: "closeDuo", say: working ? "Your partner has to agree. The pot is split in half." : undefined }],
-    list: { title: duo ? "What you’ve asked for" : "Looking for a partner", empty: duo ? "Nothing yet." : "Nobody’s waiting. Start your own.", cards: duo ? d.asks.map((a) => ({ id: String(a.id), title: a.what, value: gd(a.amount), note: "asked by " + who(a.by, me), tag: ["Waiting", "Paid", "Turned down"][a.state], tone: a.state === 1 ? "good" : a.state ? "warn" : undefined })) : d.open.map((o) => ({ id: String(o.id), title: o.name, note: "started by " + who(o.one, me), acts: [{ label: "Ask to join", done: "Asked", method: "askToJoin", args: () => [o.id] }] })) },
+    list: { title: duo ? "What you’ve asked for" : "Looking for a partner", empty: duo ? "Nothing yet." : "Nobody’s waiting. Start your own.", cards: duo ? d.asks.map((a) => ({ id: String(a.id), title: a.what, value: gd(a.amount), note: "asked by " + who(a.by, me), tag: ["Waiting", "Paid", "Turned down"][a.state], tone: a.state === 1 ? "good" : a.state ? "warn" : undefined, acts: working && !a.state && !same(a.by, me) ? [{ label: "Yes, pay it", done: "Paid", method: "answerAsk", args: () => [a.id, true] }, { label: "No", done: "Answered", method: "answerAsk", args: () => [a.id, false] }] : [] })) : d.open.map((o) => ({ id: String(o.id), title: o.name, note: "started by " + who(o.one, me), acts: [{ label: "Ask to join", done: "Asked", method: "askToJoin", args: () => [o.id] }] })) },
   };
 }`,
   safety: {
@@ -621,12 +632,12 @@ const topTen = studioApp({
   day: 62, id: "top-ten", quest: "connect", level: 2, name: "Top Ten",
   heading: "Which apps are worth it?", tagline: "Put G$ behind the apps you rate. The ten with the most behind them make the board.",
   mission: "Ship a chart where people back the apps they believe in.",
-  accent: "#9c1c1c", spark: "#ffe066", font: "poster", icon: "ChartNoAxesColumn", contractName: "TopTen",
+  icon: "ChartNoAxesColumn", contractName: "TopTen",
   how: ["List an app with its link and at least 10 G$ behind it.", "Back any app on the list with your own G$.", "Your G$ is never spent. Take it all back any time after three days.", "The ten apps with the most behind them make the board.", "Whoever runs the board can hide a listing that breaks the rules. Backers still get everything back."],
-  css: `.chart { width: min(440px, 100%); list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; } .chart li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; background: #fff; border-radius: 12px; padding: 7px 12px 7px 7px; font-weight: 700; } .chart li > :first-child { background: var(--accent); color: #fff; border-radius: 8px; text-align: center; font: 700 1.3rem/38px var(--display); } .chart li:first-child { background: var(--spark); padding-block: 12px; } .chart li span:nth-child(2) { overflow-wrap: anywhere; }`,
+  css: `.chart { width: min(440px, 100%); list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; } .chart li { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; background: var(--panel); border-radius: 12px; padding: 7px 12px 7px 7px; font-weight: 700; } .chart li > :first-child { background: var(--accent); color: var(--on); border-radius: 8px; text-align: center; font: 700 1.3rem/38px var(--display); } .chart li:first-child { background: var(--spark); padding-block: 12px; } .chart li span:nth-child(2) { overflow-wrap: anywhere; }`,
   solidity: studio("TopTen", `
     struct Entry { uint256 id; address owner; string name; string link; uint256 behind; uint256 backers; bool hidden; uint256 mine; uint256 freeAt; }
-    struct Look { uint256 time; uint256 listed; uint256 behind; uint256 mine; Entry[] top; Entry[] fresh; }
+    struct Look { uint256 time; uint256 pages; uint256 listed; uint256 behind; uint256 mine; Entry[] top; Entry[] fresh; }
 
     uint256 public constant LEAST = 10 ether;
     Entry[] private entries;
@@ -676,7 +687,7 @@ const topTen = studioApp({
         entries[id].hidden = hidden;
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         v.time = block.timestamp;
         v.listed = entries.length;
         v.behind = held;
@@ -693,8 +704,10 @@ const topTen = studioApp({
         }
         v.top = new Entry[](found);
         for (uint256 i; i < found; ++i) v.top[i] = _entry(best[i], user);
-        v.fresh = new Entry[](_min(entries.length, 20));
-        for (uint256 i; i < v.fresh.length; ++i) v.fresh[i] = _entry(entries.length - 1 - i, user);
+        v.pages = _pages(entries.length, 20);
+        (uint256 last, uint256 size) = _page(entries.length, back, 20);
+        v.fresh = new Entry[](size);
+        for (uint256 i; i < v.fresh.length; ++i) v.fresh[i] = _entry(last - 1 - i, user);
     }
 
     function _entry(uint256 id, address user) private view returns (Entry memory entry) {
@@ -705,10 +718,10 @@ const topTen = studioApp({
   code: `
 const entry = (id: number, name: string, behind: number, backers: number, mine = 0) => ({ id: BigInt(id), owner: P(id + 1), name, link: "https://goodbuildit.xyz", behind: G(behind), backers: BigInt(backers), hidden: false, mine: G(mine), freeAt: T - 1n });
 const list_ = [entry(3, "Mama Nkechi’s Queue", 4200, 31), entry(1, "Lights Off", 3650, 28, 200), entry(6, "Hall Week Tickets", 2100, 17), entry(2, "Beat Bank Unilag", 1480, 12), entry(5, "Fork Tales", 900, 9)];
-const sample: Data = { time: T, listed: 14n, behind: G(13900), mine: G(200), top: list_, fresh: list_ };
+const sample: Data = { time: T, pages: 1n, listed: 14n, behind: G(13900), mine: G(200), top: list_, fresh: list_ };
 
-function view({ d, boss, now }: Ctx<Data>): View {
-  const rows = [...d.top, ...d.fresh.filter((f) => !d.top.some((t) => t.id === f.id) && (!f.hidden || f.mine > 0n || boss))];
+function view({ d, boss, now, back }: Ctx<Data>): View {
+  const rows = [...(back ? [] : d.top), ...d.fresh.filter((f) => (back > 0 || !d.top.some((t) => t.id === f.id)) && (!f.hidden || f.mine > 0n || boss))];
   return {
     scene: <ol className="chart">{(d.top.length ? d.top.slice(0, 5) : [{ id: 0n, name: "Number one is open", behind: 0n }]).map((e, i) => <li key={String(e.id)}><span>{i + 1}</span><span>{e.name}</span><b>{gd(e.behind)}</b></li>)}</ol>,
     stats: [["Behind apps", gd(d.behind)], ["Apps listed", String(d.listed)], ["Yours", gd(d.mine)]],
@@ -732,7 +745,7 @@ const remixTree = studioApp({
   day: 63, id: "remix-tree", quest: "connect", level: 3, name: "Remix Tree",
   heading: "Good ideas have parents.", tagline: "Remix someone’s idea, and when yours is loved, they earn too.",
   mission: "Ship an idea tree that pays everyone who came before.",
-  accent: "#2f5d0a", spark: "#ffb84d", font: "round", icon: "GitFork", contractName: "RemixTree",
+  icon: "GitFork", contractName: "RemixTree",
   how: ["Plant an idea, or remix one that’s already growing.", "Love an idea by sending it G$.", "The person who wrote it keeps 70%.", "20% goes to the idea it came from, and 10% to the one before that.", "A brand new idea has no parents, so its writer keeps it all."],
   css: `.tree { width: min(420px, 100%); } .tree .leaf { cursor: pointer; }`,
   solidity: studio("RemixTree", `

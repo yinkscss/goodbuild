@@ -5,16 +5,9 @@ import type { DailyBuild, QuestType } from "../types";
 
 import { CONTEXT_FILE } from "./contracts";
 import { KIT, KIT_CSS } from "./kit";
+import { FONTS, FONT_VERSION, LOOKS, type FontName, type Look } from "./looks";
+import { layoutOf } from "./parts";
 import { SCENES, SCENE_CSS, type SceneName } from "./scenes";
-
-const FONTS = {
-  round: "'Arial Rounded MT Bold', 'Nunito', 'Trebuchet MS', sans-serif",
-  serif: "Georgia, 'Times New Roman', serif",
-  poster: "Impact, 'Arial Narrow Bold', 'Haettenschweiler', sans-serif",
-  mono: "ui-monospace, 'SF Mono', Menlo, monospace",
-  plain: "'Avenir Next', 'Segoe UI', system-ui, sans-serif",
-  slab: "Rockwell, 'Roboto Slab', 'Courier New', serif",
-};
 
 export interface StudioProduct {
   day: number;
@@ -25,10 +18,6 @@ export interface StudioProduct {
   heading: string;
   tagline: string;
   mission: string;
-  /** A dark accent; the canvas and tint are mixed from it, so text stays readable on both. */
-  accent: string;
-  spark: string;
-  font: keyof typeof FONTS;
   /** A lucide icon name. */
   icon: string;
   scenes?: SceneName[];
@@ -45,14 +34,27 @@ export interface StudioProduct {
   main: { first?: [label: string, value: string]; act: string; done: string; fields?: [label: string, value: string][] };
 }
 
-/** `share` of the accent on white, as a hex colour. */
-function mix(accent: string, share: number) {
-  return "#" + accent.slice(1).match(/.{2}/g)!.map((c) => Math.round(255 - (255 - parseInt(c, 16)) * share).toString(16).padStart(2, "0")).join("");
+const family = (name: FontName) => name[0].toUpperCase() + name.slice(1) + " App";
+
+/** The app's own colours and fonts. The fonts come from a pinned address and swap in; until then, and offline, the phone's own fonts show. */
+function theme(look: Look) {
+  const used = [...new Set([look.font, ...(look.text ? [look.text] : [])])];
+  const faces = used.flatMap((name) => {
+    const [pack, weights] = FONTS[name];
+    return weights.map((w) => `@font-face { font-family: "${family(name)}"; font-weight: ${w}; font-display: swap; src: url(https://cdn.jsdelivr.net/npm/@fontsource/${pack}@${FONT_VERSION}/files/${pack}-latin-${w}-normal.woff2) format("woff2"); }`);
+  });
+  const stack = (name?: FontName) => name ? `"${family(name)}", ${FONTS[name][2]}` : `"Avenir Next", "Segoe UI", system-ui, sans-serif`;
+  const dark = parseInt(look.panel.slice(1, 3), 16) + parseInt(look.panel.slice(3, 5), 16) * 2 + parseInt(look.panel.slice(5, 7), 16) < 512;
+  return `:root { color-scheme: ${dark ? "dark" : "light"}; --accent: ${look.accent}; --on: ${look.on}; --link: ${look.link ?? "var(--accent)"}; --canvas: ${look.canvas}; --panel: ${look.panel}; --tint: ${look.tint}; --ink: ${look.ink}; --muted: ${look.muted}; --spark: ${look.spark}; --display: ${stack(look.font)}; --text: ${stack(look.text)}; }\n${faces.join("\n")}\n`;
 }
 
 const KIT_NAMES = ["DAY", "G", "P", "T", "day", "gd", "left", "many", "none", "same", "who", "SendLink"];
 
 export function studioApp(p: StudioProduct): DailyBuild {
+  const look = LOOKS[p.id] ?? LOOKS["kiosk-till"]; // TEMP
+  if (!look) throw new Error(`${p.id} needs a page design in looks.ts`);
+  const picked = p.solidity.includes("uint256 pick) external view returns (Look memory");
+  const paged = picked || p.solidity.includes("uint256 back) external view returns (Look memory");
   const copy = "src/product/copy.ts";
   const css = "src/styles.css";
   const scenes = (p.scenes ?? []).map((name) => SCENES[name]).join("");
@@ -91,11 +93,12 @@ import { chain, publicClient } from "../lib/chain";
 import { ${[...KIT_NAMES.filter(uses), ...["Act", "Card", "Form"].filter(uses).map((t) => "type " + t), "type Ctx", "type Product", "type View"].join(", ")} } from "../studio/kit";
 ${p.scenes?.length ? `import { ${p.scenes.join(", ")} } from "../studio/scenes";\n` : ""}
 const address = ${p.contractName}Address[chain.id];
-const load = (user: Address) => publicClient.readContract({ address: address!, abi: ${p.contractName}Abi, functionName: "look", args: [user], authorizationList: undefined });
+const load = (user: Address${paged ? ", at: bigint" : ""}) => publicClient.readContract({ address: address!, abi: ${p.contractName}Abi, functionName: "look", args: [user${paged ? ", at" : ""}], authorizationList: undefined });
 type Data = Awaited<ReturnType<typeof load>>;
 ${body.trim()}
 
-export const product: Product<Data> = { address, abi: ${p.contractName}Abi, icon: ${p.icon}, load, sample, view,
+export const product: Product<Data> = { address, abi: ${p.contractName}Abi, icon: ${p.icon}, load, sample, view,${picked ? " picked: true," : ""}
+  layout: ${JSON.stringify(layoutOf(look.layout))},
   how: ${JSON.stringify(p.how, null, 2)} };
 `,
       "src/App.tsx": `import { product } from "./product/app";
@@ -105,7 +108,7 @@ export default function App() {
   return <Studio product={product} />;
 }
 `,
-      [css]: `:root { --accent: ${p.accent}; --canvas: ${mix(p.accent, 0.05)}; --tint: ${mix(p.accent, 0.14)}; --spark: ${p.spark}; --display: ${FONTS[p.font]}; }\n${KIT_CSS}${p.scenes?.length ? SCENE_CSS : ""}${p.css ?? ""}`,
+      [css]: `${theme(look)}${KIT_CSS}${p.scenes?.length ? SCENE_CSS : ""}${p.css ? p.css + "\n" : ""}${look.css}\n`,
       ...CONTEXT_FILE,
       [`contracts/${p.contractName}.sol`]: p.solidity,
       [`contracts/test/${p.contractName}.t.sol`]: custodyTests(p.contractName, { owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");`, ...p.safety }),
@@ -115,7 +118,7 @@ export default function App() {
       slot("name", "App name", p.name, "Replace only NAME with a short name for this app.", copy),
       slot("heading", "Main headline", p.heading, "Replace only HEADING with a short headline for the same app.", copy),
       slot("intro", "Intro line", p.tagline, "Replace only INTRO with one sentence for the same app. Keep what it says about money and rules true.", copy),
-      slot("accent", "Accent colour", p.accent, "Replace only --accent with a dark colour giving at least 4.5:1 against white, --canvas and --tint.", css),
+      slot("accent", "Accent colour", look.accent, "Replace only --accent with a colour giving at least 4.5:1 against --on, which is written on it" + (look.link ? "." : ", and against --canvas and --panel."), css),
     ],
     acceptance: [
       { name: "Visitors can see and share the app before it is live", needs: "local", steps: local },

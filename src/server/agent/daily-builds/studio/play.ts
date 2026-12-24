@@ -5,7 +5,7 @@ const lightsOff = studioApp({
   day: 43, id: "lights-off", quest: "play", level: 3, name: "Lights Off",
   heading: "Turn every light off.", tagline: "One board a day. Fewest taps takes the pot, and Celo checks every answer.",
   mission: "Ship a brain game where the smartest answer wins the pot.",
-  accent: "#3b2a78", spark: "#ffe14d", font: "poster", icon: "Lightbulb", contractName: "LightsOff", imports: 'import { useState } from "react";',
+  icon: "Lightbulb", contractName: "LightsOff", imports: 'import { useState } from "react";',
   how: ["Tapping a light flips it and the ones beside it. Practise for free.", "Pay 20 G$ to enter today’s board. All of it goes in the pot.", "Send your answer. Celo plays it back and checks every light is off.", "Fewest taps wins the whole pot. If two people tie, the first one to send it wins.", "If nobody solves a board, everyone gets their 20 G$ back."],
   css: `.lights { width: min(360px, 100%); padding: 16px; border-radius: 24px; background: #17132b; display: grid; gap: 12px; } .lights > div { display: grid; grid-template-columns: repeat(5, 1fr); gap: 9px; }
 .lights .bulb { aspect-ratio: 1; padding: 0; min-width: 0; border-radius: 14px; background: #2d2650; border: 0; transition: background .15s, box-shadow .15s, transform .1s; } .lights .bulb.lit { background: var(--spark); box-shadow: 0 0 22px #ffe14d99; } .lights .bulb:active { transform: scale(.92); }
@@ -15,13 +15,17 @@ const lightsOff = studioApp({
     error YouDidBetterBefore();
 
     struct Board { uint256 day; uint256 pot; uint256 players; uint256 best; address winner; bool paid; bool entered; }
-    struct Look { uint256 time; uint256 lights; bool entered; uint256 myBest; uint256 solved; Board[7] week; }
+    struct Look { uint256 time; uint256 pages; uint256 lights; bool entered; uint256 myBest; uint256 solved; Board[7] week; }
 
     uint256 public constant ENTRY = 20 ether;
     uint256 public solved;
+    /// The day this app opened.
+    uint256 public first;
     mapping(uint256 => Board) private boards;
     mapping(uint256 => mapping(address => bool)) public entered;
     mapping(uint256 => mapping(address => uint256)) public myBest;
+
+    function _begin() internal override { first = today(); }
 
     function today() public view returns (uint256) { return block.timestamp / 1 days; }
 
@@ -81,13 +85,15 @@ const lightsOff = studioApp({
         _give(me, board.pot);
     }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         uint256 day = today();
         v.time = block.timestamp;
         v.lights = lightsOn(day);
         v.entered = entered[day][user];
         v.myBest = myBest[day][user];
         v.solved = solved;
+        v.pages = (day - first) / 7 + 1;
+        day -= _min(back, v.pages - 1) * 7;
         for (uint256 i; i < 7; ++i) {
             v.week[i] = boards[day - i];
             v.week[i].day = day - i;
@@ -97,7 +103,7 @@ const lightsOff = studioApp({
 `),
   code: `
 const empty = { day: 20833n, pot: 0n, players: 0n, best: 0n, winner: P(2), paid: true, entered: false };
-const sample: Data = { time: T, lights: 0b0010001110110110111000100n, entered: true, myBest: 9n, solved: 214n, week: [{ ...empty, pot: G(460), players: 23n, best: 7n, paid: false }, { ...empty, day: 20832n, pot: G(380), players: 19n, best: 6n, winner: P(1), paid: false }, empty, empty, empty, empty, empty] };
+const sample: Data = { time: T, pages: 1n, lights: 0b0010001110110110111000100n, entered: true, myBest: 9n, solved: 214n, week: [{ ...empty, pot: G(460), players: 23n, best: 7n, paid: false }, { ...empty, day: 20832n, pot: G(380), players: 19n, best: 6n, winner: P(1), paid: false }, empty, empty, empty, empty, empty] };
 const flip = (lights: number, i: number) => {
   let out = lights ^ (1 << i);
   if (i % 5 > 0) out ^= 1 << (i - 1);
@@ -115,7 +121,7 @@ function Board({ start, send }: { start: number; send?: (taps: number) => void }
     <p role="status"><span>{lights ? many(count, "tap") : "All off in " + many(count, "tap") + "!"}</span>{!lights && send ? <button type="button" className="chip" onClick={() => send(taps)}>Send my answer</button> : count > 0 && <button type="button" className="chip" onClick={() => setTaps(0)}>Start again</button>}</p></div>;
 }
 
-function view({ d, me, now, go }: Ctx<Data>): View {
+function view({ d, me, now, back, go }: Ctx<Data>): View {
   const today = d.week[0], ends = (Number(today.day) + 1) * DAY;
   return {
     scene: <Board key={String(d.lights)} start={Number(d.lights)} send={d.entered ? (taps) => go({ label: "Send my answer", done: "Celo checked it: all off", method: "solve", args: () => [BigInt(taps)], say: "Celo will play your taps back and check every light." }) : undefined} />,
@@ -123,8 +129,8 @@ function view({ d, me, now, go }: Ctx<Data>): View {
     title: !d.entered ? "Think you can do it?" : d.myBest ? "Your best is " + many(d.myBest, "tap") : "You’re in. Solve it",
     text: !d.entered ? "Practise for free, then enter before you send your answer." : same(today.winner, me) && today.best ? "You’re winning. Can anyone beat you before the day ends?" : "Tap the board until it’s dark, then send your answer. You can improve it all day.",
     acts: [!d.entered && { label: "Enter today’s board", done: "You’re in the pot", method: "enter", spend: G(20) }],
-    list: { title: "This week", empty: "", cards: d.week.filter((b, i) => i === 0 || b.players > 0n).map((b, i) => ({ id: String(b.day), title: i ? day(Number(b.day) * DAY) : "Today", value: gd(b.pot), tag: b.best ? "Best: " + many(b.best, "tap") : "Not solved", tone: b.best ? "good" : undefined, note: b.best ? who(b.winner, me) : many(b.players, "player"),
-      acts: [i > 0 && b.best > 0n && same(b.winner, me) && !b.paid && { label: "Collect the pot", done: "The pot is yours", method: "collect", args: () => [b.day] }, i > 0 && !b.best && b.entered && { label: "Take my entry back", done: "Entry returned", method: "collect", args: () => [b.day] }] })) },
+    list: { title: back ? "Earlier boards" : "This week", empty: "", cards: d.week.filter((b, i) => (!back && !i) || b.players > 0n).map((b) => ({ b, i: back > 0 || b.day < today.day })).map(({ b, i }) => ({ id: String(b.day), title: i ? day(Number(b.day) * DAY) : "Today", value: gd(b.pot), tag: b.best ? "Best: " + many(b.best, "tap") : "Not solved", tone: b.best ? "good" : undefined, note: b.best ? who(b.winner, me) : many(b.players, "player"),
+      acts: [i && b.best > 0n && same(b.winner, me) && !b.paid && { label: "Collect the pot", done: "The pot is yours", method: "collect", args: () => [b.day] }, i && !b.best && b.entered && { label: "Take my entry back", done: "Entry returned", method: "collect", args: () => [b.day] }] })) },
   };
 }`,
   safety: {
@@ -141,24 +147,28 @@ const fiveToGo = studioApp({
   day: 44, id: "five-to-go", quest: "play", level: 2, name: "Five To Go",
   heading: "Five tiles. One total.", tagline: "A new number puzzle just for you every day. Free to play, and sponsors fill the prize.",
   mission: "Ship a daily puzzle that sponsors pay people to solve.",
-  accent: "#0b5563", spark: "#ff9a62", font: "slab", icon: "Calculator", contractName: "FiveToGo", imports: 'import { useState } from "react";',
+  icon: "Calculator", contractName: "FiveToGo", imports: 'import { useState } from "react";',
   how: ["You get 16 tiles and a target. Pick exactly five that add up to it.", "Your tiles are different from everyone else’s, so nobody can copy.", "Playing is free. Celo checks your five.", "Anyone can sponsor today’s prize. When the day ends it’s shared equally between everyone who solved.", "If a day has no solvers, its prize moves to the next one."],
-  css: `.sum { width: min(360px, 100%); display: grid; gap: 12px; } .sum .goal { display: flex; justify-content: space-between; align-items: baseline; background: var(--accent); color: #fff; border-radius: 18px; padding: 10px 18px; } .sum .goal b { font: 800 2.4rem var(--display); }
-.sum .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; } .sum .tiles button { min-width: 0; padding: 0; aspect-ratio: 1.25; border-radius: 16px; background: #fff; color: #17151c; font: 800 1.35rem var(--display); box-shadow: 0 4px 0 #0002; transition: transform .12s; } .sum .tiles .up { background: var(--spark); transform: translateY(4px); box-shadow: none; }`,
+  css: `.sum { width: min(360px, 100%); display: grid; gap: 12px; } .sum .goal { display: flex; justify-content: space-between; align-items: baseline; background: var(--accent); color: var(--on); border-radius: 18px; padding: 10px 18px; } .sum .goal b { font: 800 2.4rem var(--display); }
+.sum .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 9px; } .sum .tiles button { min-width: 0; padding: 0; aspect-ratio: 1.25; border-radius: 16px; background: var(--panel); color: #17151c; font: 800 1.35rem var(--display); box-shadow: 0 4px 0 #0002; transition: transform .12s; } .sum .tiles .up { background: var(--spark); transform: translateY(4px); box-shadow: none; }`,
   solidity: studio("FiveToGo", `
     error PickExactlyFive();
     error ThatIsNotTheTotal();
 
     struct Past { uint256 day; uint256 prize; uint256 solvers; bool canCollect; }
-    struct Look { uint256 time; uint256[16] tiles; uint256 target; bool solvedToday; uint256 streak; uint256 solves; uint256 sponsored; Past[7] week; }
+    struct Look { uint256 time; uint256 pages; uint256[16] tiles; uint256 target; bool solvedToday; uint256 streak; uint256 solves; uint256 sponsored; Past[7] week; }
 
     uint256 public solves;
+    /// The day this app opened.
+    uint256 public first;
     uint256 public sponsored;
     mapping(uint256 => uint256) public prizeOf;
     mapping(uint256 => uint256) public solversOf;
     mapping(uint256 => mapping(address => bool)) public solved;
     mapping(uint256 => mapping(address => bool)) public collected;
     mapping(address => uint256) public streakOf;
+
+    function _begin() internal override { first = today(); }
 
     function today() public view returns (uint256) { return block.timestamp / 1 days; }
 
@@ -207,7 +217,7 @@ const fiveToGo = studioApp({
 
     function _owed(uint256 day, address who) private view returns (bool) { return solved[day][who] && !collected[day][who] && prizeOf[day] != 0; }
 
-    function look(address user) external view returns (Look memory v) {
+    function look(address user, uint256 back) external view returns (Look memory v) {
         uint256 day = today();
         v.time = block.timestamp;
         (v.tiles, v.target) = puzzle(user, day);
@@ -215,12 +225,14 @@ const fiveToGo = studioApp({
         v.streak = solved[day][user] || solved[day - 1][user] ? streakOf[user] : 0;
         v.solves = solves;
         v.sponsored = sponsored;
-        for (uint256 i; i < 7; ++i) v.week[i] = Past(day - i, prizeOf[day - i], solversOf[day - i], i != 0 && _owed(day - i, user));
+        v.pages = (day - first) / 7 + 1;
+        day -= _min(back, v.pages - 1) * 7;
+        for (uint256 i; i < 7; ++i) v.week[i] = Past(day - i, prizeOf[day - i], solversOf[day - i], day - i != today() && _owed(day - i, user));
     }
 `),
   code: `
 const quiet = { day: 20830n, prize: 0n, solvers: 0n, canCollect: false };
-const sample: Data = { time: T, tiles: [12n, 7n, 31n, 44n, 9n, 23n, 18n, 5n, 36n, 14n, 27n, 41n, 8n, 19n, 33n, 22n], target: 113n, solvedToday: false, streak: 4n, solves: 366n, sponsored: G(9400), week: [{ day: 20833n, prize: G(1500), solvers: 31n, canCollect: false }, { day: 20832n, prize: G(1200), solvers: 40n, canCollect: true }, quiet, quiet, quiet, quiet, quiet] };
+const sample: Data = { time: T, pages: 1n, tiles: [12n, 7n, 31n, 44n, 9n, 23n, 18n, 5n, 36n, 14n, 27n, 41n, 8n, 19n, 33n, 22n], target: 113n, solvedToday: false, streak: 4n, solves: 366n, sponsored: G(9400), week: [{ day: 20833n, prize: G(1500), solvers: 31n, canCollect: false }, { day: 20832n, prize: G(1200), solvers: 40n, canCollect: true }, quiet, quiet, quiet, quiet, quiet] };
 
 function Tiles({ tiles, target, done, send }: { tiles: readonly bigint[]; target: number; done: boolean; send: (picks: number) => void }) {
   const [picks, setPicks] = useState(0);
@@ -230,14 +242,14 @@ function Tiles({ tiles, target, done, send }: { tiles: readonly bigint[]; target
     {hit && !done && <button type="button" className="first" onClick={() => send(picks)}>That’s it. Send my five</button>}</div>;
 }
 
-function view({ d, now, go }: Ctx<Data>): View {
+function view({ d, back, now, go }: Ctx<Data>): View {
   const ends = (Number(d.week[0].day) + 1) * DAY;
   return {
     scene: <Tiles key={d.tiles.join()} tiles={d.tiles} target={Number(d.target)} done={d.solvedToday} send={(picks) => go({ label: "Send my five", done: "Solved", method: "solve", args: () => [BigInt(picks)] })} />,
     stats: [["Today’s prize", gd(d.week[0].prize)], ["Solved today", String(d.week[0].solvers)], ["Days in a row", String(d.streak)]],
     title: d.solvedToday ? "Solved. See you tomorrow" : "Your puzzle for today", text: d.solvedToday ? "Your share is ready when the day ends, in " + left(ends, now) + "." : "Pick five tiles that add up to the target. New tiles in " + left(ends, now) + ".",
     acts: [{ label: "Sponsor today’s prize", done: "Thank you, sponsor", method: "sponsor", fields: [{ key: "amount", label: "Amount (G$)", kind: "gd", hint: "500" }], args: (f) => [f.gd("amount")], spend: (f) => f.gd("amount"), say: "It’s shared equally between everyone who solves today." }],
-    list: { title: "Prizes this week", empty: "No prizes yet. Sponsor the first one.", cards: d.week.filter((p, i) => p.prize > 0n && i > 0).map((p) => ({ id: String(p.day), title: day(Number(p.day) * DAY), value: gd(p.prize), note: many(p.solvers, "solver") + (p.solvers ? ", " + gd(p.prize / p.solvers) + " each" : ""),
+    list: { title: back ? "Earlier prizes" : "Prizes this week", empty: "No prizes yet. Sponsor the first one.", cards: d.week.filter((p, i) => p.prize > 0n && (back > 0 || i > 0)).map((p) => ({ id: String(p.day), title: day(Number(p.day) * DAY), value: gd(p.prize), note: many(p.solvers, "solver") + (p.solvers ? ", " + gd(p.prize / p.solvers) + " each" : ""),
       acts: [p.canCollect && { label: "Collect my share", done: "Share collected", method: "collect", args: () => [p.day] }, !p.solvers && { label: "Move it to today", done: "Prize moved to today", method: "moveOn", args: () => [p.day] }] })) },
   };
 }`,
@@ -255,21 +267,25 @@ const fourUp = studioApp({
   day: 45, id: "four-up", quest: "play", level: 3, name: "Four Up",
   heading: "Drop. Block. Win.", tagline: "Four in a row for two. Both put in the same, and the winner takes both.",
   mission: "Ship a two player game with a real referee.",
-  accent: "#1c3fae", spark: "#ffd43b", font: "round", icon: "CircleDot", scenes: ["Cells"], contractName: "FourUp",
+  icon: "CircleDot", scenes: ["Cells"], contractName: "FourUp",
   how: ["Start a game and choose what each player puts in.", "Whoever joins puts in the same and plays first.", "Tap a column to drop a disc. Four in a line wins, any direction.", "You have a day for each move. Run out of time and the other player can claim the win.", "A full board with no winner gives both players their G$ back."],
   css: `.scene .cells.round { background: var(--accent); padding: 12px; border-radius: 22px; max-width: 400px !important; } .cells.round button { background: #0e2470; } .cells.round .on { background: #ff6b6b; } .cells.round .spark { background: var(--spark); }`,
   solidity: studio("FourUp", `
     error ColumnIsFull();
     error NotYourTurn();
+    error FinishAGameFirst();
 
     struct Game { uint256 id; address one; address two; uint256 stake; uint256 a; uint256 b; uint256 moves; uint256 deadline; address winner; uint8 state; }
-    struct Look { uint256 time; uint256 games; uint256 played; uint256 wins; uint256 atStake; Game[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 games; uint256 played; uint256 wins; uint256 atStake; Game[] yours; Game[] list; }
 
     uint256 public played;
     Game[] private games;
     mapping(address => uint256) public winsOf;
+    /// The games a person is still in, six at most.
+    mapping(address => uint256[]) private playing;
 
     function startGame(uint256 stake) external nonReentrant {
+        _sit(_msgSender(), games.length);
         games.push(Game(games.length, _msgSender(), address(0), stake, 0, 0, 0, 0, address(0), 0));
         _take(stake);
     }
@@ -278,12 +294,14 @@ const fourUp = studioApp({
         Game storage game = _game(id, 0);
         if (game.one != _msgSender()) revert NotForThisWallet();
         game.state = 3;
+        _stand(game.one, id);
         _give(game.one, game.stake);
     }
 
     function joinGame(uint256 id, uint256 stake) external nonReentrant {
         Game storage game = _game(id, 0);
         if (game.one == _msgSender() || stake != game.stake) revert CheckTheDetails();
+        _sit(_msgSender(), id);
         (game.two, game.state, game.deadline) = (_msgSender(), 1, block.timestamp + 1 days);
         _take(stake);
     }
@@ -306,17 +324,19 @@ const fourUp = studioApp({
         else if (game.moves == 42) {
             game.state = 2;
             ++played;
+            _stand(game.one, id);
+            _stand(game.two, id);
             _give(game.one, game.stake);
             _give(game.two, game.stake);
         }
     }
 
+    /// Either player can end it once the clock runs out. The one who was waiting wins.
     function claimTime(uint256 id) external nonReentrant {
         Game storage game = _game(id, 1);
-        address waiting = game.moves % 2 == 0 ? game.one : game.two;
-        if (_msgSender() != waiting) revert NotForThisWallet();
+        if (_msgSender() != game.one && _msgSender() != game.two) revert NotForThisWallet();
         if (block.timestamp <= game.deadline) revert NotOpenRightNow();
-        _finish(game, waiting);
+        _finish(game, game.moves % 2 == 0 ? game.one : game.two);
     }
 
     function _game(uint256 id, uint8 state) private view returns (Game storage game) {
@@ -326,9 +346,21 @@ const fourUp = studioApp({
 
     function _finish(Game storage game, address winner) private {
         (game.winner, game.state) = (winner, 2);
+        _stand(game.one, game.id);
+        _stand(game.two, game.id);
         ++winsOf[winner];
         ++played;
         _give(winner, game.stake * 2);
+    }
+
+    function _sit(address who, uint256 id) private {
+        if (playing[who].length == 6) revert FinishAGameFirst();
+        playing[who].push(id);
+    }
+
+    function _stand(address who, uint256 id) private {
+        uint256[] storage ids = playing[who];
+        for (uint256 i; i < ids.length; ++i) if (ids[i] == id) { ids[i] = ids[ids.length - 1]; ids.pop(); return; }
     }
 
     function _line(uint256 discs) private pure returns (bool) {
@@ -341,28 +373,21 @@ const fourUp = studioApp({
         return false;
     }
 
-    /// The person's own games first, then the newest.
-    function look(address user) external view returns (Look memory v) {
-        uint256 from = games.length > 40 ? games.length - 40 : 0;
-        uint256 size = _min(games.length - from, 12);
-        v = Look(block.timestamp, games.length, played, winsOf[user], held, new Game[](size));
-        uint256 at;
-        for (uint256 pass; pass < 2; ++pass) {
-            for (uint256 i = games.length; i > from && at < size; --i) {
-                Game storage game = games[i - 1];
-                bool mine = game.state < 2 && user != address(0) && (game.one == user || game.two == user);
-                if (mine == (pass == 0)) v.list[at++] = game;
-            }
-        }
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(games.length, back, 12);
+        v = Look(block.timestamp, _pages(games.length, 12), games.length, played, winsOf[user], held, new Game[](playing[user].length), new Game[](size));
+        for (uint256 i; i < v.yours.length; ++i) v.yours[i] = games[playing[user][i]];
+        for (uint256 i; i < size; ++i) v.list[i] = games[top - 1 - i];
     }
 `),
   code: `
-const sample: Data = { time: T, games: 58n, played: 51n, wins: 6n, atStake: G(1400), list: [
-  { id: 57n, one: P(2), two: P(1), stake: G(100), a: (1n << 21n) | (1n << 22n) | (1n << 14n) | (1n << 29n), b: (1n << 28n) | (1n << 23n) | (1n << 15n) | (1n << 35n), moves: 8n, deadline: T + 60000n, winner: P(1), state: 1 },
+const sample: Data = { time: T, pages: 1n, games: 58n, played: 51n, wins: 6n, atStake: G(1400), yours: [
+  { id: 57n, one: P(2), two: P(1), stake: G(100), a: (1n << 21n) | (1n << 22n) | (1n << 14n) | (1n << 29n), b: (1n << 28n) | (1n << 23n) | (1n << 15n) | (1n << 35n), moves: 8n, deadline: T + 60000n, winner: P(1), state: 1 }], list: [
   { id: 56n, one: P(3), two: P(3), stake: G(250), a: 0n, b: 0n, moves: 0n, deadline: 0n, winner: P(3), state: 0 }, { id: 55n, one: P(4), two: P(5), stake: G(50), a: 0n, b: 0n, moves: 19n, deadline: 0n, winner: P(5), state: 2 }] };
 
 function view({ d, me, now, go }: Ctx<Data>): View {
-  const game = d.list.find((g) => g.state === 1 && (same(g.one, me) || same(g.two, me))) ?? d.list.find((g) => g.state === 0 && same(g.one, me)) ?? d.list.find((g) => g.state === 1);
+  const moves = (g: Data["list"][number]) => g.state === 1 && (same(g.moves % 2n === 0n ? g.two : g.one, me) || now > Number(g.deadline));
+  const game = d.yours.find(moves) ?? d.yours.find((g) => g.state === 1) ?? d.yours[0] ?? d.list.find((g) => g.state === 1);
   const mover = game && (game.moves % 2n === 0n ? game.two : game.one), playing = game?.state === 1, inIt = game && (same(game.one, me) || same(game.two, me)), turn = playing && same(mover, me), late = playing && now > Number(game.deadline);
   return {
     scene: <Cells round cols={7} onPick={turn && !late ? (i) => go({ label: "Drop in column " + (i % 7 + 1), done: "Dropped", method: "drop", args: () => [game.id, BigInt(i % 7)], quick: true }) : undefined}
@@ -370,9 +395,10 @@ function view({ d, me, now, go }: Ctx<Data>): View {
     stats: [["In play", gd(d.atStake)], ["Games played", String(d.played)], ["You’ve won", String(d.wins)]],
     title: !game || !inIt ? "Start a game" : !playing ? "Waiting for a player" : late ? (turn ? "Your time ran out" : "They ran out of time") : turn ? "Your move" : "Their move",
     text: !game || !inIt ? (game ? "Watching a live game above. Start your own or join one below." : "Pick what each player puts in. Winner takes both.") : !playing ? "Send the link to someone you can beat." : late ? "The other player can claim the win." : (same(game.one, me) ? "You’re red. " : "You’re yellow. ") + left(game.deadline, now) + (turn ? " to drop your disc." : " for them to play."),
-    acts: [playing && inIt && late && !turn && { label: "Claim the win", done: "You win", method: "claimTime", args: () => [game.id] }, !inIt && { label: "Start a game", done: "Game open. Send the link", method: "startGame", fields: [{ key: "stake", label: "Each player puts in (G$)", kind: "gd", hint: "50" }], args: (f) => [f.gd("stake")], spend: (f) => f.gd("stake") }, inIt && game.state === 0 && { label: "Cancel and get my G$ back", done: "Game cancelled", method: "cancelGame", args: () => [game.id] }],
+    acts: [playing && inIt && late && { label: turn ? "Give them the win" : "Claim the win", done: turn ? "Game over" : "You win", method: "claimTime", args: () => [game.id] }, d.yours.length < 6 && !(turn && !late) && { label: "Start a game", done: "Game open. Send the link", method: "startGame", fields: [{ key: "stake", label: "Each player puts in (G$)", kind: "gd", hint: "50" }], args: (f) => [f.gd("stake")], spend: (f) => f.gd("stake") }, inIt && game.state === 0 && { label: "Cancel and get my G$ back", done: "Game cancelled", method: "cancelGame", args: () => [game.id] }],
+    extra: d.yours.length > 1 && <p className="small">You’re in {d.yours.length} games. The one that needs you shows first.</p>,
     list: { title: "Games", empty: "No games yet. Start the first one.", cards: d.list.filter((g) => g.state !== 3).map((g) => ({ id: String(g.id), title: g.state === 0 ? who(g.one, me) + " wants to play" : who(g.one, me) + " v " + who(g.two, me), value: gd(g.stake * 2n), tag: ["Open", "Playing", "Finished"][g.state], tone: g.state === 0 ? "good" : undefined, note: g.state === 2 ? (none(g.winner) ? "Draw" : who(g.winner, me) + " won") : many(g.moves, "move"),
-      acts: [g.state === 0 && !same(g.one, me) && !(inIt && playing) && { label: "Join for " + gd(g.stake), done: "You’re in. You go first", method: "joinGame", args: () => [g.id, g.stake], spend: g.stake }] })) },
+      acts: [g.state === 0 && !same(g.one, me) && d.yours.length < 6 && { label: "Join for " + gd(g.stake), done: "You’re in. You go first", method: "joinGame", args: () => [g.id, g.stake], spend: g.stake }, g.state === 0 && same(g.one, me) && g.id !== game?.id && { label: "Cancel", done: "Game cancelled", method: "cancelGame", args: () => [g.id] }] })) },
   };
 }`,
   safety: {
@@ -389,10 +415,10 @@ const noughtsCup = studioApp({
   day: 46, id: "noughts-cup", quest: "play", level: 3, name: "Noughts Cup",
   heading: "Four enter. One lifts it.", tagline: "Two semi finals and a final of noughts and crosses, with a prize for first and second.",
   mission: "Ship a knockout cup that runs itself.",
-  accent: "#7a1f5c", spark: "#ffd166", font: "poster", icon: "Trophy", scenes: ["Cells"], contractName: "NoughtsCup",
+  icon: "Trophy", scenes: ["Cells"], contractName: "NoughtsCup",
   how: ["Open a cup and choose the entry. Four players fill it.", "The first and second to join play one semi final, the third and fourth play the other.", "A draw sends O through, because X gets to start.", "You have a day for each move, or your opponent goes through.", "The champion takes 70% of the entries and the runner-up takes 30%."],
-  css: `.cup { width: min(420px, 100%); display: grid; gap: 14px; justify-items: center; } .cup .tree { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .cup .tree > :last-child { grid-column: 1 / -1; width: 62%; justify-self: center; background: var(--accent); color: #fff; }
-.cup .tie { background: #fff; border-radius: 14px; padding: 9px 12px; font-size: .86rem; display: grid; gap: 2px; } .cup .tie b { font: 700 .95rem var(--display); } .cup .tie .out { opacity: .45; text-decoration: line-through; } .cup .cells { max-width: 210px !important; } .cup .cells button { font: 800 2rem var(--display); }`,
+  css: `.cup { width: min(420px, 100%); display: grid; gap: 14px; justify-items: center; } .cup .tree { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .cup .tree > :last-child { grid-column: 1 / -1; width: 62%; justify-self: center; background: var(--accent); color: var(--on); }
+.cup .tie { background: var(--panel); border-radius: 14px; padding: 9px 12px; font-size: .86rem; display: grid; gap: 2px; } .cup .tie b { font: 700 .95rem var(--display); } .cup .tie .out { opacity: .45; text-decoration: line-through; } .cup .cells { max-width: 210px !important; } .cup .cells button { font: 800 2rem var(--display); }`,
   solidity: studio("NoughtsCup", `
     error NotYourTurn();
     error SquareIsTaken();
@@ -535,9 +561,9 @@ const threeLanes = studioApp({
   day: 47, id: "three-lanes", quest: "play", level: 3, name: "Three Lanes",
   heading: "Any NFT can fight.", tagline: "Bring the NFT you made last week, split ten power over three lanes, and outguess someone.",
   mission: "Ship an arena where people’s NFTs from other apps can fight.",
-  accent: "#7c2410", spark: "#ffb84d", font: "poster", icon: "Swords", contractName: "ThreeLanes", imports: 'import { encodePacked, keccak256, toHex, type Hex } from "viem";',
+  icon: "Swords", contractName: "ThreeLanes", imports: 'import { encodePacked, keccak256, toHex, type Hex } from "viem";',
   how: ["Take a free fighter, or bring any NFT you own on Celo.", "Split 10 power over left, middle and right. Your split is sealed until the fight is on.", "Someone answers with their own split. Then you open yours.", "Win two lanes to win. If it’s level, the one who answered wins.", "Every fighter has one strong lane, worth one extra power.", "Open your split on the same phone, within a day, or the other side wins. No G$ is ever at stake."],
-  css: `.arena { width: min(420px, 100%); display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; justify-items: center; } .arena .vs { font: 800 1.6rem var(--display); color: var(--accent); } .fighter { width: 100%; max-width: 150px; } .art .fighter { width: 52px; }
+  css: `.arena { width: min(420px, 100%); display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; justify-items: center; } .arena .vs { font: 800 1.6rem var(--display); color: var(--link); } .fighter { width: 100%; max-width: 150px; } .art .fighter { width: 52px; }
 .arena .lanes { grid-column: 1 / -1; width: 100%; display: grid; gap: 7px; } .arena .lane { display: grid; grid-template-columns: 1fr 74px 1fr; align-items: center; gap: 8px; text-align: center; font-weight: 700; } .arena .lane i { height: 16px; border-radius: 9px; background: var(--accent); justify-self: end; } .arena .lane i:last-child { justify-self: start; background: var(--spark); }`,
   solidity: studioNft("ThreeLanes", "Three Lanes Fighter", "LANES", `
     error SplitTenPower();
@@ -545,7 +571,7 @@ const threeLanes = studioApp({
 
     struct Fighter { address nft; uint256 id; }
     struct Fight { uint256 id; address one; Fighter red; bytes32 seal; address two; Fighter gold; uint8[3] redPower; uint8[3] goldPower; uint256 deadline; uint8 state; address winner; }
-    struct Look { uint256 time; uint256 fights; uint256 fighters; Fighter mine; bool ready; uint256 strong; uint256 wins; Fight[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 fights; uint256 fighters; Fighter mine; bool ready; uint256 strong; uint256 wins; Fight[] list; }
 
     uint256 public bouts;
     Fight[] private fights;
@@ -626,19 +652,19 @@ const threeLanes = studioApp({
         return _art("Three Lanes", string.concat("Fighter ", id.toString()), "#7c2410", id);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(fights.length, 12);
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(fights.length, back, 12);
         Fighter memory mine = chosen[user];
         bool ready;
         if (mine.nft != address(0)) try ERC721(mine.nft).ownerOf(mine.id) returns (address owner) { ready = owner == user; } catch {}
-        v = Look(block.timestamp, bouts, minted, mine, ready, strongLane(mine.nft, mine.id), winsOf[user], new Fight[](size));
-        for (uint256 i; i < size; ++i) v.list[i] = fights[fights.length - 1 - i];
+        v = Look(block.timestamp, _pages(fights.length, 12), bouts, minted, mine, ready, strongLane(mine.nft, mine.id), winsOf[user], new Fight[](size));
+        for (uint256 i; i < size; ++i) v.list[i] = fights[top - 1 - i];
     }
 `),
   code: `
 const NOBODY = "0x" + "0".repeat(40) as Address, SEAL = "0x" + "1".repeat(64) as Hex;
 const LANES = ["Left", "Middle", "Right"];
-const sample: Data = { time: T, fights: 73n, fighters: 41n, mine: { nft: P(7), id: 12n }, ready: true, strong: 1n, wins: 9n, list: [
+const sample: Data = { time: T, pages: 1n, fights: 73n, fighters: 41n, mine: { nft: P(7), id: 12n }, ready: true, strong: 1n, wins: 9n, list: [
   { id: 72n, one: P(1), red: { nft: P(7), id: 12n }, seal: SEAL, two: P(2), gold: { nft: P(8), id: 5n }, redPower: [3, 6, 1], goldPower: [4, 4, 2], deadline: T, state: 2, winner: P(2) }, { id: 71n, one: P(3), red: { nft: P(7), id: 31n }, seal: SEAL, two: NOBODY, gold: { nft: NOBODY, id: 0n }, redPower: [0, 0, 0], goldPower: [0, 0, 0], deadline: 0n, state: 0, winner: NOBODY }] };
 const seedOf = (f: { nft: string; id: bigint }) => (parseInt(f.nft.slice(2, 8), 16) + Number(f.id % 1000n) * 7919) % 9973;
 /** The sealed split stays on this phone until its owner opens it. */
@@ -660,6 +686,7 @@ function view({ d, me, now }: Ctx<Data>): View {
   const mineSealed = d.list.find((f) => f.state === 1 && same(f.one, me)), last = mineSealed ?? d.list.find((f) => f.state === 2) ?? d.list[0], shown = last?.state === 2;
   const lanes = (f: { int: (k: string) => bigint }) => { const power = [0, 1, 2].map((i) => Number(f.int("lane" + i))) as [number, number, number]; if (power[0] + power[1] + power[2] !== 10) throw new Error("Your three numbers need to add up to 10."); return power; };
   const fields = LANES.map((label, i) => ({ key: "lane" + i, label: label + (Number(d.strong) === i ? " (your strong lane, +1)" : ""), kind: "number" as const, start: ["3", "4", "3"][i] }));
+  const reveal = (f: Data["list"][number]): Act => ({ label: "Open my split", done: "The lanes are open", method: "openSeal", args: () => { const mine = saved(me, f.seal); if (!mine) throw new Error("You sealed this on another phone. Open it there."); return [f.id, mine.power, mine.salt]; } });
   const bring: Act = { label: "Bring another NFT", done: "Your NFT is ready to fight", method: "bringFighter", say: "On the NFT’s page, copy the address it lives at and its number.", fields: [{ key: "nft", label: "Where it lives (starts with 0x)", kind: "address" }, { key: "id", label: "Its number", kind: "number", hint: "1" }], args: (f) => [f.address("nft"), f.int("id")] };
   return {
     scene: <div className="arena"><Fighter seed={seedOf(last?.red ?? { nft: P(3), id: 1n })} /><span className="vs">VS</span><Fighter back seed={last && !none(last.two) ? seedOf(last.gold) : 4} />
@@ -667,10 +694,10 @@ function view({ d, me, now }: Ctx<Data>): View {
     stats: [["Fights", String(d.fights)], ["Free fighters", String(d.fighters)], ["You’ve won", String(d.wins)]],
     title: !d.ready ? "Get your fighter" : mineSealed ? "Open your split" : "You’re ready", text: !d.ready ? "Take a free one, or bring an NFT you made in another app." : mineSealed ? "They answered. Open yours before " + left(mineSealed.deadline, now) + " runs out." : "Seal a split and wait for an answer, or answer someone below. Your strong lane is " + LANES[Number(d.strong)].toLowerCase() + ".",
     acts: [!d.ready && { label: "Get a free fighter", done: "Your fighter is ready", method: "getFighter" },
-      mineSealed && { label: "Open my split", done: "The lanes are open", method: "openSeal", args: () => { const mine = saved(me, mineSealed.seal); if (!mine) throw new Error("You sealed this on another phone. Open it there."); return [mineSealed.id, mine.power, mine.salt]; } },
+      mineSealed && reveal(mineSealed),
       d.ready && !mineSealed && { label: "Seal a fight", done: "Sealed. Send the link", method: "sealFight", say: "Split 10 power. Nobody sees it until you open it on this phone.", fields, args: (f) => { const power = lanes(f), salt = toHex(crypto.getRandomValues(new Uint8Array(32))), seal = keccak256(encodePacked(["uint8", "uint8", "uint8", "bytes32", "address"], [...power, salt, me])); localStorage.setItem(spot(me, seal), JSON.stringify({ power, salt })); return [seal]; } }, bring],
     list: { title: "Fights", empty: "The arena is quiet. Seal the first fight.", cards: d.list.filter((f) => f.state !== 3).map((f) => ({ id: String(f.id), title: f.state ? who(f.one, me) + " v " + who(f.two, me) : who(f.one, me) + " is waiting", art: <Fighter seed={seedOf(f.red)} />, tag: ["Open", "Opening", "Done"][f.state], tone: f.state === 0 ? "good" : undefined, note: f.state === 2 ? who(f.winner, me) + " won" : f.state === 1 ? left(f.deadline, now) + " left" : "Split sealed",
-      acts: [f.state === 0 && !same(f.one, me) && d.ready && { label: "Answer", done: "Answered. They open next", method: "answerFight", fields, args: (form) => [f.id, lanes(form)] }, f.state === 0 && same(f.one, me) && { label: "Take it back", done: "Fight taken back", method: "callTime", args: () => [f.id] }, f.state === 1 && now > Number(f.deadline) && { label: "Call time", done: "Time called", method: "callTime", args: () => [f.id] }] })) },
+      acts: [f.state === 0 && !same(f.one, me) && d.ready && { label: "Answer", done: "Answered. They open next", method: "answerFight", fields, args: (form) => [f.id, lanes(form)] }, f.state === 0 && same(f.one, me) && { label: "Take it back", done: "Fight taken back", method: "callTime", args: () => [f.id] }, f.state === 1 && same(f.one, me) && f.id !== mineSealed?.id && reveal(f), f.state === 1 && now > Number(f.deadline) && { label: "Call time", done: "Time called", method: "callTime", args: () => [f.id] }] })) },
   };
 }`,
   safety: {
@@ -688,15 +715,15 @@ const quickFire = studioApp({
   day: 48, id: "quick-fire", quest: "play", level: 3, name: "Quick Fire",
   heading: "Know it? Tap it.", tagline: "Host a live quiz. Put up a prize, and everyone who gets it right shares it.",
   mission: "Ship a live quiz where the host can’t change the answer.",
-  accent: "#5b1a8b", spark: "#5ef0c0", font: "round", icon: "Zap", contractName: "QuickFire", imports: 'import { encodePacked, keccak256, toHex, type Hex } from "viem";',
+  icon: "Zap", contractName: "QuickFire", imports: 'import { encodePacked, keccak256, toHex, type Hex } from "viem";',
   how: ["Anyone can host. Write a question, four answers and a prize.", "The right answer is sealed before anyone plays, so the host can’t change it.", "Everyone taps one answer before the clock runs out.", "The host opens the answer, and everyone who was right shares the prize.", "If the host doesn’t open it within a day, everyone who answered shares the prize."],
-  css: `.quiz { width: min(420px, 100%); display: grid; gap: 12px; } .quiz .ask { background: var(--accent); color: #fff; border-radius: 22px; padding: 20px; min-height: 104px; display: grid; align-content: center; font: 800 1.35rem/1.2 var(--display); overflow-wrap: anywhere; } .quiz .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
+  css: `.quiz { width: min(420px, 100%); display: grid; gap: 12px; } .quiz .ask { background: var(--accent); color: var(--on); border-radius: 22px; padding: 20px; min-height: 104px; display: grid; align-content: center; font: 800 1.35rem/1.2 var(--display); overflow-wrap: anywhere; } .quiz .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; }
 .quiz button { min-width: 0; min-height: 74px; border-radius: 18px; color: #17151c; font-weight: 750; padding: 10px; display: grid; align-content: center; overflow-wrap: anywhere; white-space: normal; } .quiz button small { font-weight: 600; } .quiz button:disabled { opacity: 1; cursor: default; } .quiz .c0 { background: #ffb3ba; } .quiz .c1 { background: #ffe08a; } .quiz .c2 { background: #a7e8bd; } .quiz .c3 { background: #a9d3ff; } .quiz .picked { outline: 4px solid var(--accent); outline-offset: -4px; } .quiz .wrong { opacity: .35 !important; }`,
   solidity: studio("QuickFire", `
     error ThatIsNotWhatYouSealed();
 
     struct Question { uint256 id; address host; string text; string[4] options; bytes32 seal; uint256 closes; uint256 prize; uint256[4] counts; uint256 answers; uint8 right; uint8 mine; bool collected; }
-    struct Look { uint256 time; uint256 asked; uint256 paid; uint256 points; Question[] list; }
+    struct Look { uint256 time; uint256 pages; uint256 asked; uint256 paid; uint256 points; Question[] list; }
 
     /// right: 0 to 3 once opened, 4 while sealed, 5 when the prize went back. mine: 0 for no answer, else the answer plus one.
     uint256 public paid;
@@ -764,11 +791,11 @@ const quickFire = studioApp({
         _give(q.host, q.prize);
     }
 
-    function look(address user) external view returns (Look memory v) {
-        uint256 size = _min(questions.length, 8);
-        v = Look(block.timestamp, questions.length, paid, pointsOf[user], new Question[](size));
+    function look(address user, uint256 back) external view returns (Look memory v) {
+        (uint256 top, uint256 size) = _page(questions.length, back, 8);
+        v = Look(block.timestamp, _pages(questions.length, 8), questions.length, paid, pointsOf[user], new Question[](size));
         for (uint256 i; i < size; ++i) {
-            uint256 id = questions.length - 1 - i;
+            uint256 id = top - 1 - i;
             v.list[i] = questions[id];
             v.list[i].mine = picked[id][user];
             v.list[i].collected = collected[id][user];
@@ -777,13 +804,13 @@ const quickFire = studioApp({
 `),
   code: `
 const SEAL = "0x" + "1".repeat(64) as Hex;
-const sample: Data = { time: T, asked: 37n, paid: G(18200), points: 5n, list: [{ id: 36n, host: P(2), text: "Which city is called the Coal City?", options: ["Enugu", "Jos", "Kano", "Ibadan"], seal: SEAL, closes: T + 95n, prize: G(1000), counts: [6n, 2n, 0n, 1n], answers: 9n, right: 4, mine: 0, collected: false },
+const sample: Data = { time: T, pages: 1n, asked: 37n, paid: G(18200), points: 5n, list: [{ id: 36n, host: P(2), text: "Which city is called the Coal City?", options: ["Enugu", "Jos", "Kano", "Ibadan"], seal: SEAL, closes: T + 95n, prize: G(1000), counts: [6n, 2n, 0n, 1n], answers: 9n, right: 4, mine: 0, collected: false },
   { id: 35n, host: P(3), text: "What does CPU stand for?", options: ["Central processing unit", "Core power unit", "Computer pass unit", "Control print unit"], seal: SEAL, closes: T - 900n, prize: G(500), counts: [7n, 1n, 1n, 0n], answers: 9n, right: 0, mine: 1, collected: false }] };
 /** The host's sealed answer stays on this phone until they open it. */
 const spot = (me: string, seal: string) => "quick-fire:" + address + ":" + me.toLowerCase() + ":" + seal;
 const saved = (me: string, seal: string): { right: number; salt: Hex } | undefined => { try { return JSON.parse(localStorage.getItem(spot(me, seal)) ?? "") as never; } catch { return undefined; } };
 
-function view({ d, me, now, go }: Ctx<Data>): View {
+function view({ d, me, now, back, go }: Ctx<Data>): View {
   const q = d.list[0], open = q && now < Number(q.closes), host = q && same(q.host, me), opened = q && q.right < 4, quiet = q && q.right === 4 && now >= Number(q.closes) + DAY;
   const share = (x: Data["list"][number]) => x.collected || !x.mine ? 0n : x.right < 4 ? (x.mine === x.right + 1 ? x.prize / x.counts[x.right] : 0n) : x.right === 4 && now >= Number(x.closes) + DAY ? x.prize / x.answers : 0n;
   const ask: Act = { label: "Host a question", done: "It’s live. Send the link", method: "ask", say: "Your answer is sealed now and opened by you, on this phone, when the clock runs out.", fields: [{ key: "text", label: "What’s your question?", kind: "text", hint: "Which city is called the Coal City?" }, ...["A", "B", "C", "D"].map((x) => ({ key: x, label: "Answer " + x, kind: "text" as const })), { key: "right", label: "The right one is", kind: "pick", start: "0", options: [["0", "A"], ["1", "B"], ["2", "C"], ["3", "D"]] }, { key: "minutes", label: "Time to answer", kind: "pick", start: "10", options: [["2", "2 minutes"], ["10", "10 minutes"], ["60", "1 hour"], ["1440", "1 day"]] }, { key: "prize", label: "Prize (G$)", kind: "gd", hint: "500" }],
@@ -796,7 +823,7 @@ function view({ d, me, now, go }: Ctx<Data>): View {
     title: !q ? "Host the first question" : open ? (host ? "Your question is live" : q.mine ? "Locked in" : "Tap your answer") : opened ? "It was " + q.options[q.right] : q.right === 5 ? "Next question, please" : quiet ? "The host went quiet" : host ? "Time’s up. Open it" : "Waiting for the host",
     text: !q ? "Put up a prize and see who knows it." : open ? (host ? "Share the link while the clock runs." : many(q.answers, "person has", "people have") + " answered.") : opened ? many(q.counts[q.right], "person", "people") + " got it right." : quiet ? "Everyone who answered can collect a share." : "The answer opens any moment now.",
     acts: [q && share(q) > 0n && { label: "Collect " + gd(share(q)), done: "Prize collected", method: "collect", args: () => [q.id] }, q && host && !open && !opened && q.right === 4 && q.answers > 0n && !quiet && reveal(q), (!q || !open) && ask],
-    list: { title: "Earlier questions", empty: "Questions you miss will show here.", cards: d.list.slice(1).map((x) => ({ id: String(x.id), title: x.text, value: gd(x.prize), tag: x.right < 4 ? x.options[x.right] : x.right === 5 ? "No winner" : "Sealed", tone: x.right < 4 ? "good" : undefined, note: many(x.answers, "answer"),
+    list: { title: "Earlier questions", empty: "Questions you miss will show here.", cards: d.list.slice(back ? 0 : 1).map((x) => ({ id: String(x.id), title: x.text, value: gd(x.prize), tag: x.right < 4 ? x.options[x.right] : x.right === 5 ? "No winner" : "Sealed", tone: x.right < 4 ? "good" : undefined, note: many(x.answers, "answer"),
       acts: [share(x) > 0n && { label: "Collect " + gd(share(x)), done: "Prize collected", method: "collect", args: () => [x.id] }, same(x.host, me) && x.right === 4 && x.answers > 0n && now >= Number(x.closes) && now < Number(x.closes) + DAY && reveal(x), same(x.host, me) && now >= Number(x.closes) && ((x.right < 4 && !x.counts[x.right]) || (x.right === 4 && !x.answers)) && { label: "Take the prize back", done: "Prize returned", method: "takeBack", args: () => [x.id] }] })) },
     extra: q && host && !open && ((opened && !q.counts[q.right]) || (q.right === 4 && !q.answers)) && <section className="panel"><h2>Nobody won this one</h2><button type="button" className="second" onClick={() => go({ label: "Take the prize back", done: "Prize returned", method: "takeBack", args: () => [q.id] })}>Take the prize back</button></section>,
   };
@@ -815,7 +842,7 @@ const danfoDash = studioApp({
   day: 49, id: "danfo-dash", quest: "play", level: 2, name: "Danfo Dash",
   heading: "Jump the potholes.", tagline: "One tap to jump. Save your best run on Celo and buy shields to go further.",
   mission: "Ship an arcade game with a scoreboard that lasts.",
-  accent: "#8a4b00", spark: "#ffcc00", font: "round", icon: "BusFront", contractName: "DanfoDash", imports: 'import { useEffect, useRef, useState } from "react";',
+  icon: "BusFront", contractName: "DanfoDash", imports: 'import { useEffect, useRef, useState } from "react";',
   how: ["Tap, click or press space to jump. Tap again in the air for a second jump.", "It gets faster the further you go.", "Save your score to Celo. Only your best counts on the board.", "A shield gets you past one hit. Three cost 15 G$, and that goes to whoever runs this game.", "There’s no cash prize, so play for the name on the board."],
   css: `.road { width: 100%; max-width: 560px; position: relative; border-radius: 20px; overflow: hidden; background: #87ceeb; touch-action: manipulation; user-select: none; } .road canvas { width: 100%; display: block; aspect-ratio: 16/10; } .road .over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; background: #17151c99; color: #fff; text-align: center; padding: 12px; } .road .over b { font: 800 2rem/1 var(--display); } .road .over div { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }`,
   solidity: studio("DanfoDash", `

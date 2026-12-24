@@ -81,6 +81,14 @@ abstract contract StudioApp is ReentrancyGuard, GoodBuildContext {
         if (bytes(text).length == 0 || bytes(text).length > 280) revert CheckTheDetails();
     }
 
+    /// Which records a page holds, newest first: the place after its newest one, and how many it has.
+    function _page(uint256 count, uint256 back, uint256 size) internal pure returns (uint256 top, uint256 shown) {
+        top = back > count / size ? 0 : count - back * size;
+        shown = _min(top, size);
+    }
+
+    function _pages(uint256 count, uint256 size) internal pure returns (uint256) { return count == 0 ? 1 : (count + size - 1) / size; }
+
     function _min(uint256 a, uint256 b) internal pure returns (uint256) {
         return a < b ? a : b;
     }
