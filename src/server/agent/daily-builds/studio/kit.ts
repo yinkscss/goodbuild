@@ -14,7 +14,7 @@ import { HEADING, INTRO, NAME } from "../product/copy";
 export interface Field {
   key: string;
   label: string;
-  kind: "gd" | "number" | "text" | "pick" | "address";
+  kind: "gd" | "number" | "text" | "long" | "pick" | "address";
   hint?: string;
   /** What the field starts with. */
   start?: string;
@@ -29,6 +29,11 @@ export class Form {
   text(key: string) {
     const value = this.raw(key);
     if (!value || new TextEncoder().encode(value).length > 96) throw new Error("Write something short, up to about 90 letters.");
+    return value;
+  }
+  long(key: string) {
+    const value = this.raw(key);
+    if (!value || new TextEncoder().encode(value).length > 280) throw new Error("Write something, up to about 270 letters.");
     return value;
   }
   int(key: string) {
@@ -69,6 +74,8 @@ export interface Card {
   tone?: "good" | "warn";
   bar?: number;
   art?: ReactNode;
+  /** Anything else for this row, such as a link to send. */
+  more?: ReactNode;
   acts?: (Act | false | undefined)[];
 }
 
@@ -140,6 +147,16 @@ function plain(error: unknown): string {
     at = at.cause as typeof at;
   }
   return errorMessage(error);
+}
+
+/** Opens the phone's share menu, or copies when there isn't one. */
+export function SendLink({ label, text, url }: { label: string; text: string; url: string }) {
+  const [said, setSaid] = useState("");
+  return <button type="button" className="chip" onClick={() => {
+    const copy = () => navigator.clipboard.writeText(text + " " + url).then(() => setSaid("Copied"), () => setSaid("Couldn’t copy"));
+    if (navigator.share) navigator.share({ text, url }).catch((error) => { if (error?.name !== "AbortError") void copy(); });
+    else void copy();
+  }}>{said || label}</button>;
 }
 
 /** Paper bits from the middle of the screen when something lands on Celo. */
@@ -292,6 +309,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
             {(card.note || card.tag) && <div className="meta">{card.tag && <span className={"tag " + (card.tone ?? "")}>{card.tag}</span>}{card.note}</div>}
             {card.bar !== undefined && <div className="bar"><i style={{ width: Math.min(100, Math.max(0, card.bar * 100)) + "%" }} /></div>}
             {card.acts?.some(Boolean) && <div className="acts row">{buttons(card.acts, true)}</div>}
+            {card.more}
           </div>
         </li>)}</ul> : <p className="empty">{view.list.empty}</p>}
       </section>}
@@ -312,6 +330,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
         {sheet.act.say && <p>{sheet.act.say}</p>}
         {sheet.act.fields?.map((f) => <label key={f.key}><span>{f.label}</span>
           {f.kind === "pick" ? <select name={f.key} defaultValue={f.start}>{f.options?.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
+            : f.kind === "long" ? <textarea name={f.key} defaultValue={f.start} placeholder={f.hint} rows={4} maxLength={280} />
             : <input name={f.key} defaultValue={f.start} placeholder={f.hint} autoComplete="off" maxLength={96}
                 inputMode={f.kind === "gd" ? "decimal" : f.kind === "number" ? "numeric" : "text"} />}</label>)}
         {typeof sheet.act.spend === "bigint" && sheet.act.spend > 0n && <p className="cost"><span>From your wallet</span><b>{gd(sheet.act.spend)}</b></p>}
@@ -335,7 +354,7 @@ body { margin: 0; background: var(--canvas); }
 .app h1 { font-size: clamp(1.75rem, 8vw, 3.1rem); font-weight: 800; }
 .app h2 { font-size: 1.3rem; font-weight: 780; }
 .app a { color: var(--accent); }
-.app button, .app input, .app select { font: inherit; }
+.app button, .app input, .app select, .app textarea { font: inherit; }
 .app button { cursor: pointer; border: 0; touch-action: manipulation; transition: transform .12s, background-color .2s; }
 .app button:active:enabled { transform: scale(.96); }
 .app :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
@@ -388,7 +407,8 @@ body { margin: 0; background: var(--canvas); }
 .app dialog::backdrop { background: #17151c99; overflow: hidden; overscroll-behavior: contain; }
 .app dialog form, .done { display: grid; gap: 12px; }
 .app dialog label { display: grid; gap: 4px; font-weight: 660; font-size: .9rem; }
-.app dialog input, .app dialog select { width: 100%; min-width: 0; min-height: 48px; border-radius: 14px; border: 1.5px solid #8f8899; background: #fff; color: var(--ink); padding: 8px 13px; font-size: 1rem; }
+.app dialog textarea { resize: vertical; }
+.app dialog input, .app dialog select, .app dialog textarea { width: 100%; min-width: 0; min-height: 48px; border-radius: 14px; border: 1.5px solid #8f8899; background: #fff; color: var(--ink); padding: 8px 13px; font-size: 1rem; }
 .cost { display: flex; justify-content: space-between; background: var(--tint); border-radius: 14px; padding: 10px 13px !important; }
 .done { text-align: center; justify-items: center; padding-top: 8px; }
 .done a { min-height: 44px; display: grid; place-items: center; font-weight: 700; }

@@ -49,7 +49,7 @@ function mix(accent: string, share: number) {
   return "#" + accent.slice(1).match(/.{2}/g)!.map((c) => Math.round(255 - (255 - parseInt(c, 16)) * share).toString(16).padStart(2, "0")).join("");
 }
 
-const KIT_NAMES = ["DAY", "G", "P", "T", "day", "gd", "left", "many", "none", "same", "who"];
+const KIT_NAMES = ["DAY", "G", "P", "T", "day", "gd", "left", "many", "none", "same", "who", "SendLink"];
 
 export function studioApp(p: StudioProduct): DailyBuild {
   const copy = "src/product/copy.ts";

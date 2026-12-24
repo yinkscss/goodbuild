@@ -1,4 +1,5 @@
 import { encodePacked, keccak256, type Hex } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
 import { expect } from "vitest";
 
 import { appChain, GUEST, MEMBER, THIRD, UNIT } from "../apps-fixture";
@@ -502,5 +503,126 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect((await c.look() as unknown as { board: { best: bigint }[] }).board.map((s) => Number(s.best))).toEqual([50, 30]);
     expect(await c.read("bestOf", [GUEST])).toBe(n(50));
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(15);
+  },
+  "launch-night": async (c) => {
+    await c.no("lightStar", ["Hi", 0], GUEST);
+    await c.no("setNight", ["Album", c.time() + n(100)], GUEST);
+    await c.write("setNight", ["Album", c.time() + n(1000)]);
+    await c.write("lightStar", ["Loud", 2], GUEST);
+    await c.no("lightStar", ["Again", 2], GUEST);
+    await c.no("setNight", ["Later", c.time() + n(9000)]);
+    expect(await c.gain(GUEST, () => c.write("sendSpark", [n(1)], THIRD))).toBe(5);
+    c.advance(n(1100));
+    await c.no("lightStar", ["Late", 1], THIRD);
+    expect(await c.gain(GUEST, () => c.write("sendSpark", [n(1)]))).toBe(5);
+    await c.no("sendSpark", [n(1)], GUEST);
+    await c.no("sendSpark", [n(2)]);
+  },
+  "beat-bank": async (c) => {
+    await c.write("startBeat", ["Bounce", 0, 0x1111]);
+    await c.no("startBeat", ["Second", 0, 1], GUEST);
+    await c.no("layTrack", [n(0), 0, 5], GUEST);
+    await c.no("layTrack", [n(0), 1, 0], GUEST);
+    await c.no("support", [n(0), g(4)], THIRD);
+    await c.write("layTrack", [n(0), 1, 5], GUEST);
+    await c.write("layTrack", [n(0), 2, 5], GUEST);
+    await c.no("layTrack", [n(0), 3, 5], GUEST);
+    await c.write("layTrack", [n(0), 3, 9], THIRD);
+    await c.write("support", [n(0), g(100)], FOURTH);
+    expect(await c.gain(GUEST, () => c.write("collect", [], GUEST))).toBe(50);
+    await c.no("collect", [], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(25);
+    await c.write("startBeat", ["Second", 3, 1], GUEST);
+  },
+  "boss-bash": async (c) => {
+    await c.write("wakeBoss", ["Deadline", n(23), n(1)]);
+    await c.write("hit", [n(0), n(1)]);
+    await c.no("hit", [n(0), n(1)]);
+    await c.no("heavyHit", [n(0), n(2)]);
+    await c.write("heavyHit", [n(0), n(1)]);
+    await c.write("addLoot", [n(0), g(90)], THIRD);
+    await c.no("collect", [n(0)]);
+    // 12 health left: 10, then the last 2.
+    await c.write("heavyHit", [n(0), n(2)], GUEST);
+    await c.write("heavyHit", [n(0), n(2)], FOURTH);
+    await c.no("heavyHit", [n(0), n(1)]);
+    // Gold hit 12, Red 11. Loot 105: gold 63, red 42.
+    expect(await c.gain(GUEST, () => c.write("collect", [n(0)], GUEST))).toBe(52.5);
+    expect(await c.gain(FOURTH, () => c.write("collect", [n(0)], FOURTH))).toBe(10.5);
+    expect(await c.gain(MEMBER, () => c.write("collect", [n(0)]))).toBe(42);
+    await c.no("collect", [n(0)]);
+    await c.no("collect", [n(0)], THIRD);
+    expect(await c.read("held")).toBe(n(0));
+    await c.write("wakeBoss", ["Generator", n(1000), n(1)], GUEST);
+    await c.write("heavyHit", [n(1), n(1)], GUEST);
+    c.days(1.1);
+    expect(await c.gain(GUEST, () => c.write("collect", [n(1)], GUEST))).toBe(5);
+    await c.no("hit", [n(1), n(1)], GUEST);
+  },
+  "fork-tales": async (c) => {
+    await c.no("writePage", [n(0), "Go", "On"], GUEST);
+    await c.write("openBook", ["Bus", "It stopped."]);
+    await c.no("openBook", ["Two", "Again"]);
+    await c.no("writePage", [n(0), "Go", "On"]);
+    for (const w of [GUEST, THIRD, FOURTH]) await c.write("writePage", [n(0), "Path", "Text"], w);
+    await c.no("writePage", [n(0), "Path", "Text"], GUEST);
+    await c.write("writePage", [n(1), "Path", "x".repeat(280)]);
+    await c.no("writePage", [n(1), "Path", "x".repeat(281)], THIRD);
+    expect(await c.gain(GUEST, () => c.write("thank", [n(1), g(20)], THIRD))).toBe(20);
+    await c.no("thank", [n(1), g(20)], GUEST);
+    expect((await c.look()).mine).toBe(n(2));
+  },
+  "pop-card": async (c) => {
+    const secret = privateKeyToAccount(SALT);
+    const sign = async (id: number, w: Address) => secret.signMessage({ message: { raw: await c.read("openingHash", [n(id), w]) as Hex } });
+    await c.write("makeCard", ["Ada", "Happy birthday", 0, secret.address, g(100)]);
+    // Someone who sees THIRD's opening can't send the gift to themselves.
+    await c.no("openCard", [n(0), await sign(0, THIRD)], GUEST);
+    expect(await c.gain(THIRD, async () => c.write("openCard", [n(0), await sign(0, THIRD)], THIRD))).toBe(100);
+    await c.no("openCard", [n(0), await sign(0, THIRD)], THIRD);
+    await c.write("makeCard", ["Ada", "Again", 1, secret.address, g(40)]);
+    await c.no("openCard", [n(1), await sign(0, THIRD)], THIRD);
+    await c.no("takeBack", [n(1)]);
+    c.days(31);
+    await c.no("takeBack", [n(1)], GUEST);
+    expect(await c.gain(MEMBER, () => c.write("takeBack", [n(1)]))).toBe(40);
+    await c.no("openCard", [n(1), await sign(1, THIRD)], THIRD);
+  },
+  "next-up": async (c) => {
+    await c.no("joinLine", ["Ada", g(50)], GUEST);
+    await c.write("openLine", ["Salon", g(50), n(15)]);
+    for (const w of [GUEST, THIRD, FOURTH]) await c.write("joinLine", ["Ada", g(50)], w);
+    await c.no("joinLine", ["Ada", g(50)], GUEST);
+    expect((await c.look(FOURTH)).ahead).toBe(n(2));
+    expect(await c.gain(GUEST, () => c.write("leaveLine", [], GUEST))).toBe(50);
+    await c.no("markServed", [n(2)]);
+    await c.write("callNext");
+    await c.no("leaveLine", [], THIRD);
+    await c.no("markMissed", [n(2)]);
+    expect(await c.gain(THIRD, () => c.write("markServed", [n(2)]))).toBe(50);
+    await c.no("markServed", [n(2)]);
+    await c.write("callNext");
+    c.advance(n(601));
+    expect(await c.gain(MEMBER, () => c.write("markMissed", [n(3)]))).toBe(50);
+    await c.no("callNext");
+    await c.write("joinLine", ["Ada", g(50)], GUEST);
+    await c.write("callNext");
+    c.days(1.1);
+    expect(await c.gain(GUEST, () => c.write("leaveLine", [], GUEST))).toBe(50);
+    await c.write("closeLine");
+    await c.no("joinLine", ["Ada", g(50)], GUEST);
+  },
+  "wall-of-dots": async (c) => {
+    const spot = (place: number, colour: number) => n(place * 16 + colour);
+    const at = async (place: number) => { const { walls } = await c.look() as unknown as { walls: { rows: bigint[] }[] }; return Number((walls[0].rows[Math.floor(place / 64)] >> n(place % 64 * 4)) & n(15)); };
+    await c.write("paint", [[spot(0, 3), spot(1023, 15), spot(65, 7)]], GUEST);
+    await c.no("paint", [[spot(1, 3)]], GUEST);
+    expect([await at(0), await at(1023), await at(65), await at(64)]).toEqual([3, 15, 7, 0]);
+    await c.write("paint", [[spot(0, 0)]], THIRD);
+    expect(await at(0)).toBe(0);
+    c.days(7);
+    await c.write("paint", [[spot(5, 5)]], GUEST);
+    const look = await c.look(GUEST) as unknown as { walls: unknown[]; mine: bigint; painters: bigint };
+    expect([look.walls.length, look.mine, look.painters]).toEqual([2, n(4), n(2)]);
   },
 };

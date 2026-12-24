@@ -76,6 +76,11 @@ abstract contract StudioApp is ReentrancyGuard, GoodBuildContext {
         if (bytes(text).length == 0 || bytes(text).length > 96) revert CheckTheDetails();
     }
 
+    /// Longer writing: a page, a pitch, a message.
+    function _long(string calldata text) internal pure {
+        if (bytes(text).length == 0 || bytes(text).length > 280) revert CheckTheDetails();
+    }
+
     function _min(uint256 a, uint256 b) internal pure returns (uint256) {
         return a < b ? a : b;
     }
