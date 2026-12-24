@@ -31,7 +31,7 @@ export async function addToShowcase(db: Db, user: { id: string }, projectId: str
     day: build.day,
     name: project.name,
     url: publishedAppUrl(pub.slug, null, domain()),
-    description: `Day ${position || build.day} of my 28-day build. ${build.tagline}`,
+    description: `Day ${position || 1} of my 28-day build. ${build.tagline}`,
   };
   const [row] = await db.insert(dailyShowcase).values(entry).onConflictDoUpdate({ target: [dailyShowcase.userId, dailyShowcase.day], set: { name: entry.name, url: entry.url, description: entry.description } }).returning();
   return row;

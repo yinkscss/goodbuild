@@ -137,10 +137,23 @@ export function streakSavedByGrace(previous: { gdDay: string; streak: number } |
   return previous.gdDay < addDays(today, -1) && carries(previous.gdDay, today, grace);
 }
 
-/** The product for a person's next day: one after the most recent product they finished, from 1 to 28. */
-export function nextProductDay(lastProductDay: number | null): number | null {
-  if (lastProductDay === null) return 1;
-  return lastProductDay >= 28 ? null : lastProductDay + 1;
+/** The first products (D196), built in this order when DAILY_QUESTS=off. */
+export const FIRST_PRODUCTS = 28;
+
+/**
+ * The number a product's transaction carries (D265). `GoodBuildDaily.complete(day, ...)` only takes 1 to 28, and the
+ * catalog is longer than that, so numbers past 28 wrap round. It depends on the product alone, so a retry or a recovery
+ * always asks for the same one; the CREATE2 address, not this number, is what proves which product was deployed.
+ */
+export const chainDay = (productDay: number): number => ((productDay - 1) % FIRST_PRODUCTS) + 1;
+
+/** The product for a person's next day in the old order: the first of the 28 they haven't built. */
+export function nextProductDay(done: Iterable<number>): number | null {
+  const built = new Set(done);
+  // Quest apps count toward the 28 days too, so someone who built some still finishes on their 28th.
+  if (built.size >= FIRST_PRODUCTS) return null;
+  for (let day = 1; day <= FIRST_PRODUCTS; day++) if (!built.has(day)) return day;
+  return null;
 }
 
 /**

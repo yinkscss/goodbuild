@@ -8,7 +8,7 @@ import { startDay } from "@/server/daily-build/service";
 
 export const maxDuration = 120;
 
-const body = z.object({ day: z.number().int().min(1).max(28), changes: z.record(z.string(), z.string().max(200)).default({}) });
+const body = z.object({ day: z.number().int().min(1).max(999), changes: z.record(z.string(), z.string().max(200)).default({}) });
 
 /**
  * Start today's product: a project holding the person's version, their changes already applied in code (D206).

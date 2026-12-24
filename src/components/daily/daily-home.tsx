@@ -190,7 +190,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
         <span className="display text-[44px] leading-none text-violet-ink">{result.streak}</span>
       </div>
       <p className="eyebrow mt-3">Day streak</p>
-      <h2 className="display mt-3 text-[26px] leading-[.95] font-extrabold text-violet-ink">Day {dayNumber ?? product.day} is live</h2>
+      <h2 className="display mt-3 text-[26px] leading-[.95] font-extrabold text-violet-ink">{dayNumber ? `Day ${dayNumber}` : "Your build"} is live</h2>
       <p className="mx-auto mt-2 max-w-[34ch] text-sm text-grey-600">
         {result.name || product.name} is on Celo. Share the link so friends can {product.kind === "game" ? "play" : "use it"}. The next day opens tomorrow.
       </p>
@@ -200,7 +200,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
           <small className="text-[11px] text-grey-600">{paid ? `G$, about ${naira(result.naira)}` : `Today counts. ${rewardNote(result.reward)}`}</small>
         </div>
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
-          <b className="display block text-[20px] text-violet">{dayNumber ?? product.day}/28</b>
+          <b className="display block text-[20px] text-violet">{dayNumber ?? result.streak}/28</b>
           <small className="text-[11px] text-grey-600">builds shipped</small>
         </div>
       </div>
@@ -232,7 +232,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
       {share && result.url && result.name && (
         // The post bonus (D216) right where people are proudest of the build, not only on the streak page.
         <ul className="mt-4 rounded-[20px] bg-surface p-4 text-left shadow-card">
-          <ShareRow app={{ name: result.name, url: result.url }} day={dayNumber ?? product.day} paidToday={share.paidToday} pending={share.pending} />
+          <ShareRow app={{ name: result.name, url: result.url }} day={dayNumber ?? result.streak} paidToday={share.paidToday} pending={share.pending} />
         </ul>
       )}
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">
