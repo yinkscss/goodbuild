@@ -16,6 +16,24 @@ export interface GithubChallengeJson {
 
 const CONNECT = `/api/github/connect?returnTo=${encodeURIComponent("/home/daily")}`;
 
+/** The app whose tap on Celo didn't go through, kept on this device so closing the page doesn't lose the retry. */
+const UNRECORDED = "gb-github-unrecorded";
+const readUnrecorded = () => {
+  try {
+    return window.localStorage.getItem(UNRECORDED);
+  } catch {
+    return null;
+  }
+};
+const keepUnrecorded = (projectId: string | null) => {
+  try {
+    if (projectId) window.localStorage.setItem(UNRECORDED, projectId);
+    else window.localStorage.removeItem(UNRECORDED);
+  } catch {
+    // Private browsing: the retry lasts as long as the page does.
+  }
+};
+
 /** GitHub's own mark, in the ink around it. */
 function GithubMark({ className }: { className?: string }) {
   return (
@@ -34,6 +52,8 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const checkIn = useClaimCheckIn();
+  const [unrecorded, setUnrecorded] = React.useState<string | null>(() => (typeof window === "undefined" ? null : readUnrecorded()));
+  const [recording, setRecording] = React.useState(false);
 
   React.useEffect(() => {
     if (initial) return;
@@ -56,6 +76,16 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
   if (!data?.on || (!data.next && !data.done.length)) return null;
   const { next, done } = data;
 
+  /** Their own wallet records it on Celo, like every other step here. It counts with or without this. */
+  const record = async (projectId: string) => {
+    setRecording(true);
+    keepUnrecorded(projectId);
+    const ok = await checkIn("github");
+    if (ok) keepUnrecorded(null);
+    setUnrecorded(ok ? null : projectId);
+    setRecording(false);
+  };
+
   const send = async () => {
     if (!next || busy) return;
     setBusy(true);
@@ -65,8 +95,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
       const json = (await res.json().catch(() => ({}))) as GithubChallengeJson & { error?: string; message?: string };
       if (res.ok) {
         setData(json);
-        // Their own wallet records it on Celo, like every other step here. It counts with or without this.
-        void checkIn("github");
+        void record(next.projectId);
         return;
       }
       if (json.error === "github_connect") setData((d) => (d ? { ...d, connected: false } : d));
@@ -107,6 +136,12 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
             </li>
           ))}
         </ul>
+      )}
+      {unrecorded && done.some((d) => d.projectId === unrecorded) && (
+        <button type="button" onClick={() => void record(unrecorded)} disabled={recording} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-tint px-5 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus disabled:opacity-60">
+          {recording && <Loader2 className="size-4 animate-spin" aria-hidden />}
+          {recording ? "Check your wallet…" : "Record it on Celo"}
+        </button>
       )}
       {next && (
         <div className="mt-4">

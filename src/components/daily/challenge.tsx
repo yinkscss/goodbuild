@@ -26,7 +26,10 @@ export const typeOf = (status: DailyStatusJson): QuestType => (isType(status.que
 export function Countdown({ data, className }: { data: DailyJson; className?: string }) {
   const now = useNow();
   if (!data.nextOpensAt) return null;
-  const left = timeLeft(Date.parse(data.nextOpensAt) - now);
+  const ms = Date.parse(data.nextOpensAt) - now;
+  // The page was left open past the change of day: what it shows is yesterday's. It isn't reloaded under someone mid-build.
+  if (ms <= 0) return <span className={className}>A new day has started. Refresh to see it</span>;
+  const left = timeLeft(ms);
   return <span className={cn("tabular-nums", className)}>{data.status.doneToday ? `Next challenge in ${left}` : `${left} left today`}</span>;
 }
 

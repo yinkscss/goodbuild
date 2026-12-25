@@ -10,7 +10,8 @@ import { createTestDb, type Db } from "@/server/db/client";
 import { dailyCompletions, dailyGithub } from "@/server/db/daily-build-schema";
 import { githubAccounts, githubRepos } from "@/server/db/github-schema";
 import { encryptToken } from "@/server/github/crypto";
-import { unlinkProject } from "@/server/github/sync";
+import { createAndLink, unlinkProject } from "@/server/github/sync";
+import { projects } from "@/server/db/schema";
 import { createProjectFromPrompt } from "@/server/projects";
 
 import { completeGithubChallenge, githubChallenge } from "./github-challenge";
@@ -23,6 +24,9 @@ describe("the GitHub challenge (D266)", () => {
   let created: number;
   let trees: Array<{ path: string; content: string }>[];
   let fail: string | null;
+  /** What GitHub already has under a name, and whether it is only its first commit. */
+  let taken: { description: string; untouched: boolean } | null;
+  let compare: string;
 
   beforeEach(async () => {
     vi.stubEnv("GITHUB_CLIENT_ID", "id");
@@ -32,6 +36,8 @@ describe("the GitHub challenge (D266)", () => {
     created = 0;
     trees = [];
     fail = null;
+    taken = null;
+    compare = "identical";
     let head = "init";
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
       const url = String(input);
@@ -40,12 +46,15 @@ describe("the GitHub challenge (D266)", () => {
       const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status });
       if (fail && url.endsWith(fail)) return json({ message: "no" }, 500);
       if (url.endsWith("/user")) return json({ id: 1, login: "ada" });
+      if (url.endsWith("/user/repos") && taken && body.name === "savings-jar") return json({ message: "name already exists" }, 422);
+      if (url.includes("/compare/")) return json({ status: compare });
+      if (method === "GET" && url.includes("/git/commits/")) return json({ parents: taken?.untouched ? [] : [{ sha: "a" }] });
       if (url.endsWith("/user/repos")) return created++, json({ full_name: `ada/${body.name}`, default_branch: "main", html_url: "x" }, 201);
       if (method === "GET" && url.includes("/git/ref/heads/")) return json({ object: { sha: head } });
       if (url.endsWith("/git/trees")) return trees.push(body.tree), json({ sha: "tree" }, 201);
       if (url.endsWith("/git/commits")) return json({ sha: "our-commit" }, 201);
       if (method === "PATCH") return (head = body.sha), json({});
-      if (method === "GET" && url.includes("/repos/ada/")) return json({ full_name: url.split("/repos/")[1], private: repo.private, html_url: "x", owner: { id: repo.ownerId } });
+      if (method === "GET" && url.includes("/repos/ada/")) return json({ full_name: url.split("/repos/")[1], private: repo.private, html_url: "x", default_branch: "main", description: taken?.description ?? null, owner: { id: repo.ownerId } });
       return json({ message: "unexpected " + url }, 500);
     }));
     const user = await signInUser(db, { wallet: "0xabc", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
@@ -105,5 +114,39 @@ describe("the GitHub challenge (D266)", () => {
     expect((await completeGithubChallenge(db, userId, projectId)).done).toHaveLength(1);
     // The failed tries never made a second repository.
     expect(created).toBe(1);
+  });
+
+  it("doesn't count a repository whose code was replaced since", async () => {
+    await build();
+    await connect();
+    compare = "diverged";
+    await expect(completeGithubChallenge(db, userId, projectId)).rejects.toThrow(/isn’t in that repository/);
+    expect(await db.select().from(dailyGithub)).toHaveLength(0);
+    // Newer commits on top are fine.
+    compare = "ahead";
+    expect((await completeGithubChallenge(db, userId, projectId)).done).toHaveLength(1);
+  });
+
+  it("sends the files again when an app was already on GitHub, so an older repository gets its start command", async () => {
+    await build();
+    await connect();
+    await createAndLink(db, userId, projectId);
+    expect(trees).toHaveLength(1);
+    await completeGithubChallenge(db, userId, projectId);
+    expect(trees).toHaveLength(2);
+    expect(created).toBe(1);
+  });
+
+  it("goes on with a repository it made but never linked, and leaves anything else with that name alone", async () => {
+    await build();
+    await connect();
+    const [{ name }] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, projectId));
+    taken = { description: `${name}, built with GoodBuild`, untouched: true };
+    expect((await completeGithubChallenge(db, userId, projectId)).done).toMatchObject([{ url: "https://github.com/ada/savings-jar" }]);
+    expect(created).toBe(0);
+    await db.delete(dailyGithub);
+    await unlinkProject(db, projectId);
+    taken.untouched = false;
+    expect((await completeGithubChallenge(db, userId, projectId)).done).toMatchObject([{ url: "https://github.com/ada/savings-jar-2" }]);
   });
 });

@@ -11,7 +11,10 @@ const base: GithubChallengeJson = { on: true, connected: true, login: "ada", nex
 const reply = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
 
 describe("the GitHub challenge card (D266)", () => {
-  beforeEach(() => checkIn.mockClear());
+  beforeEach(() => {
+    checkIn.mockClear();
+    window.localStorage.clear();
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it("says nothing when GitHub isn't set up, or before the first app is built", () => {
@@ -35,6 +38,20 @@ describe("the GitHub challenge card (D266)", () => {
     expect(await screen.findByRole("link", { name: /Lights Off/ })).toHaveAttribute("href", "https://github.com/ada/lights-off");
     expect(screen.getByText("1 app on your GitHub")).toBeInTheDocument();
     expect(checkIn).toHaveBeenCalledWith("github");
+  });
+
+  it("keeps a way to record it on Celo when the wallet tap didn't go through, even after the page is closed", async () => {
+    const done = { ...base, next: null, done: [{ projectId: "p1", name: "Lights Off", url: "https://github.com/ada/lights-off" }] };
+    reply(done);
+    checkIn.mockResolvedValueOnce(false);
+    const first = render(<GithubCard initial={base} />);
+    await userEvent.click(screen.getByRole("button", { name: "Put Lights Off on GitHub" }));
+    await screen.findByRole("button", { name: "Record it on Celo" });
+    first.unmount();
+    render(<GithubCard initial={done} />);
+    await userEvent.click(screen.getByRole("button", { name: "Record it on Celo" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Record it on Celo" })).toBeNull());
+    expect(checkIn).toHaveBeenCalledTimes(2);
   });
 
   it("says what went wrong, and offers Connect again when GitHub dropped the access", async () => {

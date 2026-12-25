@@ -100,6 +100,8 @@ describe("StreakView", () => {
     // An older server sends no count, so none is made up.
     rerender(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
     expect(screen.queryByText(/built today/)).toBeNull();
+    rerender(<StreakView data={make({}, { nextOpensAt: new Date(Date.now() - 60_000).toISOString() })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.getByText(/A new day has started/)).toBeInTheDocument();
   });
 
   it("turns the card over once a day, not on every visit", () => {

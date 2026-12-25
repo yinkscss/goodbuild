@@ -452,6 +452,20 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(st.nextDay).toBe(1);
     });
 
+    it("with the draw off, the day number is how many were built, not the product's number", async () => {
+      const u = await verified();
+      await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: "2020-01-01", day: 43, wallet: u.wallet, txHash: hash(), streak: 1 });
+      expect(await dailyStatus(db, u.id, day(0), { ...ENV, DAILY_QUESTS: "off" })).toMatchObject({ position: 2, daysDone: 1 });
+    });
+
+    it("leaves the quest apps out when the settings it was given say so", async () => {
+      for (let i = 0; i < 12; i++) {
+        const u = await verified();
+        const st = await dailyStatus(db, u.id, day(0), { ...QENV, DAILY_QUEST_APPS: "off" });
+        expect(st.nextDay!).toBeLessThanOrEqual(28);
+      }
+    });
+
     it("says done today with no product drawn for tomorrow yet", async () => {
       const u = await verified();
       await finishDrawn(u, day(0));

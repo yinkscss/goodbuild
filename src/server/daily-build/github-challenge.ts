@@ -6,7 +6,7 @@ import type { Db } from "@/server/db/client";
 import { dailyCompletions, dailyGithub } from "@/server/db/daily-build-schema";
 import { githubAccounts, githubRepos } from "@/server/db/github-schema";
 import { projects } from "@/server/db/schema";
-import { getRepo, GithubApiError, githubConfig } from "@/server/github/api";
+import { branchHasCommit, getRepo, GithubApiError, githubConfig } from "@/server/github/api";
 import { decryptToken } from "@/server/github/crypto";
 import { createAndLink, LinkError, syncProject } from "@/server/github/sync";
 
@@ -67,7 +67,7 @@ export async function completeGithubChallenge(db: Db, userId: string, projectId:
 
   const linked = async () => (await db.select().from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1))[0] ?? null;
   try {
-    if (await linked()) await syncProject(db, projectId);
+    if (await linked()) await syncProject(db, projectId, { refresh: true });
     else await createAndLink(db, userId, projectId);
   } catch (error) {
     if (!(error instanceof LinkError)) throw error;
@@ -81,14 +81,17 @@ export async function completeGithubChallenge(db: Db, userId: string, projectId:
   // first commit GitHub makes with a new repository.
   if (!link?.lastCommitSha || link.lastVersion === null || link.userId !== userId) throw new DailyError("github_failed", link?.error ?? "Your code didn't reach GitHub. Tap to try again.");
   let repo: Awaited<ReturnType<typeof getRepo>>;
+  let there: boolean;
   try {
     repo = await getRepo(token, link.fullName);
+    there = await branchHasCommit(token, repo.full_name, link.branch, link.lastCommitSha);
   } catch (error) {
     if (error instanceof GithubApiError && error.status === 401) throw new DailyError("github_connect", "GitHub no longer accepts GoodBuild's access. Connect GitHub again.");
     throw new DailyError("github_failed", "We couldn't find your repository on GitHub. Tap to try again.");
   }
   if (repo.private) throw new DailyError("github_failed", "Your repository is private. Make it public on GitHub, then tap again.");
   if (String(repo.owner.id) !== account.githubId) throw new DailyError("github_failed", "That repository belongs to another GitHub account.");
+  if (!there) throw new DailyError("github_failed", "Your app’s code isn’t in that repository any more. Open the app, sync it to GitHub, then tap again.");
 
   await db.insert(dailyGithub).values({ projectId, userId, fullName: repo.full_name, githubId: account.githubId, commitSha: link.lastCommitSha }).onConflictDoNothing();
   return githubChallenge(db, userId);

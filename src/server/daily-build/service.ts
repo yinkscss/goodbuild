@@ -185,11 +185,13 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const grace = graceDays(env);
   const streak = liveStreak(last, today, grace);
   const draw = questsOn(env)
-    ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now })
+    ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now, env })
     : (() => {
         // The old order (D196): one product after another. Kept behind DAILY_QUESTS=off as the way back.
         const nextDay = nextProductDay(rows.map((r) => r.day));
-        return { nextDay, position: nextDay, daysDone: new Set(rows.map((r) => r.day)).size, quest: null };
+        // Quest products are numbered past 28, so a person's own day is how many they have built, not the product's number.
+        const daysDone = new Set(rows.map((r) => r.day)).size;
+        return { nextDay, position: daysDone >= 28 ? null : daysDone + 1, daysDone, quest: null };
       })();
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
@@ -258,7 +260,7 @@ const growLive = (today: string) => {
 };
 const GROW_LINE = "Build today's app, then bring verified friends to your apps. Your G$ for today is paid once they join.";
 
-export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date }) {
+export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date; env?: Env }) {
   const doneDays = new Set(input.rows.map((r) => r.day));
   const daysDone = doneDays.size;
   const finished = daysDone >= 28;
@@ -285,7 +287,7 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
 
   const type = questTypeFor(position!);
   const started = await startedToday(db, input.userId, input.today, doneDays, input.now ?? new Date());
-  const drawn = started ? { type, product: started } : drawProduct(DAILY_BUILDS, { root, gdDay: input.today, position: position!, doneDays, questApps: questAppsOn() });
+  const drawn = started ? { type, product: started } : drawProduct(DAILY_BUILDS, { root, gdDay: input.today, position: position!, doneDays, questApps: questAppsOn(input.env) });
   if (!drawn) return { nextDay: null, position, daysDone, quest: null };
   const values = { root, gdDay: input.today, position: position!, questType: drawn.type, questId: drawn.product.quest === drawn.type ? drawn.product.id : `fallback:${drawn.product.id}`, productId: drawn.product.id };
   if (stored) await db.update(dailyDraws).set(values).where(eq(dailyDraws.id, stored.id));

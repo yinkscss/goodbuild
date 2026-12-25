@@ -1,3 +1,5 @@
+import { TAILWIND_BROWSER_URL } from "@/lib/preview-engine";
+
 import type { TreeEntry } from "./api";
 
 const MAX_FILES = 600;
@@ -83,7 +85,7 @@ export function runnable(files: Record<string, string>): Record<string, string> 
   return {
     ...exactCase(rest),
     "index.html": page
-      .replace("</head>", `  <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>\n  </head>`)
+      .replace("</head>", `  <script src="${TAILWIND_BROWSER_URL}"></script>\n  </head>`)
       .replace("</body>", `  <script type="module" src="/src/main.tsx"></script>\n  </body>`),
     "vite.config.js": VITE_CONFIG,
     "package.json": `${JSON.stringify({ ...pkg, main: undefined, type: "module", scripts: { dev: "vite", build: "vite build" }, devDependencies: { ...pkg.devDependencies, "@vitejs/plugin-react": "^5.0.0", vite: "^7.0.0" } }, null, 2)}\n`,

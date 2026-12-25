@@ -8,7 +8,7 @@ import { githubAccounts, githubRepos } from "@/server/db/github-schema";
 import { publications } from "@/server/db/publish-schema";
 import { projectFiles, projects } from "@/server/db/schema";
 import { publishedAppsDomain } from "@/lib/published-host";
-import { createCommit, createRef, createRepo, createTree, getBranchHead, getViewer, GithubApiError, moveBranch, setDefaultBranch } from "./api";
+import { createCommit, createRef, createRepo, createTree, getBranchHead, getRepo, getViewer, GithubApiError, isFirstCommit, moveBranch, setDefaultBranch } from "./api";
 import { decryptToken } from "./crypto";
 import { buildTree, repoName, type RepoFacts } from "./tree";
 
@@ -92,13 +92,20 @@ function explain(error: unknown): { message: string; lostAccess: boolean } {
   return { message: "Couldn't reach GitHub. We'll try again after your next change.", lostAccess: false };
 }
 
+export interface SyncOptions {
+  /** Go on top of changes made on GitHub. */
+  overwrite?: boolean;
+  /** Push even when GitHub already has this version, so a repository made before the start command and README links gets them (D266). */
+  refresh?: boolean;
+}
+
 /**
  * Push the project's current files to the linked repository as one new commit on top of the branch (D96).
  * One way, and never a force push: if the branch has commits GoodBuild didn't write, nothing is pushed and
  * the link is marked `diverged` until the person chooses `overwrite`, which still adds a commit on top, so
  * their history stays on GitHub.
  */
-export function syncProject(db: Db, projectId: string, opts: { overwrite?: boolean } = {}): Promise<GithubLink | null> {
+export function syncProject(db: Db, projectId: string, opts: SyncOptions = {}): Promise<GithubLink | null> {
   return exclusive(projectId, () => syncLocked(db, projectId, opts));
 }
 
@@ -118,7 +125,7 @@ async function repoFacts(db: Db, projectId: string): Promise<RepoFacts> {
   return { url: live ? `https://${live.slug}.${publishedAppsDomain()}` : null, contract: contract ?? null };
 }
 
-async function syncLocked(db: Db, projectId: string, opts: { overwrite?: boolean }): Promise<GithubLink | null> {
+async function syncLocked(db: Db, projectId: string, opts: SyncOptions): Promise<GithubLink | null> {
   const [link] = await db.select().from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1);
   if (!link) return null;
   const credentials = await tokenFor(db, link.userId);
@@ -142,7 +149,7 @@ async function syncLocked(db: Db, projectId: string, opts: { overwrite?: boolean
       await setState(db, link, { status: "diverged", error });
       return toLink({ ...link, status: "diverged", error });
     }
-    if (link.status === "synced" && known === head.commitSha && link.lastVersion === project.currentVersion && !opts.overwrite) return toLink(link);
+    if (link.status === "synced" && known === head.commitSha && link.lastVersion === project.currentVersion && !opts.overwrite && !opts.refresh) return toLink(link);
 
     await setState(db, link, { status: "syncing", error: null, syncingSince: new Date() });
     const rows = await db.select().from(projectFiles).where(eq(projectFiles.projectId, projectId));
@@ -187,6 +194,24 @@ export class LinkError extends Error {
   }
 }
 
+/**
+ * A repository GoodBuild made for this app but stopped before linking (a restart between the two steps), so a second try
+ * goes on with it instead of making another. Only one that is plainly ours and untouched: their own public repository, with
+ * GoodBuild's description, holding nothing but GitHub's first commit, and not linked to any app.
+ */
+async function unfinishedRepo(db: Db, token: string, fullName: string, ownerId: number, description: string) {
+  try {
+    const repo = await getRepo(token, fullName);
+    if (repo.private || repo.owner.id !== ownerId || repo.description !== description) return null;
+    const [linked] = await db.select({ id: githubRepos.projectId }).from(githubRepos).where(eq(githubRepos.fullName, repo.full_name)).limit(1);
+    if (linked) return null;
+    const head = await getBranchHead(token, repo.full_name, repo.default_branch);
+    return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? repo : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Create a public repository for the project in the person's GitHub, link it and push the first version. */
 export function createAndLink(db: Db, userId: string, projectId: string): Promise<GithubLink> {
   return exclusive(projectId, () => createLocked(db, userId, projectId));
@@ -212,14 +237,18 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
     throw new LinkError("github_failed", explain(error).message);
   }
 
-  let repo: Awaited<ReturnType<typeof createRepo>> | null = null;
+  const description = `${project.name}, built with GoodBuild`;
+  let repo: { full_name: string; default_branch: string } | null = null;
   for (let attempt = 0; attempt < 6 && !repo; attempt++) {
     const name = attempt < 5 ? repoName(project.name, attempt) : `${repoName(project.name)}-${Math.random().toString(36).slice(2, 6)}`;
     try {
-      repo = await createRepo(token, { name, description: `${project.name}, built with GoodBuild` });
+      repo = await createRepo(token, { name, description });
     } catch (error) {
       // 422 is "name already exists on this account" (or a name GitHub won't take): try the next one.
-      if (error instanceof GithubApiError && error.status === 422) continue;
+      if (error instanceof GithubApiError && error.status === 422) {
+        repo = await unfinishedRepo(db, token, `${viewer.login}/${name}`, viewer.id, description);
+        continue;
+      }
       throw new LinkError("github_failed", explain(error).message);
     }
   }
