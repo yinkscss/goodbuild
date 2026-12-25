@@ -6,6 +6,7 @@ import { ArrowRight } from "lucide-react";
 import { CASH_OUT_HREF } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { Countdown } from "./challenge";
 import { RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
@@ -36,8 +37,9 @@ export function TodayBuildCard({ initial, className }: { initial?: DailyJson; cl
         <div className="min-w-0">
           <p className="eyebrow">Day streak</p>
           <p className="mt-1 truncate text-sm font-semibold">
-            {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${position} opens at ${timeOf(data.nextOpensAt)}` : next ? `Day ${position} · ${next.name}` : `Day ${position}`}
+            {!status.verified ? "Verify you're a real person to start" : status.nextDay === null ? "All 28 days built" : status.doneToday ? `Day ${position} opens at ${timeOf(data.nextOpensAt)}` : next ? `${status.quest ? `${status.quest.label} · ` : `Day ${position} · `}${next.name}` : `Day ${position}`}
           </p>
+          {data.nextOpensAt && status.nextDay !== null && status.verified && <p className="mt-0.5 text-[13px] text-grey-600"><Countdown data={data} /></p>}
           {status.verified && status.nextDay !== null && !status.doneToday && <RewardWindowLine status={status} className="mt-0.5" />}
         </div>
       </div>

@@ -33,7 +33,7 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
     kind: i % 2 ? "game" : "app",
     name: i < NAMES.length ? name : `${name} ${i + 1}`,
     tagline,
-    image: i % 2 ? "/daily/brick-breaker.png" : "/daily/class-poll.png",
+    image: ["/daily/lights-off.jpg", "/daily/crew-pass.jpg", "/daily/boss-bash.jpg", "/daily/safe-trade.jpg"][i % 4],
     sentence: SENTENCE,
     slots: [
       { key: "name", label: "Poll name", default: name },
@@ -45,21 +45,33 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
 
 const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: "2026-12-03", deployed: null }));
 const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = {}): DailyJson => ({
-  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17" }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
+  status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17", level: 2 }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
   products: PRODUCTS,
   earnedNaira: 1_480,
-  nextOpensAt: "2026-12-05T12:00:00.000Z",
+  nextOpensAt: new Date(Date.now() + 4 * 3600_000 + 12 * 60_000).toISOString(),
+  builtToday: 23,
+  github: { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [{ projectId: "00000000-0000-0000-0000-000000000000", name: "Tray Catch", url: "https://github.com/tobi/tray-catch" }], built: 2, ask: "easy", unrecorded: false },
   ...extra,
 });
 
+/** Connected, with one app to add and none added yet. The project is the one the "reward" preview just built. */
+const GITHUB: NonNullable<DailyJson["github"]> = { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000000", name: "Class Poll" }, done: [], built: 2, ask: "easy", unrecorded: false };
+
 const STATES: Record<string, DailyJson> = {
   path: dataFor({}),
+  reward: dataFor({}, { github: GITHUB }),
   /** Today is built: tomorrow teased. */
   done: dataFor({ streak: 3, nextDay: 0, position: 4, quest: null, doneToday: true, completed: done(3) }),
+  github: dataFor({}, { github: { on: true, connected: false, login: null, next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [], built: 2, ask: "easy", unrecorded: false } }),
+  /** The GitHub challenge's steps after connecting (D266): nothing built yet, then a slowly growing ask. */
+  "github-first": dataFor({ streak: 0, nextDay: 4, position: 1, completed: [], earnedGd: 0 }, { github: { ...GITHUB, next: null, built: 0 } }),
+  "github-easy": dataFor({}, { github: GITHUB }),
+  "github-ready": dataFor({}, { github: { ...GITHUB, built: 3, ask: "ready" } }),
+  "github-now": dataFor({}, { github: { ...GITHUB, built: 4, ask: "now" } }),
   /** A day missed because GoodBuild failed (D245): the apology shows. */
   saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
-  deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "grow", label: "Grow", line: "Grow quests open soon. Today, build this one to keep your streak.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
+  deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "move", label: "Move", line: "Ship an app that moves.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
   finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(28) }),
   unverified: dataFor({ verified: false, streak: 0, nextDay: 1, position: 1, quest: null, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
   /** The reward window (D258): open now, with two rewards held before it (the apology card shows +₦200). */

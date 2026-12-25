@@ -123,9 +123,30 @@ export function accessibleAccent(hex: string, kind: "game" | "app", ink = "#1014
   return out;
 }
 
+/**
+ * A quest app (D265) names the colour written on its accent, `--on`, which can be dark. The new accent is moved away from
+ * it until both read well, and away from the page too when links use the accent.
+ */
+function studioAccent(hex: string, root: string): string {
+  const token = (name: string) => new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i").exec(root)?.[1];
+  const on = token("on")!;
+  const against = [on, ...(/--link:\s*var\(--accent\)/.test(root) ? [token("canvas"), token("panel")] : [])].filter((c) => c !== undefined);
+  const step = contrast(on, "#ffffff") < contrast(on, "#000000") ? -0.02 : 0.02;
+  const [h, s, l0] = toHsl(hex);
+  let out = hex;
+  for (let l = l0 + step; against.some((c) => contrast(out, c) < 4.5) && l > -0.02 && l < 1.02; l += step) out = fromHsl(h, s, Math.min(1, Math.max(0, l)));
+  return out;
+}
+
 function setAccent(build: Pick<DailyBuild, "kind">, css: string, value: string): string | null {
   const hex = hexOf(value);
   if (!hex) return null;
+  const root = /:root\s*\{[^}]*\}/.exec(css)?.[0] ?? "";
+  if (build.kind === "app" && /--on:\s*#[0-9a-f]{6}/i.test(root)) {
+    // Only the app's own accent. A part of the page with its own pair of colours keeps that pair.
+    const next = root.replace(/(--accent:\s*)#[0-9a-f]{3,8}/i, (_, head: string) => head + studioAccent(hex, root));
+    return next.includes("--accent:") ? css.replace(root, () => next) : null;
+  }
   const token = accentToken(build);
   const ink = /--ink:\s*(#[0-9a-f]{6})/i.exec(css)?.[1];
   const next = accessibleAccent(hex, build.kind, ink);

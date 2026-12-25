@@ -74,12 +74,15 @@ export async function revokeToken(token: string): Promise<boolean> {
 export const getViewer = (token: string) => call<{ id: number; login: string }>(token, "GET", "/user");
 
 export const createRepo = (token: string, input: { name: string; description: string }) =>
-  call<{ full_name: string; default_branch: string; html_url: string }>(token, "POST", "/user/repos", {
+  call<{ id: number; full_name: string; default_branch: string; html_url: string }>(token, "POST", "/user/repos", {
     name: input.name,
     description: input.description,
     private: false,
     auto_init: true,
   });
+
+/** Who owns a repository and whether anyone can see it, as GitHub says now. */
+export const getRepo = (token: string, fullName: string) => call<{ id: number; full_name: string; private: boolean; html_url: string; default_branch: string; description: string | null; created_at: string; pushed_at: string; owner: { id: number } }>(token, "GET", `/repos/${fullName}`);
 
 export interface BranchHead {
   commitSha: string;
@@ -95,6 +98,21 @@ export async function getBranchHead(token: string, fullName: string, branch: str
     throw error;
   }
 }
+
+/** True when the branch still has this commit: it is the newest one, or newer ones sit on top of it. */
+export async function branchHasCommit(token: string, fullName: string, branch: string, sha: string): Promise<boolean> {
+  try {
+    const { status } = await call<{ status: string }>(token, "GET", `/repos/${fullName}/compare/${sha}...${encodeURIComponent(branch)}`);
+    return status === "identical" || status === "ahead";
+  } catch (error) {
+    if (error instanceof GithubApiError && error.status === 404) return false;
+    throw error;
+  }
+}
+
+/** True when a commit is a repository's very first one. */
+export const isFirstCommit = async (token: string, fullName: string, sha: string) =>
+  (await call<{ parents: unknown[] }>(token, "GET", `/repos/${fullName}/git/commits/${sha}`)).parents.length === 0;
 
 export interface TreeEntry {
   path: string;

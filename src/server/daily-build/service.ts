@@ -40,7 +40,7 @@ import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { growSettings, WAITING_FRIENDS, growGate } from "./grow";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
-import { bonusOn, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
+import { bonusOn, chainDay, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
  * The 28-day build (D196, D197). The chain decides: a day counts only after the person's own `GoodBuildDaily.complete`
@@ -53,7 +53,7 @@ export const CHAIN_ID = 42220;
 export const DAILY_TEMPLATE_PREFIX = "daily:";
 export const REWARDS_SWITCH = "daily_rewards";
 
-export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image" | "already_counted" | "not_live";
+export type DailyErrorCode = "off" | "not_verified" | "expired" | "not_found" | "wrong_day" | "done_today" | "finished" | "no_contract" | "bad_product" | "pending" | "no_completion" | "tx_used" | "mismatch" | "deploy_failed" | "name_required" | "not_entered" | "too_many" | "bad_image" | "already_counted" | "not_live" | "github_connect" | "github_failed";
 export class DailyError extends Error {
   constructor(
     public code: DailyErrorCode,
@@ -136,7 +136,7 @@ export interface DailyStatus {
   /** Days the person has built so far. */
   daysDone: number;
   /** Today's quest (D253): its type and the plain line for the card. Null when today is done, finished, or not verified. */
-  quest: { type: QuestType; label: string; line: string; target: number | null; productId: string } | null;
+  quest: { type: QuestType; label: string; line: string; target: number | null; productId: string; level: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
   /** Naira the next day is worth. */
   todayNaira: number;
@@ -185,11 +185,13 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const grace = graceDays(env);
   const streak = liveStreak(last, today, grace);
   const draw = questsOn(env)
-    ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now })
+    ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now, env })
     : (() => {
         // The old order (D196): one product after another. Kept behind DAILY_QUESTS=off as the way back.
-        const nextDay = nextProductDay(rows.length ? Math.max(...rows.map((r) => r.day)) : null);
-        return { nextDay, position: nextDay, daysDone: new Set(rows.map((r) => r.day)).size, quest: null };
+        const nextDay = nextProductDay(rows.map((r) => r.day));
+        // Quest products are numbered past 28, so a person's own day is how many they have built, not the product's number.
+        const daysDone = new Set(rows.map((r) => r.day)).size;
+        return { nextDay, position: daysDone >= 28 ? null : daysDone + 1, daysDone, quest: null };
       })();
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
@@ -235,6 +237,12 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   };
 }
 
+/** How many people have built today, one per verified person (D265). */
+export async function builtToday(db: Db, now = new Date()): Promise<number> {
+  const [row] = await db.select({ n: sql<number>`count(*)::int` }).from(dailyCompletions).where(eq(dailyCompletions.gdDay, gdDayKey(now)));
+  return row?.n ?? 0;
+}
+
 // ---------------------------------------------------------------- today's quest (D253)
 
 /**
@@ -246,6 +254,9 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
 /** The random quest draw (D253) is on unless DAILY_QUESTS=off, which puts back the old one-after-another order. */
 export const questsOn = (env: Env = process.env) => (env.DAILY_QUESTS ?? process.env.DAILY_QUESTS)?.trim() !== "off";
 
+/** The quest apps (D265) are in the draw unless DAILY_QUEST_APPS=off, which leaves the first 28 products. Days already drawn keep their app. */
+export const questAppsOn = (env: Env = process.env) => env.DAILY_QUEST_APPS?.trim() !== "off";
+
 /** D259: Grow pay waits for friends from `DAILY_GROW_FROM` on. */
 const growLive = (today: string) => {
   const from = growSettings().from;
@@ -253,7 +264,7 @@ const growLive = (today: string) => {
 };
 const GROW_LINE = "Build today's app, then bring verified friends to your apps. Your G$ for today is paid once they join.";
 
-export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date }) {
+export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date; env?: Env }) {
   const doneDays = new Set(input.rows.map((r) => r.day));
   const daysDone = doneDays.size;
   const finished = daysDone >= 28;
@@ -268,8 +279,10 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
     const type = row.questType as QuestType;
     // D259: once Grow is on, a Grow day asks for verified friends on top of the day's build, whatever product it draws.
     const grow = type === "grow" && growLive(input.today);
-    const fallback = row.questId.startsWith("fallback:") && !grow;
-    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line: fallback ? fallbackLine(type, product) : grow ? GROW_LINE : QUEST_TYPE_LINE[type], target: fallback ? null : questTarget(type, row.position), productId: row.productId } };
+    const fallback = row.questId.startsWith("fallback:");
+    // A quest app says what it asks itself (D265). A user or vote target is shown only while something counts it.
+    const line = grow ? GROW_LINE : fallback ? fallbackLine(type, product) : (product?.mission ?? QUEST_TYPE_LINE[type]);
+    return { nextDay: product?.day ?? null, position: row.position, daysDone, quest: { type, label: QUEST_TYPE_LABEL[type], line, target: grow ? questTarget(type, row.position) : null, productId: row.productId, level: fallback ? null : (product?.level ?? null) } };
   };
   const read = async () => (await db.select().from(dailyDraws).where(and(eq(dailyDraws.root, root), eq(dailyDraws.gdDay, input.today))).limit(1))[0] ?? null;
   const stored = await read();
@@ -278,9 +291,9 @@ export async function todaysQuest(db: Db, input: { userId: string; root: string 
 
   const type = questTypeFor(position!);
   const started = await startedToday(db, input.userId, input.today, doneDays, input.now ?? new Date());
-  const drawn = started ? { type, product: started } : drawProduct(DAILY_BUILDS, { root, gdDay: input.today, position: position!, doneDays });
+  const drawn = started ? { type, product: started } : drawProduct(DAILY_BUILDS, { root, gdDay: input.today, position: position!, doneDays, questApps: questAppsOn(input.env) });
   if (!drawn) return { nextDay: null, position, daysDone, quest: null };
-  const values = { root, gdDay: input.today, position: position!, questType: drawn.type, questId: `fallback:${drawn.product.id}`, productId: drawn.product.id };
+  const values = { root, gdDay: input.today, position: position!, questType: drawn.type, questId: drawn.product.quest === drawn.type ? drawn.product.id : `fallback:${drawn.product.id}`, productId: drawn.product.id };
   if (stored) await db.update(dailyDraws).set(values).where(eq(dailyDraws.id, stored.id));
   else await db.insert(dailyDraws).values(values).onConflictDoNothing();
   return shape((await read()) ?? values);
@@ -542,7 +555,7 @@ export async function prepareDay(db: Db, user: { id: string; wallet: string }, p
   const [current] = await db.select({ v: projects.currentVersion }).from(projects).where(eq(projects.id, project.id)).limit(1);
   const salt = keccak256(toHex(`${project.id}:${current?.v ?? project.currentVersion}`));
   const hasContracts = Boolean(build.contract) || Object.keys(build.files).some((p) => p.startsWith("contracts/") && p.endsWith(".sol"));
-  if (!hasContracts) return { to, day: build.day, creationCode: "0x", salt, predicted: null, contractName: null, plan: null };
+  if (!hasContracts) return { to, day: chainDay(build.day), creationCode: "0x", salt, predicted: null, contractName: null, plan: null };
   let plan: DeployPlan;
   try {
     plan = await deps.prepareDeploy(project.id, user.wallet);
@@ -562,9 +575,9 @@ export async function prepareDay(db: Db, user: { id: string; wallet: string }, p
   const pointer = await pointerDay(db, project, build, step.name, deps.masters);
   if (pointer) {
     const code = pointerDayCode(build.id, pointer, wallet);
-    return { to, day: build.day, creationCode: code, salt, predicted: predictDeploy(to, wallet, code, salt), contractName: step.name, plan, master: pointer.address, full, gasHint: POINTER_DAY_GAS };
+    return { to, day: chainDay(build.day), creationCode: code, salt, predicted: predictDeploy(to, wallet, code, salt), contractName: step.name, plan, master: pointer.address, full, gasHint: POINTER_DAY_GAS };
   }
-  return { to, day: build.day, creationCode, salt, predicted: full.predicted, contractName: step.name, plan, master: null, full: null };
+  return { to, day: chainDay(build.day), creationCode, salt, predicted: full.predicted, contractName: step.name, plan, master: null, full: null };
 }
 
 /** The master a project's day can point to (D252), or null for a whole-contract deploy. */
@@ -601,7 +614,7 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
 
   const done = await deps.readCompletion(daily, input.txHash);
   if (done === "pending" || (done && done.pending)) throw new DailyError("pending", "Your build is still confirming on Celo. One moment.");
-  if (!done || done.account.toLowerCase() !== user.wallet.toLowerCase() || done.day !== build.day) throw new DailyError("no_completion", "We couldn't find your build on Celo. Try again.");
+  if (!done || done.account.toLowerCase() !== user.wallet.toLowerCase() || done.day !== chainDay(build.day)) throw new DailyError("no_completion", "We couldn't find your build on Celo. Try again.");
   const today = gdDayKey(now);
   if (gdDayKey(done.at) !== today || done.at < gdDayStart(now)) throw new DailyError("wrong_day", "That build was for another day.");
 
@@ -614,6 +627,8 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
   // A day prepared before the product's master was listed deployed the whole contract: count that one as it was made.
   const asPointer = Boolean(tx.master) && done.deployed === tx.predicted;
   if (tx.master && !asPointer && tx.full && done.deployed === tx.full.predicted) Object.assign(tx, { creationCode: tx.full.creationCode, predicted: tx.full.predicted, master: null });
+  // A product without a contract is never counted by a transaction that deployed one: numbers past 28 share theirs (D265).
+  if (!tx.predicted && done.deployed) throw new DailyError("mismatch", "That transaction belongs to another build.");
   if (tx.predicted && (!done.deployed || done.deployed !== tx.predicted)) throw new DailyError("mismatch", "That transaction didn't deploy this product.");
 
   const completion = await db.transaction(async (raw) => {
@@ -700,7 +715,7 @@ export async function recoverDay(db: Db, user: { id: string; wallet: string }, d
       .limit(6)
   ).flatMap((p) => {
     const build = productForProject(p.templateId);
-    return build ? [{ id: p.id, day: build.day }] : [];
+    return build ? [{ id: p.id, day: chainDay(build.day) }] : [];
   });
   if (!candidates.length) return { state: "none" };
 

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { LAUNCH_DAY, QUEST_CYCLE, QUEST_TYPE_LABEL, questTypeFor, type QuestType } from "@/lib/daily/quest-types";
 import type { DailyBuild } from "@/server/agent/daily-builds/types";
 
 /**
@@ -10,21 +11,8 @@ import type { DailyBuild } from "@/server/agent/daily-builds/types";
  * Pure: no database, chain or clock. `service.ts` stores each draw (daily_draws) so a refresh never changes it.
  */
 
-export type QuestType = "ship" | "own" | "play" | "move" | "connect" | "grow" | "show" | "launch";
-
-export const QUEST_CYCLE: QuestType[] = ["ship", "own", "play", "move", "connect", "grow", "show"];
-export const LAUNCH_DAY = 28;
-
-export const QUEST_TYPE_LABEL: Record<QuestType, string> = {
-  ship: "Ship",
-  own: "Own",
-  play: "Play",
-  move: "Move",
-  connect: "Connect",
-  grow: "Grow",
-  show: "Show",
-  launch: "Launch",
-};
+export { LAUNCH_DAY, QUEST_CYCLE, QUEST_TYPE_LABEL, questTypeFor };
+export type { QuestType };
 
 /** What each type asks, in one plain line for the day card. */
 export const QUEST_TYPE_LINE: Record<QuestType, string> = {
@@ -43,12 +31,6 @@ export function fallbackLine(type: QuestType, product?: Pick<DailyBuild, "kind" 
   // Ship, Play and Own are met by a live app, game or NFT app, when that is what was drawn.
   if ((type === "ship" || type === "play" || type === "own") && (!product || preferred(type, product))) return QUEST_TYPE_LINE[type];
   return `${QUEST_TYPE_LABEL[type]} quests open soon. Today, build this one to keep your streak.`;
-}
-
-/** The type for a person's day number (1 to 28). */
-export function questTypeFor(position: number): QuestType {
-  if (position >= LAUNCH_DAY) return "launch";
-  return QUEST_CYCLE[(Math.max(1, Math.floor(position)) - 1) % QUEST_CYCLE.length];
 }
 
 /** The person's week (1 to 4) for a day number. */
@@ -83,16 +65,32 @@ export interface DrawInput {
   root: string;
   gdDay: string;
   position: number;
-  /** Product days (1 to 28) the person has already built. Never drawn again. */
+  /** Catalog numbers the person has already built. Never drawn again. */
   doneDays: Set<number>;
+  /** False puts the draw back to the first 28 products (DAILY_QUEST_APPS=off). */
+  questApps?: boolean;
 }
 
-/** Today's product for a person, or null when every product is used. */
-export function drawProduct<B extends Pick<DailyBuild, "id" | "day" | "kind" | "contract">>(builds: readonly B[], input: DrawInput): { type: QuestType; product: B } | null {
+/** The first and simplest products: "no simple apps" (D253). Out of the draw once the quest apps are in; projects already made with them still work. */
+export const RETIRED_FROM_DRAW: ReadonlySet<string> = new Set(["tip-jar", "class-poll"]);
+
+/**
+ * Today's product for a person, or null when every product is used. In order: a quest app made for today's type (D265),
+ * one of the first 28 of the type's own kind, any unused quest app, then anything left, so a streak never breaks for
+ * lack of a quest.
+ */
+export function drawProduct<B extends Pick<DailyBuild, "id" | "day" | "kind" | "contract" | "quest">>(builds: readonly B[], input: DrawInput): { type: QuestType; product: B } | null {
   const type = questTypeFor(input.position);
-  const unused = [...builds].filter((b) => !input.doneDays.has(b.day)).sort((a, b) => a.day - b.day);
+  const questApps = input.questApps ?? true;
+  const unused = builds.filter((b) => !input.doneDays.has(b.day) && (questApps || !b.quest)).sort((a, b) => a.day - b.day);
   if (!unused.length) return null;
-  const liked = unused.filter((b) => preferred(type, b));
-  const pool = liked.length ? liked : unused;
+  const open = questApps ? unused.filter((b) => !RETIRED_FROM_DRAW.has(b.id)) : unused;
+  const made = open.filter((b) => b.quest === type);
+  const liked = open.filter((b) => !b.quest && preferred(type, b));
+  // Play mixes the arcade games with the G$ board games; every other type uses its own quest apps first.
+  const own = type === "play" ? [...made, ...liked] : made.length ? made : liked;
+  // Launch day's app is kept for launch day.
+  const spare = open.filter((b) => b.quest !== "launch");
+  const pool = [own, spare, unused].find((p) => p.length)!;
   return { type, product: pool[seededIndex(`${input.root}:${input.gdDay}:${input.position}`, pool.length)] };
 }

@@ -55,7 +55,7 @@ export const gasGrants = pgTable(
 export type GasGrant = typeof gasGrants.$inferSelect;
 
 /** What the browser can report about one check-in (D244). */
-export const CHECKIN_EVENT_KINDS = ["refill", "welcome", "verified", "deploy", "hello", "approve", "vote", "friend"] as const;
+export const CHECKIN_EVENT_KINDS = ["refill", "welcome", "verified", "deploy", "hello", "approve", "vote", "friend", "github"] as const;
 export type CheckInEventKind = (typeof CHECKIN_EVENT_KINDS)[number];
 /** `shown` and `snoozed` are the welcome-back card; the rest end one check-in attempt. */
 export const CHECKIN_OUTCOMES = ["shown", "snoozed", "confirmed", "refused", "skipped", "failed"] as const;
@@ -82,7 +82,7 @@ export const checkinEvents = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
-    check("checkin_events_kind_known", sql`${t.kind} in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve', 'vote', 'friend')`),
+    check("checkin_events_kind_known", sql`${t.kind} in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve', 'vote', 'friend', 'github')`),
     check("checkin_events_outcome_known", sql`${t.outcome} in ('shown', 'snoozed', 'confirmed', 'refused', 'skipped', 'failed')`),
     check("checkin_events_step_known", sql`${t.step} is null or ${t.step} in ('claims', 'chain', 'fee_read', 'fee_cover', 'funding', 'send', 'receipt')`),
     index("checkin_events_user_created_idx").on(t.userId, t.createdAt),

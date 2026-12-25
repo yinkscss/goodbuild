@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import type { GithubChallengeJson } from "./github-card";
+
 export interface DailyStatusJson {
   enabled: boolean;
   verified: boolean;
@@ -15,7 +17,7 @@ export interface DailyStatusJson {
   position?: number | null;
   daysDone?: number;
   /** Today's quest (D253). */
-  quest?: { type: string; label: string; line: string; target: number | null; productId: string } | null;
+  quest?: { type: string; label: string; line: string; target: number | null; productId: string; level?: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
   todayNaira: number;
   earnedGd: number;
@@ -89,6 +91,10 @@ export interface DailyJson {
   earnedNaira?: number | null;
   /** When the next GoodDollar day (and so the next build) opens, ISO. */
   nextOpensAt?: string;
+  /** How many verified people have built today (D265). */
+  builtToday?: number;
+  /** Only for previews and tests: the GitHub card loads its own state. */
+  github?: GithubChallengeJson;
 }
 
 /** "1:00 PM" in the person's own time zone. */

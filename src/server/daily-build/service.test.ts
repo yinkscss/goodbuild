@@ -15,12 +15,14 @@ import { projects, users, versions } from "@/server/db/schema";
 vi.mock("server-only", () => ({}));
 
 import type { Completion } from "./contract";
+import { DAILY_BUILDS } from "@/server/agent/daily-builds";
+
 import { personalise } from "./rename";
 import { dailyCatalogFor } from "./catalog";
 import { dailyModuleFiles } from "./contract-modules";
 import { assembleProduct, completeDay, dailyStatus, payDay, prepareDay, productForDay, repayAllHeld, repayCapSkipped, startDay, type DailyTx } from "./service";
 import type { RewardChain } from "./payout";
-import { addDays, dailySettings, inRewardWindow } from "./rules";
+import { addDays, chainDay, dailySettings, inRewardWindow } from "./rules";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY, DAILY_REWARD_WINDOW: "off" };
@@ -49,7 +51,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
   }
   const identity = (root: Address | null) => async () => ({ root, expiresAt: null });
   const gameTx = (projectDay: number): DailyTx => ({ to: DAILY, day: projectDay, creationCode: "0x", salt: keccak256("0x01"), predicted: null, contractName: null, plan: null });
-  const completion = (wallet: string, d: number, at: Date, more: Partial<Completion> = {}) => async (): Promise<Completion> => ({ account: getAddress(wallet), day: d, deployed: null, blockNumber: BigInt(10), at, pending: false, ...more });
+  const completion = (wallet: string, d: number, at: Date, more: Partial<Completion> = {}) => async (): Promise<Completion> => ({ account: getAddress(wallet), day: chainDay(d), deployed: null, blockNumber: BigInt(10), at, pending: false, ...more });
 
   /** Start day N for a user and complete it on Celo with a game-style (no contract) transaction. */
   async function finishDay(u: Awaited<ReturnType<typeof newUser>>, n: number, now: Date) {
@@ -425,8 +427,7 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       expect(after.streak).toBe(4);
       expect(after.position).toBe(5);
       expect(after.quest?.type).toBe("connect");
-      // Connect has no quests of its own yet: the card says so instead of promising a check.
-      expect(after.quest?.line).toBe("Connect quests open soon. Today, build this one to keep your streak.");
+      expect(after.quest?.line).toBe(DAILY_BUILDS.find((b) => b.day === after.nextDay)!.mission);
       expect(after.quest?.target).toBeNull();
       expect(after.todayNaira).toBe(450);
       expect(seen.has(after.nextDay!)).toBe(false);
@@ -449,6 +450,20 @@ describe.each(testBackends())("daily build on $name", (backend) => {
       await db.update(dailySources).set({ createdAt: day(0) }).where(eq(dailySources.projectId, projectId));
       const st = await dailyStatus(db, u.id, day(0), QENV);
       expect(st.nextDay).toBe(1);
+    });
+
+    it("with the draw off, the day number is how many were built, not the product's number", async () => {
+      const u = await verified();
+      await db.insert(dailyCompletions).values({ userId: u.id, root: u.root.toLowerCase(), gdDay: "2020-01-01", day: 43, wallet: u.wallet, txHash: hash(), streak: 1 });
+      expect(await dailyStatus(db, u.id, day(0), { ...ENV, DAILY_QUESTS: "off" })).toMatchObject({ position: 2, daysDone: 1 });
+    });
+
+    it("leaves the quest apps out when the settings it was given say so", async () => {
+      for (let i = 0; i < 12; i++) {
+        const u = await verified();
+        const st = await dailyStatus(db, u.id, day(0), { ...QENV, DAILY_QUEST_APPS: "off" });
+        expect(st.nextDay!).toBeLessThanOrEqual(28);
+      }
     });
 
     it("says done today with no product drawn for tomorrow yet", async () => {

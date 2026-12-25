@@ -8,17 +8,21 @@ import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
 import { MIGRATIONS, testBackends, type TestDatabase } from "@/server/credits/test-backends";
 import type { Db } from "@/server/db/client";
-import { dailyCompletions } from "@/server/db/daily-build-schema";
+import { dailyCompletions, dailyDraws } from "@/server/db/daily-build-schema";
 import { projects, users } from "@/server/db/schema";
 
 vi.mock("server-only", () => ({}));
 
+import { DAILY_BUILDS } from "@/server/agent/daily-builds";
+
 import type { Completion } from "./contract";
+import { gdDayKey } from "@/server/credits/free-grants";
 import { dailyStatus, recoverDay, startDay, type DailyTx, type RecoverDeps } from "./service";
 
 const DAILY = getAddress("0x00000000000000000000000000000000000da11e");
 const DAY = 1;
 const ENV = { DAILY_BUILD: "on", DAILY_CONTRACT_42220: DAILY };
+const QUESTS = { ...ENV, DAILY_QUESTS: "on" };
 const hash = () => `0x${randomUUID().replaceAll("-", "")}${randomUUID().replaceAll("-", "")}` as Hex;
 const day = (n: number) => new Date(Date.UTC(2026, 11, 7 + n, 13, 0, 0)); // after GoodDollar's day starts at noon UTC
 const at = (hours: number) => new Date(day(0).getTime() + hours * 3600_000);
@@ -129,6 +133,28 @@ describe.each(testBackends())("recovering a day that is on Celo but wasn't count
 
     const wrongDay = chain(u, [p], [{ hash: hash(), project: p, hoursAgo: 0.1, day: 9 }]);
     expect((await recoverDay(db, u, wrongDay.deps)).state).toBe("none");
+  });
+
+  it("recovers a quest app, whose number on Celo is shared with one of the first products (D265)", async () => {
+    const u = await newUser();
+    // Quest app 43 goes on Celo as day 15, the same as product 15.
+    const start = async (n: number) => {
+      const productId = DAILY_BUILDS.find((b) => b.day === n)!.id;
+      const drawn = { root: u.root.toLowerCase(), gdDay: gdDayKey(startNow), position: 1, questType: "play", questId: productId, productId };
+      await db.insert(dailyDraws).values(drawn).onConflictDoUpdate({ target: [dailyDraws.root, dailyDraws.gdDay], set: drawn });
+      return (await startDay(db, u, { day: n, changes: {} }, { readIdentity: identity(u.root), env: QUESTS, now: startNow })).projectId;
+    };
+    const old = await start(15);
+    const quest = await start(43);
+    await db.update(projects).set({ createdAt: startNow }).where(eq(projects.ownerId, u.id));
+    const tx = hash();
+    const { deps } = chain(u, [old, quest], [{ hash: tx, project: quest, hoursAgo: 0.1, day: 15 }], { env: QUESTS });
+    const r = await recoverDay(db, u, deps);
+    expect(r.state).toBe("counted");
+    if (r.state === "counted") expect(r.done.completion).toMatchObject({ projectId: quest, day: 43 });
+    // It counts as built, so it's never drawn again.
+    const [row] = await db.select().from(dailyCompletions).where(eq(dailyCompletions.userId, u.id));
+    expect(row.day).toBe(43);
   });
 
   it("doesn't count a transaction that deployed something else", async () => {

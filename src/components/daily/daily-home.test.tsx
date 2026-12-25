@@ -42,7 +42,7 @@ describe("the Cash out links", () => {
 
 describe("the screen after a build", () => {
   const result = { name: "Brick Blitz", url: "https://brick-blitz.goodbuildit.xyz", projectId: "p", streak: 1, naira: 350, reward: { status: "confirmed", amountGd: 2000 } } as unknown as RunResult;
-  const props = { product: data.products[0], result, onBack: () => {}, onCashOut: () => {}, cashOutOpen: false, closeCashOut: () => {}, minNaira: 1000 };
+  const props = { product: data.products[0], dayNumber: 1, result, onBack: () => {}, onCashOut: () => {}, cashOutOpen: false, closeCashOut: () => {}, minNaira: 1000 };
 
   it("offers the post-on-X bonus for the app just built", () => {
     render(<Reward {...props} share={{ paidToday: false, pending: false }} />);

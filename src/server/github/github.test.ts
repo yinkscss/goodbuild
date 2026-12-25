@@ -6,13 +6,13 @@ vi.mock("server-only", () => ({}));
 
 import { signInUser } from "@/server/auth/service";
 import { createTestDb, type Db } from "@/server/db/client";
-import { githubAccounts, githubRepos } from "@/server/db/github-schema";
+import { githubAccounts, githubAttempts, githubRepos } from "@/server/db/github-schema";
 import { createProjectFromPrompt } from "@/server/projects";
 import { saveFiles } from "@/server/agent/store";
 import { decryptToken, encryptToken } from "./crypto";
 import { GITHUB_STATE_COOKIE, callbackDestination, checkState, newState, redirectToPath, safeReturnTo } from "./oauth";
 import { createAndLink, linksOwnedByOthers, syncProject, toLink, unlinkProject } from "./sync";
-import { buildTree, repoName, safePath } from "./tree";
+import { buildTree, exactCase, repoName, safePath } from "./tree";
 
 describe("token encryption", () => {
   it("round-trips and doesn't leak the token", () => {
@@ -41,6 +41,29 @@ describe("paths and trees", () => {
     const b = buildTree({ "README.md": "mine", ".gitignore": "x" }, "My App");
     expect(b.tree).toHaveLength(2);
     expect(b.tree.find((t) => t.path === "README.md")?.content).toBe("mine");
+  });
+  it("gives an app a start command and a README with its live link and contract (D266)", () => {
+    const files = { "package.json": JSON.stringify({ name: "x", dependencies: { react: "18.3.1" } }), "public/index.html": "<head></head><body></body>", "src/main.tsx": "x" };
+    const { tree } = buildTree(files, "Lights Off", { url: "https://lights-off.goodbuildit.xyz", contract: { name: "LightsOff", address: "0xabc" } });
+    const at = (p: string) => tree.find((t) => t.path === p)?.content ?? "";
+    expect(JSON.parse(at("package.json"))).toMatchObject({ scripts: { dev: "vite" }, dependencies: { react: "18.3.1" } });
+    expect(at("index.html")).toContain('src="/src/main.tsx"');
+    expect(at("public/index.html")).toBe("");
+    // The one script from a CDN is a fixed file: a browser refuses any other.
+    expect(at("index.html")).toMatch(/<script src="https:\/\/cdn\.jsdelivr\.net\/[^"]+@\d+\.\d+\.\d+\/[^"]+" integrity="sha384-[^"]{64}" crossorigin="anonymous">/);
+    for (const part of ["https://lights-off.goodbuildit.xyz", "https://celoscan.io/address/0xabc", "npm run dev"]) expect(at("README.md")).toContain(part);
+    // Nothing is claimed that GoodBuild doesn't know.
+    expect(buildTree({ "src/a.ts": "x" }, "My App").tree.find((t) => t.path === "README.md")?.content).not.toMatch(/npm|Try it|celoscan/);
+    // A project with its own scripts keeps its files as they are.
+    const own = { ...files, "package.json": JSON.stringify({ scripts: { dev: "next dev" } }) };
+    expect(buildTree(own, "x").tree.find((t) => t.path === "package.json")?.content).toBe(own["package.json"]);
+  });
+  it("names the ending of files that are one name on Windows and Mac", () => {
+    const out = exactCase({ "src/game/Leaderboard.tsx": "", "src/game/leaderboard.ts": "", "src/a.tsx": `import { P } from "./game/Leaderboard";\nimport { u } from "./game/leaderboard";\nimport b from "./b";` });
+    expect(out["src/a.tsx"]).toBe(`import { P } from "./game/Leaderboard.tsx";\nimport { u } from "./game/leaderboard.ts";\nimport b from "./b";`);
+    // Another folder's file with the same name is not part of the clash.
+    const two = exactCase({ "src/game/Board.tsx": "", "src/game/board.ts": "", "src/other/board.tsx": "", "src/other/a.tsx": `import { b } from "./board";\nimport { c } from "../game/board";` });
+    expect(two["src/other/a.tsx"]).toBe(`import { b } from "./board";\nimport { c } from "../game/board.ts";`);
   });
   it("makes repository names", () => {
     expect(repoName("My Savings Jar!")).toBe("my-savings-jar");
@@ -110,7 +133,7 @@ describe("syncing to GitHub", () => {
         if (url.endsWith("/user")) return json({ id: 1, login: "ada" });
         if (url.endsWith("/user/repos")) {
           const status = createStatus.shift() ?? 201;
-          return status === 201 ? json({ full_name: `ada/${body?.name}`, default_branch: defaultBranch, html_url: "x" }, 201) : json({ message: "name exists" }, status);
+          return status === 201 ? json({ id: 100 + calls.length, full_name: `ada/${body?.name}`, default_branch: defaultBranch, html_url: "x" }, 201) : json({ message: "name exists" }, status);
         }
         if (method === "GET" && url.includes("/git/ref/heads/")) return json({ object: { sha: head } });
         if (url.endsWith("/git/trees")) return treeStatus === 201 ? json({ sha: "tree1" }, 201) : json({ message: "Validation Failed" }, treeStatus);
@@ -160,6 +183,62 @@ describe("syncing to GitHub", () => {
     createStatus = [422, 422];
     const link = await createAndLink(db, userId, projectId);
     expect(link.fullName.endsWith("-3")).toBe(true);
+  });
+
+  it("keeps one link per repository: a name GitHub gives out again replaces the dead link, and the database refuses a second", async () => {
+    await createAndLink(db, userId, projectId);
+    // The person deleted ada/savings-jar on GitHub, then another app of theirs gets that name.
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "A savings jar for our club", network: "celo-sepolia" })).id;
+    await saveFiles(db, other, { "src/App.tsx": "export default 2" });
+    const link = await createAndLink(db, userId, other);
+    expect(link.fullName).toBe("ada/savings-jar");
+    const rows = await db.select().from(githubRepos);
+    expect(rows.map((r) => r.projectId)).toEqual([other]);
+    await expect(db.insert(githubRepos).values({ projectId, userId, fullName: "Ada/Savings-Jar" })).rejects.toThrow();
+  });
+
+  it("leaves a link made while GitHub was still answering alone", async () => {
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "Another jar", network: "celo-sepolia" })).id;
+    const real = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      if (String(input).endsWith("/user/repos")) await db.insert(githubRepos).values({ projectId: other, userId, fullName: "Ada/savings-jar" });
+      return res;
+    }));
+    await expect(createAndLink(db, userId, projectId)).rejects.toMatchObject({ code: "github_failed" });
+    expect((await db.select().from(githubRepos)).map((r) => r.projectId)).toEqual([other]);
+  });
+
+  it("gives another app's old link back when this app turns out to be linked already", async () => {
+    await createAndLink(db, userId, projectId);
+    const before = await db.select().from(githubRepos);
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "A savings jar for our club", network: "celo-sepolia" })).id;
+    const real = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      // Another server links the same app, to another repository, while GitHub is answering.
+      if (String(input).endsWith("/user/repos")) await db.insert(githubRepos).values({ projectId: other, userId, fullName: "ada/elsewhere" });
+      return res;
+    }));
+    await expect(createAndLink(db, userId, other)).rejects.toMatchObject({ code: "already_linked" });
+    const rows = await db.select().from(githubRepos);
+    expect(rows.find((r) => r.projectId === projectId)).toEqual(before[0]);
+    expect(rows).toHaveLength(2);
+    expect(await db.select().from(githubAttempts)).toHaveLength(0);
+  });
+
+  it("the migration keeps the newest of two old links to one repository", async () => {
+    const { readFileSync } = await import("node:fs");
+    const steps = readFileSync("drizzle/0061_github_one_link.sql", "utf8").split("--> statement-breakpoint").filter((q) => /DELETE FROM|UNIQUE/.test(q));
+    expect(steps).toHaveLength(2);
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "Another jar", network: "celo-sepolia" })).id;
+    await db.execute("drop index github_repos_full_name_unique");
+    await db.insert(githubRepos).values([
+      { projectId, userId, fullName: "ada/savings-jar", createdAt: new Date("2026-12-01") },
+      { projectId: other, userId, fullName: "Ada/savings-jar", createdAt: new Date("2026-12-02") },
+    ]);
+    for (const q of steps) await db.execute(q);
+    expect((await db.select().from(githubRepos)).map((r) => r.projectId)).toEqual([other]);
   });
 
   it("refuses a second repository for the same app", async () => {

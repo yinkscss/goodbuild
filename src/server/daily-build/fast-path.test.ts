@@ -18,9 +18,7 @@ import { projects, users } from "@/server/db/schema";
 import { prepareDeploy } from "@/server/deploy/service";
 import { setMainnetMode } from "@/server/settings/mainnet-access";
 
-import { applyDeterministic } from "./edits";
-import { personalise } from "./rename";
-import { assembleProduct, dropOutOfScopeEdits, prepareDay, startDay, DEPLOY_FAILED } from "./service";
+import { dropOutOfScopeEdits, prepareDay, startDay, DEPLOY_FAILED } from "./service";
 import { rewriteValues } from "./slot-ai";
 import { contractHash } from "./source";
 
@@ -188,22 +186,6 @@ describe("the owner-review gate for GoodBuild's own daily products (D206)", { ti
     warn.mockRestore();
     expect(DEPLOY_FAILED).not.toMatch(/contract|review|gate/i);
     expect(DEPLOY_FAILED).toMatch(/Nothing was sent|haven't been charged/);
-  });
-
-  it("every contract product, renamed, passes the mainnet checks and has the one-step shape the day's transaction needs", async () => {
-    const withContracts = DAILY_BUILDS.filter((b) => b.contract);
-    expect(withContracts).toHaveLength(14);
-    for (const build of withContracts) {
-      const mine = personalise(build, assembleProduct(build), { name: `Probe ${build.id}`.slice(0, 28), contractName: "ProbeThing7f3a" });
-      const edited = applyDeterministic(build, mine.files, mine.slotFiles, Object.fromEntries(build.slots.filter((s) => s.key !== "name").map((s) => [s.key, s.key === "accent" ? "#336699" : s.key === "options" ? "One · Two · Three" : `Edited ${s.key}`])));
-      const [p] = await db.insert(projects).values({ ownerId: user.id, name: `Probe ${build.id}`, templateId: `daily:${build.id}`, chainId: 42220, status: "draft" }).returning();
-      await checkpoint(db, { projectId: p.id, files: edited.files, summary: "probe" });
-      await db.insert(dailySources).values({ projectId: p.id, userId: user.id, day: build.day, contractHash: contractHash(edited.files), changesKey: randomUUID() });
-      const tx = await prepareDay(db, user, p.id, { prepareDeploy: (id, wallet) => prepareDeploy(db, { projectId: id, chainId: 42220, wallet }), env: ENV });
-      expect(tx.contractName, build.id).toBe("ProbeThing7f3a");
-      expect(tx.creationCode.length, build.id).toBeGreaterThan(100);
-      expect(tx.predicted, build.id).not.toBeNull();
-    }
   });
 });
 

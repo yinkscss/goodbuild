@@ -7,8 +7,9 @@ import { SENTENCES, sentenceFor } from "./sentences";
 const slots = (...keys: string[]) => keys.map((key) => ({ key, label: key.toUpperCase(), default: "", prompt: "", files: [] }));
 
 describe("day page sentences", () => {
-  it("has a sentence for every one of the 28 products", () => {
+  it("has a sentence for each of the first 28 products, and every quest app brings its own", () => {
     expect(Object.keys(SENTENCES)).toHaveLength(28);
+    for (const b of DAILY_BUILDS) expect(Boolean(b.sentence ?? SENTENCES[b.id]), b.id).toBe(true);
   });
 
   it("uses a product's own sentence, then this file's, and only when every part is a real slot", () => {

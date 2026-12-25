@@ -1,0 +1,1 @@
+ALTER TABLE "github_attempts" DROP COLUMN "started_at";

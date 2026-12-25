@@ -8,7 +8,9 @@ import { ArrowRight, Check, Lock, X } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { BonusCards } from "./bonus-card";
+import { BuiltToday, ChallengeCard, Countdown, DayGrid } from "./challenge";
 import { CashOutWeekCard } from "./cashout-nudge";
+import { GithubCard } from "./github-card";
 import { useNameGuard } from "./name-gate";
 import { RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
@@ -24,67 +26,30 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
   const { status, products } = data;
   const [all, setAll] = React.useState(false);
   const byDay = (day: number | null) => (day ? products.find((p) => p.day === day) : undefined);
-  // In the order they were built: chip n is the person's day n, whichever product it was (D253).
-  const built = [...status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay));
-  const doneDays = built.map((c) => c.day);
-  const lastDone = built.length || null;
+  const lastDone = status.completed.length || null;
   const today = status.doneToday ? null : status.nextDay;
-  // Each day is a quest drawn on the day, so the days ahead aren't known yet.
-  const upcoming: number[] = [];
 
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} className="bg-surface shadow-card" />}
       {status.bank ? <RewardBankCard status={status} onRefresh={onReload} /> : status.verified && <RewardRulesCard status={status} />}
+      <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
-      <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
 
       {/* D259: the Grow quest's share card, once Grow is on. */}
       <GrowCard />
 
       <BonusCards status={status} onClaimed={onReload} />
 
-      <section aria-label="Your days" className="min-w-0 rounded-card bg-surface p-4 shadow-card">
-        {doneDays.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
-            {doneDays.map((product, i) => {
-              const day = i + 1;
-              const projectId = status.completed.find((c) => c.day === product)?.projectId;
-              const chip = "grid size-11 place-items-center rounded-full bg-violet font-display text-sm text-white outline-none focus-visible:shadow-focus";
-              return (
-                <li key={day}>
-                  {projectId ? (
-                    <Link href={`/p/${projectId}`} aria-label={`Day ${day}, open your app`} className={chip}>
-                      {day}
-                    </Link>
-                  ) : (
-                    <span className={chip} aria-label={`Day ${day} built`}>
-                      <Check className="size-4" />
-                    </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-        {upcoming.length > 0 && (
-          <ul className={cn("grid grid-cols-1 gap-1", doneDays.length > 0 && "mt-3")}>
-            {upcoming.map((day) => (
-              <li key={day} className="flex min-h-11 min-w-0 items-center gap-3 text-sm text-grey-600">
-                <Lock className="size-4 shrink-0 text-grey-400" aria-hidden />
-                <span className="min-w-0 flex-1 truncate">
-                  Day {day}
-                  {byDay(day) ? ` · ${byDay(day)?.name}` : ""}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-        <button type="button" onClick={() => setAll(true)} className="mt-1 min-h-11 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
+      <section aria-label="Your days" className="min-w-0 rounded-card bg-surface p-3 shadow-card">
+        <DayGrid status={status} />
+        <button type="button" onClick={() => setAll(true)} className="mt-1 min-h-11 px-1 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
           See your days
         </button>
       </section>
+
+      {status.verified && <GithubCard key={status.completed.length} initial={data.github} />}
 
       <AllDays open={all} onOpenChange={setAll} data={data} today={today} onOpenDay={(d) => (setAll(false), onOpenDay(d))} />
     </div>
@@ -171,8 +136,18 @@ function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJ
           Day {lastDone ?? (position ?? 1) - 1} done <Check className="size-6 shrink-0 text-success" aria-hidden />
         </h2>
         <p className="mt-2 text-sm text-grey-600">
-          Day {position} opens at {timeOf(data.nextOpensAt)}. Your quest is drawn then.
+          Day {position} opens at {timeOf(data.nextOpensAt)}. Your next challenge is picked then.
         </p>
+        {data.nextOpensAt && (
+          <p className="mt-4 rounded-[16px] bg-canvas px-4 py-3 text-[15px] font-semibold text-violet">
+            <Countdown data={data} />
+          </p>
+        )}
+        {data.builtToday !== undefined && (
+          <p className="mt-3 text-[13px] text-grey-600">
+            <BuiltToday data={data} />
+          </p>
+        )}
         {next && (
           <p className="mt-4 min-w-0 rounded-[16px] bg-canvas p-3 text-sm">
             <span className="block truncate font-semibold">Next: {next.name}</span>
@@ -182,18 +157,12 @@ function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJ
       </section>
     );
   return (
-    <section aria-label="Today's build" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
-      <p className="eyebrow">
-        Day {position} of 28{status.quest ? ` · ${status.quest.label} quest` : ""}
-      </p>
-      <h2 className="display mt-2 text-[28px] leading-[.95] font-extrabold break-words text-violet-ink">{next ? next.name : "Coming soon"}</h2>
-      <p className="mt-2 line-clamp-2 text-sm text-grey-600">{next ? next.tagline : "This day's product isn't ready yet."}</p>
-      {status.quest && <p className="mt-3 rounded-[14px] bg-canvas px-3.5 py-2.5 text-sm">{status.quest.line} Picked at random for you today.</p>}
+    <ChallengeCard data={data} product={next}>
       {!status.verified && <VerifyStep onVerified={onVerified} className="mt-4" />}
       <div className={status.verified ? "mt-5" : "mt-3"}>
         <StartDayButton day={position ?? status.nextDay} onStart={onStart} disabled={!next || !status.verified} />
       </div>
-    </section>
+    </ChallengeCard>
   );
 }
 

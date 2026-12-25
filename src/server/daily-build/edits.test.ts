@@ -13,7 +13,7 @@ import { contractHash, guardEdits } from "./source";
 const chosen = (b: { name: string }) => ({ name: `Mine ${b.name}`.slice(0, 30), contractName: "MyThing7f3a" });
 
 describe("deterministic edits (D206)", () => {
-  it("finds every slot's constant or token in all 28 products, and sets it", () => {
+  it("finds every slot's constant or token in every product, and sets it", () => {
     for (const build of DAILY_BUILDS) {
       const mine = personalise(build, assembleProduct(build), chosen(build));
       const changes: Record<string, string> = {};
@@ -22,7 +22,12 @@ describe("deterministic edits (D206)", () => {
       expect(r.needsAi, build.id).toEqual([]);
       for (const s of build.slots) if (s.key !== "name") expect(r.outcomes.find((o) => o.key === s.key)?.how, `${build.id}.${s.key}`).toBe("code");
       const accent = r.files["src/styles.css"].match(new RegExp(`${accentToken(build)}:\\s*(#[0-9a-f]{6})`))?.[1];
-      expect(contrast(accent!, build.kind === "app" ? "#ffffff" : "#101418"), build.id).toBeGreaterThanOrEqual(4.5);
+      const root = r.files["src/styles.css"].match(/:root\s*\{[^}]*\}/)?.[0] ?? "";
+      const token = (name: string) => root.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`))?.[1];
+      const against = token("on") ? [token("on")!, ...(root.includes("--link: var(--accent)") ? [token("canvas")!, token("panel")!] : [])] : [build.kind === "app" ? "#ffffff" : "#101418"];
+      for (const colour of against) expect(contrast(accent!, colour), `${build.id} on ${colour}`).toBeGreaterThanOrEqual(4.5);
+      // A quest app's parts with their own colour pair keep it: only the app's own accent changed.
+      if (token("on")) expect(r.files["src/styles.css"].replace(root, ""), build.id).toBe(mine.files["src/styles.css"].replace(/:root\s*\{[^}]*\}/, ""));
       // Only slot files changed, and nothing under contracts/ except day 3's question.
       for (const path of Object.keys(r.files)) if (r.files[path] !== mine.files[path] && path.startsWith("contracts/")) expect(build.id).toBe("class-poll");
     }

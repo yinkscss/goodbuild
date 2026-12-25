@@ -25,6 +25,8 @@ Written 21 Dec 2026. Pitch page: https://claude.ai/artifact/DU9W5kU9Weum92snpgDd
 - Never the same quest twice for one person.
 - The draw is made once per person per day and stored.
 
+**Status, 24 Dec 2026 (D265):** the pool is live in code: 7 quest apps per type plus launch day, products 29 to 78. The tip jar and class poll are out of the draw. Still open: Move's phone speed check, Connect's cross-builder check and Show's votes as conditions for a day (steps 4, 6, 7). Today a day counts when its app is built.
+
 ## Steps
 1. **Done in this PR: the draw and the fallback.** Until a type has quests of its own, it draws from the 28 live products: apps for Ship, games for Play, NFT apps for Own, anything unused for the rest. A day started before the switch keeps its product.
 2. **Quests as data.** A quest has an id, a type, a title, a product or prompt, a check type and a target. The draw picks a ready quest first and falls back to step 1. The day's transaction then has to carry the person's day number (1 to 28) instead of the product's, so `completeDay` checks the stored draw instead of `build.day`. This is the one change to the counting path, so it needs its own tests.

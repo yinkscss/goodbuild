@@ -8,6 +8,7 @@ import { useAuth } from "@/lib/auth/context";
 import { CASH_OUT_EVENT } from "@/components/home/nav";
 import { cn } from "@/lib/utils";
 import { ShareRow } from "./bonus-card";
+import { GithubAfterBuild, type GithubChallengeJson } from "./github-card";
 import { rewardNote } from "./reward-note";
 import { RewardWindowText } from "./reward-window";
 import { CashOutSheet } from "./cash-out";
@@ -86,7 +87,7 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
   const dayNumber = isToday ? positionOf(data.status) : builtPosition(data.status, product.day);
 
   const result = run.result ?? previewResult;
-  if (result) return <Reward product={product} dayNumber={dayNumber ?? undefined} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} share={data.status.verified && data.status.enabled ? { paidToday: Boolean(data.status.sharePaidToday), pending: Boolean(data.status.sharePending) } : null} />;
+  if (result) return <Reward product={product} dayNumber={dayNumber ?? undefined} result={result} onBack={onBack} onCashOut={onCashOut} cashOutOpen={cashOutOpen} closeCashOut={closeCashOut} minNaira={data.status.cashOutMinNaira} share={data.status.verified && data.status.enabled ? { paidToday: Boolean(data.status.sharePaidToday), pending: Boolean(data.status.sharePending) } : null} github={data.github} />;
 
   return (
     <div>
@@ -178,7 +179,7 @@ function Steps({ steps, error }: { steps: RunStep[]; error: string | null }) {
   );
 }
 
-export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutOpen, closeCashOut, minNaira, share }: { product: DailyProductJson; dayNumber?: number; result: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void; minNaira: number; share: { paidToday: boolean; pending: boolean } | null }) {
+export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutOpen, closeCashOut, minNaira, share, github }: { product: DailyProductJson; dayNumber?: number; result: RunResult; onBack: () => void; onCashOut: () => void; cashOutOpen: boolean; closeCashOut: () => void; minNaira: number; share: { paidToday: boolean; pending: boolean } | null; github?: GithubChallengeJson }) {
   const [copied, setCopied] = React.useState(false);
   const [shown, setShown] = React.useState<"idle" | "busy" | "done" | string>("idle");
   const paid = result.reward.status === "confirmed";
@@ -190,7 +191,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
         <span className="display text-[44px] leading-none text-violet-ink">{result.streak}</span>
       </div>
       <p className="eyebrow mt-3">Day streak</p>
-      <h2 className="display mt-3 text-[26px] leading-[.95] font-extrabold text-violet-ink">Day {dayNumber ?? product.day} is live</h2>
+      <h2 className="display mt-3 text-[26px] leading-[.95] font-extrabold text-violet-ink">{dayNumber ? `Day ${dayNumber}` : "Your build"} is live</h2>
       <p className="mx-auto mt-2 max-w-[34ch] text-sm text-grey-600">
         {result.name || product.name} is on Celo. Share the link so friends can {product.kind === "game" ? "play" : "use it"}. The next day opens tomorrow.
       </p>
@@ -200,7 +201,7 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
           <small className="text-[11px] text-grey-600">{paid ? `G$, about ${naira(result.naira)}` : `Today counts. ${rewardNote(result.reward)}`}</small>
         </div>
         <div className="rounded-[16px] bg-surface p-3 text-left shadow-card">
-          <b className="display block text-[20px] text-violet">{dayNumber ?? product.day}/28</b>
+          <b className="display block text-[20px] text-violet">{dayNumber ?? result.streak}/28</b>
           <small className="text-[11px] text-grey-600">builds shipped</small>
         </div>
       </div>
@@ -232,9 +233,10 @@ export function Reward({ product, dayNumber, result, onBack, onCashOut, cashOutO
       {share && result.url && result.name && (
         // The post bonus (D216) right where people are proudest of the build, not only on the streak page.
         <ul className="mt-4 rounded-[20px] bg-surface p-4 text-left shadow-card">
-          <ShareRow app={{ name: result.name, url: result.url }} day={dayNumber ?? product.day} paidToday={share.paidToday} pending={share.pending} />
+          <ShareRow app={{ name: result.name, url: result.url }} day={dayNumber ?? result.streak} paidToday={share.paidToday} pending={share.pending} />
         </ul>
       )}
+      <GithubAfterBuild projectId={result.projectId} initial={github} />
       <button type="button" onClick={onCashOut} className="mt-4 w-full rounded-[20px] bg-surface p-4 text-left text-sm shadow-card outline-none focus-visible:shadow-focus">
         <span className="font-semibold">Cash out to your bank</span>
         <span className="block text-xs text-grey-600">{paid && canCashOut ? NUDGE.afterReward : "Straight from your own wallet, in one tap."}</span>

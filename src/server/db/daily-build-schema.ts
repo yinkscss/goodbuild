@@ -360,3 +360,25 @@ export const dailyBanks = pgTable("daily_banks", {
 });
 export type DailyBank = typeof dailyBanks.$inferSelect;
 export type DailyBankSettings = typeof dailyBankSettings.$inferSelect;
+
+/**
+ * `daily_github`: the GitHub challenge (D266). One row per daily app whose code GoodBuild saw in the person's own public
+ * repository. Kept apart from `github_repos`, whose row goes when syncing stops: the challenge stays done.
+ */
+export const dailyGithub = pgTable(
+  "daily_github",
+  {
+    projectId: uuid("project_id").primaryKey().references(() => projects.id, { onDelete: "cascade" }),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** "owner/name" when it was checked. */
+    fullName: text("full_name").notNull(),
+    /** The GitHub account id that owned it. */
+    githubId: text("github_id").notNull(),
+    /** The commit GoodBuild wrote and found there. */
+    commitSha: text("commit_sha").notNull(),
+    /** The person's check-in on Celo for this app, as their browser reported it. It only decides whether the card still offers one. */
+    recordedTx: text("recorded_tx"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("daily_github_user").on(t.userId)],
+);

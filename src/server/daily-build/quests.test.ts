@@ -24,10 +24,20 @@ describe("drawProduct", () => {
     const b = drawProduct(DAILY_BUILDS, { ...base, position: 1, doneDays: new Set() });
     expect(a?.product.id).toBe(b?.product.id);
   });
-  it("Ship draws an app, Play a game, Own an NFT app", () => {
-    expect(drawProduct(DAILY_BUILDS, { ...base, position: 1, doneDays: new Set() })?.product.kind).toBe("app");
-    expect(drawProduct(DAILY_BUILDS, { ...base, position: 3, doneDays: new Set() })?.product.kind).toBe("game");
-    expect(drawProduct(DAILY_BUILDS, { ...base, position: 2, doneDays: new Set() })?.product.contract).toBe("nft");
+  it("draws one of the 50 quest apps made for the day's type", () => {
+    expect(DAILY_BUILDS.filter((b) => b.quest)).toHaveLength(50);
+    for (let position = 1; position <= 28; position++) {
+      const d = drawProduct(DAILY_BUILDS, { ...base, position, doneDays: new Set() })!;
+      if (d.type === "play") expect(d.product.quest === "play" || d.product.kind === "game").toBe(true);
+      else expect(d.product.quest).toBe(d.type);
+    }
+  });
+  it("with the quest apps off, Ship draws an app, Play a game, Own an NFT app from the first 28", () => {
+    const old = { ...base, doneDays: new Set<number>(), questApps: false };
+    expect(drawProduct(DAILY_BUILDS, { ...old, position: 1 })?.product.kind).toBe("app");
+    expect(drawProduct(DAILY_BUILDS, { ...old, position: 3 })?.product.kind).toBe("game");
+    expect(drawProduct(DAILY_BUILDS, { ...old, position: 2 })?.product.contract).toBe("nft");
+    for (let position = 1; position <= 28; position++) expect(drawProduct(DAILY_BUILDS, { ...old, position })!.product.day).toBeLessThanOrEqual(28);
   });
   it("never repeats a product across a whole 28 days, and every day has one", () => {
     for (const root of ["0x1", "0x2", "0x3", "0xdead"]) {
@@ -39,13 +49,15 @@ describe("drawProduct", () => {
         done.add(d!.product.day);
       }
       expect(done.size).toBe(28);
-      expect(drawProduct(DAILY_BUILDS, { root, gdDay: "x", position: 29, doneDays: done })).toBeNull();
+      expect(drawProduct(DAILY_BUILDS, { root, gdDay: "x", position: 29, doneDays: new Set(DAILY_BUILDS.map((b) => b.day)) })).toBeNull();
     }
   });
   it("falls back to any unused product when the type's own kind is used up", () => {
     const apps = new Set(DAILY_BUILDS.filter((b) => b.kind === "app").map((b) => b.day));
-    const d = drawProduct(DAILY_BUILDS, { ...base, position: 8, doneDays: apps });
-    expect(d?.product.kind).toBe("game");
+    expect(drawProduct(DAILY_BUILDS, { ...base, position: 8, doneDays: apps })?.product.kind).toBe("game");
+    // Launch day's own app stays out of every other day until nothing else is left.
+    const all = new Set(DAILY_BUILDS.filter((b) => b.quest !== "launch").map((b) => b.day));
+    expect(drawProduct(DAILY_BUILDS, { ...base, position: 8, doneDays: all })?.product.quest).toBe("launch");
   });
 });
 

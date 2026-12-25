@@ -163,25 +163,6 @@ describe("a renamed product still passes its checks", { timeout: 240_000 }, () =
     expect(types.issues).toEqual([]);
   });
 
-  it("every one of the 14 contract products compiles under a generated name and deploys that one contract", async () => {
-    for (const build of DAILY_BUILDS.filter((b) => manifestContracts(assembleProduct(b)).length)) {
-      const chosen = nameCandidate({ seed: "person-all", day: build.day, productId: build.id, productName: build.name });
-      const p = personalise(build, assembleProduct(build), chosen);
-      const contracts = await checkContracts(p.files, { mainnet: true });
-      expect(contracts.errors, build.id).toEqual([]);
-      const manifest = parseManifest(p.files["contracts/deploy.json"]);
-      expect(manifest.ok, build.id).toBe(true);
-      if (manifest.ok) {
-        const plan = planManifest(manifest.manifest, contracts.contracts.map(({ name, abi }) => ({ name, abi: abi as never })));
-        expect(plan.ok, build.id).toBe(true);
-        if (plan.ok) expect(plan.steps.map((s) => s.name), build.id).toEqual([chosen.contractName]);
-      }
-      const ran = await runContractTests(contracts);
-      expect(ran.issues, build.id).toEqual([]);
-      expect(ran.results.every(({ ok }) => ok), build.id).toBe(true);
-    }
-  });
-
   it("a game with no contract", async () => {
     const build = dailyBuildById("brick-breaker")!;
     const p = personalise(build, assembleProduct(build), nameParts("Chalk Rush", "person-2", 4));

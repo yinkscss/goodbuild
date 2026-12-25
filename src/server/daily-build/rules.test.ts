@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd } from "./rules";
+import { chainDay, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd } from "./rules";
 
 const s = dailySettings({});
 
@@ -61,8 +61,19 @@ describe("daily build rules", () => {
   });
 
   it("walks the 28 products in order and ends after day 28", () => {
-    expect(nextProductDay(null)).toBe(1);
-    expect(nextProductDay(3)).toBe(4);
-    expect(nextProductDay(28)).toBeNull();
+    const upTo = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+    expect(nextProductDay([])).toBe(1);
+    expect(nextProductDay(upTo(3))).toBe(4);
+    expect(nextProductDay(upTo(28))).toBeNull();
+    // Someone who built quest apps (29 on) isn't told they have finished.
+    expect(nextProductDay([1, 57])).toBe(2);
+  });
+});
+
+describe("the number a product's transaction carries (D265)", () => {
+  it("keeps the first 28 as they are and always fits what the contract takes", () => {
+    for (let day = 1; day <= 28; day++) expect(chainDay(day)).toBe(day);
+    expect([29, 56, 57, 78].map(chainDay)).toEqual([1, 28, 1, 22]);
+    for (let day = 1; day <= 400; day++) expect(chainDay(day) >= 1 && chainDay(day) <= 28).toBe(true);
   });
 });
