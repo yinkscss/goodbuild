@@ -201,7 +201,8 @@ const FIRST_PUSH_MS = 30_000;
  * The repository an earlier try made for this app but stopped before linking (a restart between the two steps), so this try
  * goes on with it instead of making another. Only the very one GitHub said it made for this app, by its id, and only while
  * nothing was pushed to it since and it holds just GitHub's first commit. Anything else is left alone, whatever its name,
- * and the app gets another name.
+ * and the app gets another name. The commit it was checked at comes back too: linking must start from that very one, so a push
+ * that lands a moment later counts as the owner's and pauses the sync.
  */
 async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId: number) {
   const [attempt] = await db.select().from(githubAttempts).where(eq(githubAttempts.projectId, projectId)).limit(1);
@@ -212,7 +213,7 @@ async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId:
     // Written so that a missing or unreadable time also means "touched".
     if (!(Date.parse(repo.pushed_at) <= Date.parse(repo.created_at) + FIRST_PUSH_MS)) return null;
     const head = await getBranchHead(token, repo.full_name, repo.default_branch);
-    return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? repo : null;
+    return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? { repo, head } : null;
   } catch {
     return null;
   }
@@ -244,8 +245,8 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   }
 
   const description = `${project.name}, built with GoodBuild`;
-  let repo: { full_name: string; default_branch: string } | null = await unfinishedRepo(db, token, projectId, viewer.id);
-  const resumed = Boolean(repo);
+  const unfinished = await unfinishedRepo(db, token, projectId, viewer.id);
+  let repo: { full_name: string; default_branch: string } | null = unfinished?.repo ?? null;
   /** The links that already had the name before GitHub gave it to us as new. */
   let stale: string[] = [];
   for (let attempt = 0; attempt < 6 && !repo; attempt++) {
@@ -265,7 +266,7 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   }
   if (!repo) throw new LinkError("github_failed", "GitHub wouldn't take any repository name for this app.");
 
-  const head = await getBranchHead(token, repo.full_name, repo.default_branch).catch(() => null);
+  const head = unfinished?.head ?? (await getBranchHead(token, repo.full_name, repo.default_branch).catch(() => null));
   // People can choose another default branch name for new repositories ("master"). The promise to them is
   // `main`, so make it, and make it the default, in this repository GoodBuild just created. If that fails,
   // keep syncing the default branch the repository has; the dialog shows the branch name it uses.
@@ -280,6 +281,7 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
     }
   }
   const fullName = repo.full_name;
+  const lost = new Error("the link is taken");
   const linked = await db.transaction(async (tx) => {
     // GitHub gave us this name as new, so a link that had it before points at a repository that was deleted or renamed.
     // A link made since is someone's working one: it stays, and the insert below finds the name taken.
@@ -289,15 +291,21 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
       .values({ projectId, userId, fullName, ownerId: String(viewer.id), branch, lastCommitSha: head?.commitSha ?? null, status: "syncing", syncingSince: new Date() })
       .onConflictDoNothing()
       .returning({ id: githubRepos.projectId });
+    // Nothing was linked, so undo the deletion above as well: the other app keeps its link and its settings.
+    if (!rows.length) throw lost;
     await tx.delete(githubAttempts).where(eq(githubAttempts.projectId, projectId));
-    return rows.length > 0;
+    return true;
+  }).catch((error: unknown) => {
+    if (error !== lost) throw error;
+    return false;
   });
   if (!linked) {
+    await db.delete(githubAttempts).where(eq(githubAttempts.projectId, projectId));
     // Another server linked this app, or this repository, in the meantime. The app's own link wins; a repository that
     // belongs to another app is left alone, and with the note of the attempt gone, the next go takes another name.
     const [mine] = await db.select({ id: githubRepos.projectId }).from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1);
     if (mine) throw new LinkError("already_linked", "This app already has a GitHub repository.");
-    if (resumed) return createLocked(db, userId, projectId);
+    if (unfinished) return createLocked(db, userId, projectId);
     throw new LinkError("github_failed", "GitHub gave that name to another app. Try again.");
   }
   const link = await syncLocked(db, projectId, {});

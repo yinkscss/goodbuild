@@ -188,6 +188,26 @@ describe("the GitHub challenge (D266)", () => {
     expect(await url()).toBe("https://github.com/ada/savings-jar-2");
   });
 
+  it("pauses when the owner pushes in the moment between checking an unfinished repository and linking it", async () => {
+    await build();
+    await connect();
+    await db.insert(githubAttempts).values({ projectId, fullName: "ada/savings-jar", repoId: "77" });
+    taken = { id: 77, made: new Date(), pushed: new Date(), untouched: true };
+    const real = fetch;
+    let pushed = false;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (pushed && url.includes("/git/ref/heads/")) return new Response(JSON.stringify({ object: { sha: "owners-commit" } }));
+      const res = await real(input, init);
+      if ((init?.method ?? "GET") === "GET" && url.includes("/git/commits/")) pushed = true;
+      return res;
+    }));
+    await expect(completeGithubChallenge(db, userId, projectId)).rejects.toThrow(/changes GoodBuild didn't make/);
+    expect(pushed).toBe(true);
+    expect(trees).toHaveLength(0);
+    expect(await db.select().from(githubRepos)).toMatchObject([{ status: "diverged", lastCommitSha: "init" }]);
+  });
+
   it("notes the repository's own id the moment GitHub makes it, so a stop before linking loses nothing", async () => {
     await build();
     await connect();

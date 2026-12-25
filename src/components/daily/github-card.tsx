@@ -5,6 +5,7 @@ import { ArrowRight, Check, ExternalLink, Loader2 } from "lucide-react";
 
 import { useClaimTap } from "@/components/credits/use-claim-checkin";
 import { cn } from "@/lib/utils";
+import { checkInState, setCheckIn, useCheckIn } from "./github-check-ins";
 
 /** GET /api/daily/github (D266). */
 export interface GithubChallengeJson {
@@ -52,9 +53,6 @@ async function deliverCheckIn(projectId: string, txHash: string) {
   }
 }
 
-/** Check-ins waiting in the wallet right now. The card and the after-build screen share it, so neither opens a second one. */
-const waiting = new Set<string>();
-
 const CONNECT = `/api/github/connect?returnTo=${encodeURIComponent("/home/daily")}`;
 
 /** GitHub's own mark, in the ink around it. */
@@ -72,7 +70,7 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
   const tap = useClaimTap();
-  const [recording, setRecording] = React.useState(false);
+  const checkIn = useCheckIn(data?.done[0]?.projectId);
 
   React.useEffect(() => {
     if (initial) return;
@@ -82,8 +80,12 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
         const json = res.ok ? ((await res.json()) as GithubChallengeJson) : null;
         if (!live || !json?.on) return;
         const kept = json.done.map((d) => [d.projectId, keptCheckIn(d.projectId)] as const);
-        for (const [id, hash] of kept) if (hash) void deliverCheckIn(id, hash);
-        setData(kept[0] && (kept[0][1] || waiting.has(kept[0][0])) ? { ...json, unrecorded: false } : json);
+        for (const [id, hash] of kept) {
+          if (!hash) continue;
+          setCheckIn(id, "made");
+          void deliverCheckIn(id, hash);
+        }
+        setData(json);
       })
       .catch(() => {});
     return () => {
@@ -93,16 +95,11 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
 
   /** Their own wallet records it on Celo, like every other step here. It counts with or without this. */
   const record = async (projectId: string) => {
-    if (waiting.has(projectId)) return;
-    waiting.add(projectId);
-    setRecording(true);
+    if (checkInState(projectId)) return;
+    setCheckIn(projectId, "waiting");
     const result = await tap("github").catch(() => ({ ok: false }) as const);
-    if (result.ok) {
-      setData((d) => d && (d.done[0]?.projectId === projectId ? { ...d, unrecorded: false } : d));
-      void deliverCheckIn(projectId, result.hash);
-    }
-    waiting.delete(projectId);
-    setRecording(false);
+    setCheckIn(projectId, result.ok ? "made" : undefined);
+    if (result.ok) void deliverCheckIn(projectId, result.hash);
   };
 
   const send = async () => {
@@ -127,7 +124,7 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
     }
   };
 
-  return { data, busy, note, setNote, recording, record, send };
+  return { data, busy, note, setNote, recording: checkIn === "waiting", recorded: checkIn === "made", record, send };
 }
 
 /** The words for each step (D266): connect first, then a slowly growing ask to add the first app. */
@@ -176,7 +173,7 @@ function Problem({ children }: { children: React.ReactNode }) {
  * its own first step and can come before the first build. Optional, and it never blocks a day.
  */
 export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
-  const { data, busy, note, setNote, recording, record, send } = useGithubChallenge(initial);
+  const { data, busy, note, setNote, recording, recorded, record, send } = useGithubChallenge(initial);
   const card = React.useRef<HTMLElement>(null);
   const on = Boolean(data?.on);
   const connectedNow = Boolean(data?.connected);
@@ -229,7 +226,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
           ))}
         </ul>
       )}
-      {data.unrecorded && done.length > 0 && (
+      {data.unrecorded && !recorded && done.length > 0 && (
         <button type="button" onClick={() => void record(done[0].projectId)} disabled={recording} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-tint px-5 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus disabled:opacity-60">
           {recording && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {recording ? "Check your wallet…" : "Record it on Celo"}
