@@ -271,6 +271,18 @@ it("keeps state out of every app's view, which runs a second time when the list 
   for (const b of STUDIO_BUILDS) expect(b.files["src/product/app.tsx"].split("function view(")[1], b.id).not.toMatch(/\buse[A-Z]\w*\(/);
 });
 
+it("gives every app a picture of its own, with words for people who can't see it", () => {
+  const pictures = STUDIO_BUILDS.map((b) => {
+    const code = Object.values(b.files).find((file) => file.includes("export const templateImage = "))!;
+    const image = JSON.parse(/templateImage = (\{.*\});/.exec(code)![1]) as { src: string; alt: string; width: number; height: number };
+    expect(image.src, b.id).toMatch(/^data:image\/webp;base64,.{1000}/);
+    expect(image.alt, b.id).toBeTruthy();
+    expect(Math.min(image.width, image.height), b.id).toBeGreaterThan(200);
+    return image.src;
+  });
+  expect(new Set(pictures).size).toBe(STUDIO_BUILDS.length);
+});
+
 it("gives every app its own number, id, contract, name and mission", () => {
   const picks: ((b: DailyBuild) => unknown)[] = [(b) => b.day, (b) => b.id, (b) => b.name, (b) => b.mission, (b) => Object.keys(b.files).find((f) => /^contracts\/\w+\.sol$/.test(f))];
   for (const pick of picks) {
