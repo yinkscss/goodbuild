@@ -49,6 +49,8 @@ describe("paths and trees", () => {
     expect(JSON.parse(at("package.json"))).toMatchObject({ scripts: { dev: "vite" }, dependencies: { react: "18.3.1" } });
     expect(at("index.html")).toContain('src="/src/main.tsx"');
     expect(at("public/index.html")).toBe("");
+    // The one script from a CDN is a fixed file: a browser refuses any other.
+    expect(at("index.html")).toMatch(/<script src="https:\/\/cdn\.jsdelivr\.net\/[^"]+@\d+\.\d+\.\d+\/[^"]+" integrity="sha384-[^"]{64}" crossorigin="anonymous">/);
     for (const part of ["https://lights-off.goodbuildit.xyz", "https://celoscan.io/address/0xabc", "npm run dev"]) expect(at("README.md")).toContain(part);
     // Nothing is claimed that GoodBuild doesn't know.
     expect(buildTree({ "src/a.ts": "x" }, "My App").tree.find((t) => t.path === "README.md")?.content).not.toMatch(/npm|Try it|celoscan/);
@@ -131,7 +133,7 @@ describe("syncing to GitHub", () => {
         if (url.endsWith("/user")) return json({ id: 1, login: "ada" });
         if (url.endsWith("/user/repos")) {
           const status = createStatus.shift() ?? 201;
-          return status === 201 ? json({ full_name: `ada/${body?.name}`, default_branch: defaultBranch, html_url: "x" }, 201) : json({ message: "name exists" }, status);
+          return status === 201 ? json({ id: 100 + calls.length, full_name: `ada/${body?.name}`, default_branch: defaultBranch, html_url: "x" }, 201) : json({ message: "name exists" }, status);
         }
         if (method === "GET" && url.includes("/git/ref/heads/")) return json({ object: { sha: head } });
         if (url.endsWith("/git/trees")) return treeStatus === 201 ? json({ sha: "tree1" }, 201) : json({ message: "Validation Failed" }, treeStatus);
@@ -193,6 +195,18 @@ describe("syncing to GitHub", () => {
     const rows = await db.select().from(githubRepos);
     expect(rows.map((r) => r.projectId)).toEqual([other]);
     await expect(db.insert(githubRepos).values({ projectId, userId, fullName: "Ada/Savings-Jar" })).rejects.toThrow();
+  });
+
+  it("leaves a link made while GitHub was still answering alone", async () => {
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "Another jar", network: "celo-sepolia" })).id;
+    const real = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      if (String(input).endsWith("/user/repos")) await db.insert(githubRepos).values({ projectId: other, userId, fullName: "Ada/savings-jar" });
+      return res;
+    }));
+    await expect(createAndLink(db, userId, projectId)).rejects.toMatchObject({ code: "github_failed" });
+    expect((await db.select().from(githubRepos)).map((r) => r.projectId)).toEqual([other]);
   });
 
   it("the migration keeps the newest of two old links to one repository", async () => {

@@ -3,7 +3,7 @@
 import * as React from "react";
 import { ArrowRight, Check, ExternalLink, Loader2 } from "lucide-react";
 
-import { useClaimCheckIn } from "@/components/credits/use-claim-checkin";
+import { useClaimTap } from "@/components/credits/use-claim-checkin";
 
 /** GET /api/daily/github (D266). */
 export interface GithubChallengeJson {
@@ -14,6 +14,37 @@ export interface GithubChallengeJson {
   done: Array<{ projectId: string; name: string; url: string }>;
   /** Their newest app on GitHub isn't recorded on Celo yet. The server knows, so a lost answer or a closed page never loses the button. */
   unrecorded: boolean;
+}
+
+const KEPT = "goodbuild:github-check-in:";
+
+/** A check-in their wallet made that GoodBuild may not have heard about yet. Kept on this device until it has. */
+function keptCheckIn(projectId: string): string | null {
+  try {
+    return window.localStorage.getItem(KEPT + projectId);
+  } catch {
+    return null;
+  }
+}
+
+/** Tell GoodBuild about a check-in, a few times if needed. What still doesn't arrive is sent when the page next opens. */
+async function deliverCheckIn(projectId: string, txHash: string) {
+  try {
+    window.localStorage.setItem(KEPT + projectId, txHash);
+  } catch {
+    // Private mode: the tries below are all there is.
+  }
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((t) => setTimeout(t, 2000 * i));
+    const res = await fetch("/api/daily/github", { method: "PATCH", credentials: "same-origin", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ projectId, txHash }) }).catch(() => null);
+    if (!res?.ok) continue;
+    try {
+      window.localStorage.removeItem(KEPT + projectId);
+    } catch {
+      // Nothing was kept.
+    }
+    return;
+  }
 }
 
 const CONNECT = `/api/github/connect?returnTo=${encodeURIComponent("/home/daily")}`;
@@ -35,7 +66,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
   const [data, setData] = React.useState<GithubChallengeJson | null>(initial ?? null);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
-  const checkIn = useClaimCheckIn();
+  const tap = useClaimTap();
   const [recording, setRecording] = React.useState(false);
 
   React.useEffect(() => {
@@ -45,7 +76,9 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
       .then(async (res) => {
         const json = res.ok ? ((await res.json()) as GithubChallengeJson) : null;
         if (!live || !json) return;
-        setData(json);
+        const kept = json.done.map((d) => [d.projectId, keptCheckIn(d.projectId)] as const);
+        for (const [id, hash] of kept) if (hash) void deliverCheckIn(id, hash);
+        setData(kept[0]?.[1] ? { ...json, unrecorded: false } : json);
         // Back from GitHub without a connection: say so, instead of the same button with no reason.
         const back = new URLSearchParams(window.location.search).get("github");
         if (back === "failed" && !json.connected) setNote("GitHub didn’t connect. Tap to try again.");
@@ -60,9 +93,13 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
   const { next, done } = data;
 
   /** Their own wallet records it on Celo, like every other step here. It counts with or without this. */
-  const record = async () => {
+  const record = async (projectId: string) => {
     setRecording(true);
-    if (await checkIn("github")) setData((d) => d && { ...d, unrecorded: false });
+    const result = await tap("github");
+    if (result.ok) {
+      setData((d) => d && (d.done[0]?.projectId === projectId ? { ...d, unrecorded: false } : d));
+      void deliverCheckIn(projectId, result.hash);
+    }
     setRecording(false);
   };
 
@@ -75,7 +112,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
       const json = (await res.json().catch(() => ({}))) as GithubChallengeJson & { error?: string; message?: string };
       if (res.ok) {
         setData(json);
-        void record();
+        void record(next.projectId);
         return;
       }
       if (json.error === "github_connect") setData((d) => (d ? { ...d, connected: false } : d));
@@ -118,7 +155,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
         </ul>
       )}
       {data.unrecorded && done.length > 0 && (
-        <button type="button" onClick={() => void record()} disabled={recording} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-tint px-5 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus disabled:opacity-60">
+        <button type="button" onClick={() => void record(done[0].projectId)} disabled={recording} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-full bg-tint px-5 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus disabled:opacity-60">
           {recording && <Loader2 className="size-4 animate-spin" aria-hidden />}
           {recording ? "Check your wallet…" : "Record it on Celo"}
         </button>

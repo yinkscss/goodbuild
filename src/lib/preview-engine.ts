@@ -51,3 +51,12 @@ export const failedKey = (projectId: string) => `gb-preview-fallback:${projectId
  */
 export const TAILWIND_VERSION = "4.3.4";
 export const TAILWIND_BROWSER_URL = `https://cdn.jsdelivr.net/npm/@tailwindcss/browser@${TAILWIND_VERSION}`;
+/**
+ * The same script for a repository people run themselves (D266), with the sha384 of the file npm publishes, so a browser
+ * refuses anything else the CDN might send. A new version needs a new hash:
+ * `curl -s <url> | openssl dgst -sha384 -binary | openssl base64 -A`, checked against the file in the npm package.
+ */
+export const TAILWIND_BROWSER_FILE = {
+  url: "https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4.3.4/dist/index.global.js",
+  integrity: "sha384-LhJn7QKq7hHz9EqN//RkaYS9p1ZU3MqAxjeV0JI95iQ5Gol1uz/cQQ+pesz0xum7",
+};

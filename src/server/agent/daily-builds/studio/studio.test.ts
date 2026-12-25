@@ -201,6 +201,40 @@ describe.each(builds)("$day $id", (build) => {
     expect(moved.at(-1)).toEqual([0, 1, 0]);
   });
 
+  it.runIf(build.id === "next-up")("stops offering to call the next person while 30 are still called", { timeout: 120_000 }, async () => {
+    const files = project(build);
+    const { contracts } = await contractsOf(build);
+    const chain = await appChain(files);
+    await chain.write("openLine", ["Salon", UNIT, BigInt(15)]);
+    for (let i = 1; i <= 31; i++) {
+      const who = ("0x" + (0xa000 + i).toString(16).padStart(40, "0")) as `0x${string}`;
+      await chain.call(chain.gd, "mint", [who, UNIT]);
+      await chain.approve(UNIT, who);
+      await chain.write("joinLine", ["Ada", UNIT], who);
+      if (i <= 30) await chain.write("callNext");
+    }
+    let failed: unknown;
+    const fixture = await chain.browser(async (page) => {
+      try {
+        await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+        await pickBrowserWallet(page);
+        await page.getByText("You’ve called 30 people.").first().waitFor({ timeout: 8000 });
+        const call = page.getByRole("button", { name: "Call the next person" });
+        expect(await call.count()).toBe(0);
+        await page.getByRole("button", { name: "Served", exact: true }).first().click();
+        await page.getByRole("button", { name: "Confirm in wallet" }).click();
+        await page.getByRole("heading", { name: "Deposit sent back" }).waitFor({ timeout: 15000 });
+        await page.getByRole("button", { name: "Done", exact: true }).click();
+        await call.first().waitFor({ timeout: 8000 });
+      } catch (e) { failed = e; }
+    });
+    try {
+      wire(files, contracts, chain.deployed);
+      await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+    } finally { await fixture.close(); }
+    if (failed) throw failed;
+  });
+
   // DAILY_SCREENS=1 takes every picture; DAILY_SCREENS=example only the example page, without building a contract.
   it.skipIf(!process.env.DAILY_SCREENS)("takes pictures on a laptop and two phones", { timeout: 120_000 }, async () => {
     const example = process.env.DAILY_SCREENS === "example";

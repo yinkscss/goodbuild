@@ -14,7 +14,7 @@ import { createAndLink, unlinkProject } from "@/server/github/sync";
 import { recordCheckInEvent } from "@/server/gas-grant/checkin-events";
 import { createProjectFromPrompt } from "@/server/projects";
 
-import { completeGithubChallenge, githubChallenge } from "./github-challenge";
+import { completeGithubChallenge, githubChallenge, recordGithubCheckIn } from "./github-challenge";
 
 describe("the GitHub challenge (D266)", () => {
   let db: Db;
@@ -25,7 +25,7 @@ describe("the GitHub challenge (D266)", () => {
   let trees: Array<{ path: string; content: string }>[];
   let fail: string | null;
   /** What GitHub already has under a name: when it was made and last pushed to, and whether it is only its first commit. */
-  let taken: { made: Date; pushed: Date; untouched: boolean } | null;
+  let taken: { id: number; made: Date; pushed: Date; untouched: boolean } | null;
   let compare: string;
 
   beforeEach(async () => {
@@ -49,12 +49,12 @@ describe("the GitHub challenge (D266)", () => {
       if (url.endsWith("/user/repos") && taken && body.name === "savings-jar") return json({ message: "name already exists" }, 422);
       if (url.includes("/compare/")) return json({ status: compare });
       if (method === "GET" && url.includes("/git/commits/")) return json({ parents: taken?.untouched ? [] : [{ sha: "a" }] });
-      if (url.endsWith("/user/repos")) return created++, json({ full_name: `ada/${body.name}`, default_branch: "main", html_url: "x" }, 201);
+      if (url.endsWith("/user/repos")) return created++, json({ id: 100 + created, full_name: `ada/${body.name}`, default_branch: "main", html_url: "x" }, 201);
       if (method === "GET" && url.includes("/git/ref/heads/")) return json({ object: { sha: head } });
       if (url.endsWith("/git/trees")) return trees.push(body.tree), json({ sha: "tree" }, 201);
       if (url.endsWith("/git/commits")) return json({ sha: "our-commit" }, 201);
       if (method === "PATCH") return (head = body.sha), json({});
-      if (method === "GET" && url.includes("/repos/ada/")) return json({ full_name: url.split("/repos/")[1], private: repo.private, html_url: "x", default_branch: "main", description: null, created_at: taken?.made, pushed_at: taken?.pushed, owner: { id: repo.ownerId } });
+      if (method === "GET" && url.includes("/repos/ada/")) return json({ id: taken?.id ?? 101, full_name: url.split("/repos/")[1], private: repo.private, html_url: "x", default_branch: "main", description: null, created_at: taken?.made, pushed_at: taken?.pushed, owner: { id: repo.ownerId } });
       return json({ message: "unexpected " + url }, 500);
     }));
     const user = await signInUser(db, { wallet: "0xabc", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
@@ -144,21 +144,21 @@ describe("the GitHub challenge (D266)", () => {
       await db.delete(dailyGithub);
       await unlinkProject(db, projectId);
     };
-    const asked = new Date(Date.now() - 60_000);
-    const attempt = () => db.insert(githubAttempts).values({ projectId, fullName: "ada/savings-jar", startedAt: asked });
-    const at = (ms: number) => new Date(asked.getTime() + ms);
+    const born = Date.now() - 60_000;
+    const attempt = () => db.insert(githubAttempts).values({ projectId, fullName: "ada/savings-jar", repoId: "77" });
+    const at = (ms: number) => new Date(born + ms);
     const url = async () => (await completeGithubChallenge(db, userId, projectId)).done[0].url;
 
     await attempt();
-    taken = { made: at(1_000), pushed: at(3_000), untouched: true };
+    taken = { id: 77, made: at(0), pushed: at(3_000), untouched: true };
     expect(await url()).toBe("https://github.com/ada/savings-jar");
     expect(created).toBe(0);
     expect(await db.select().from(githubAttempts)).toHaveLength(0);
 
     const theirs: Array<[string, typeof taken]> = [
-      ["made before we asked", { made: at(-3_600_000), pushed: at(-3_600_000), untouched: true }],
-      ["pushed to since, even as one commit", { made: at(1_000), pushed: at(50_000), untouched: true }],
-      ["has more than the first commit", { made: at(1_000), pushed: at(3_000), untouched: false }],
+      ["another repository with the name, as new and empty as ours", { id: 78, made: at(0), pushed: at(3_000), untouched: true }],
+      ["pushed to since, even as one commit", { id: 77, made: at(0), pushed: at(50_000), untouched: true }],
+      ["has more than the first commit", { id: 77, made: at(0), pushed: at(3_000), untouched: false }],
     ];
     for (const [why, state] of theirs) {
       await again();
@@ -166,23 +166,44 @@ describe("the GitHub challenge (D266)", () => {
       taken = state;
       expect(await url(), why).toBe("https://github.com/ada/savings-jar-2");
     }
-    // With no note of asking for it, the name is simply taken.
+    // With no note of making it, the name is simply taken.
     await again();
-    taken = { made: at(1_000), pushed: at(3_000), untouched: true };
+    taken = { id: 77, made: at(0), pushed: at(3_000), untouched: true };
     expect(await url()).toBe("https://github.com/ada/savings-jar-2");
   });
 
-  it("knows whether their newest app is recorded on Celo, so a lost answer never loses the button", async () => {
+  it("notes the repository's own id the moment GitHub makes it, so a stop before linking loses nothing", async () => {
+    await build();
+    await connect();
+    const stopped = vi.spyOn(db, "transaction").mockRejectedValueOnce(new Error("the server restarted"));
+    await expect(completeGithubChallenge(db, userId, projectId)).rejects.toThrow("restarted");
+    stopped.mockRestore();
+    expect(await db.select().from(githubAttempts)).toMatchObject([{ fullName: "ada/savings-jar", repoId: "101" }]);
+    taken = { id: 101, made: new Date(), pushed: new Date(), untouched: true };
+    expect((await completeGithubChallenge(db, userId, projectId)).done[0].url).toBe("https://github.com/ada/savings-jar");
+    expect(created).toBe(1);
+  });
+
+  it("keeps the check-in with the app it was for, whatever the check-in log says", async () => {
     await build();
     await connect();
     expect((await githubChallenge(db, userId)).unrecorded).toBe(false);
     expect((await completeGithubChallenge(db, userId, projectId)).unrecorded).toBe(true);
-    await recordCheckInEvent(db, userId, { kind: "github", outcome: "failed" });
-    expect((await githubChallenge(db, userId)).unrecorded).toBe(true);
+    // The log is not proof: it drops reports past a daily cap and doesn't say which app.
     await recordCheckInEvent(db, userId, { kind: "github", outcome: "confirmed" });
-    expect((await githubChallenge(db, userId)).unrecorded).toBe(false);
-    // The next app they put there asks again.
-    await db.update(dailyGithub).set({ createdAt: new Date(Date.now() + 60_000) });
     expect((await githubChallenge(db, userId)).unrecorded).toBe(true);
+    const tx = (c: string) => "0x" + c.repeat(64);
+    await recordGithubCheckIn(db, userId, projectId, tx("a"));
+    await recordGithubCheckIn(db, userId, projectId, tx("b"));
+    expect((await githubChallenge(db, userId)).unrecorded).toBe(false);
+    expect(await db.select().from(dailyGithub)).toMatchObject([{ recordedTx: tx("a") }]);
+    // A newer app asks for its own, and a late note for the older one doesn't answer for it.
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "Another app", network: "celo-sepolia" })).id;
+    await db.insert(dailyGithub).values({ projectId: other, userId, fullName: "ada/another", githubId: "1", commitSha: "c", createdAt: new Date(Date.now() + 60_000) });
+    await recordGithubCheckIn(db, userId, projectId, tx("c"));
+    expect((await githubChallenge(db, userId)).unrecorded).toBe(true);
+    // Nobody can note one for someone else's app.
+    const stranger = await signInUser(db, { wallet: "0xdef", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } });
+    await expect(recordGithubCheckIn(db, stranger.id, other, tx("d"))).rejects.toMatchObject({ code: "not_found" });
   });
 });

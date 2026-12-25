@@ -376,6 +376,8 @@ export const dailyGithub = pgTable(
     githubId: text("github_id").notNull(),
     /** The commit GoodBuild wrote and found there. */
     commitSha: text("commit_sha").notNull(),
+    /** The person's check-in on Celo for this app, as their browser reported it. It only decides whether the card still offers one. */
+    recordedTx: text("recorded_tx"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index("daily_github_user").on(t.userId)],

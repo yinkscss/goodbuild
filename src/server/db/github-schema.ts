@@ -57,14 +57,15 @@ export const githubRepos = pgTable("github_repos", {
 );
 
 /**
- * A repository GoodBuild asked GitHub to make for a project and hasn't linked yet. Written before asking, deleted once
- * linked, so after a restart in between, the next try can tell the repository it made from any other with that name (D266).
+ * A repository GoodBuild made for a project and hasn't linked yet. Written from GitHub's answer when it is made, deleted
+ * once linked, so after a restart in between, the next try can tell it from any other with that name (D266).
  */
 export const githubAttempts = pgTable("github_attempts", {
   projectId: uuid("project_id")
     .primaryKey()
     .references(() => projects.id, { onDelete: "cascade" }),
-  /** "owner/name" as asked for. */
+  /** "owner/name" as GitHub gave it. */
   fullName: text("full_name").notNull(),
-  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  /** GitHub's own id for it, which no other repository ever has, whatever it is called. */
+  repoId: text("repo_id").notNull(),
 });

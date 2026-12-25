@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
 import { deployments } from "@/server/db/deploy-schema";
@@ -194,25 +194,23 @@ export class LinkError extends Error {
   }
 }
 
-/** How far GitHub's clock and ours may be apart, and how long GitHub takes to write its first commit. */
-const CLOCK_MS = 5_000;
+/** How long GitHub takes to write its first commit. */
 const FIRST_PUSH_MS = 30_000;
 
 /**
  * The repository an earlier try made for this app but stopped before linking (a restart between the two steps), so this try
- * goes on with it instead of making another. Only one that is ours and untouched: we asked for that name for this app,
- * GitHub made it after we asked, nothing was pushed to it since, and it holds only GitHub's first commit. Anything else
- * is left alone and the app gets another name.
+ * goes on with it instead of making another. Only the very one GitHub said it made for this app, by its id, and only while
+ * nothing was pushed to it since and it holds just GitHub's first commit. Anything else is left alone, whatever its name,
+ * and the app gets another name.
  */
 async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId: number) {
   const [attempt] = await db.select().from(githubAttempts).where(eq(githubAttempts.projectId, projectId)).limit(1);
   if (!attempt) return null;
   try {
     const repo = await getRepo(token, attempt.fullName);
-    if (repo.private || repo.owner.id !== ownerId || repo.full_name.toLowerCase() !== attempt.fullName.toLowerCase()) return null;
-    const made = Date.parse(repo.created_at);
-    // Written so that a missing or unreadable time also means "not ours".
-    if (!(made >= attempt.startedAt.getTime() - CLOCK_MS) || !(Date.parse(repo.pushed_at) <= made + FIRST_PUSH_MS)) return null;
+    if (repo.private || repo.owner.id !== ownerId || String(repo.id) !== attempt.repoId) return null;
+    // Written so that a missing or unreadable time also means "touched".
+    if (!(Date.parse(repo.pushed_at) <= Date.parse(repo.created_at) + FIRST_PUSH_MS)) return null;
     const head = await getBranchHead(token, repo.full_name, repo.default_branch);
     return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? repo : null;
   } catch {
@@ -248,17 +246,22 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   const description = `${project.name}, built with GoodBuild`;
   let repo: { full_name: string; default_branch: string } | null = await unfinishedRepo(db, token, projectId, viewer.id);
   const resumed = Boolean(repo);
+  /** The links that already had the name before GitHub gave it to us as new. */
+  let stale: string[] = [];
   for (let attempt = 0; attempt < 6 && !repo; attempt++) {
     const name = attempt < 5 ? repoName(project.name, attempt) : `${repoName(project.name)}-${Math.random().toString(36).slice(2, 6)}`;
-    const asked = { fullName: `${viewer.login}/${name}`, startedAt: new Date() };
-    await db.insert(githubAttempts).values({ projectId, ...asked }).onConflictDoUpdate({ target: githubAttempts.projectId, set: asked });
+    stale = (await db.select({ linkId: githubRepos.linkId }).from(githubRepos).where(sql`lower(${githubRepos.fullName}) = ${`${viewer.login}/${name}`.toLowerCase()}`)).map((l) => l.linkId);
+    let made: Awaited<ReturnType<typeof createRepo>>;
     try {
-      repo = await createRepo(token, { name, description });
+      made = await createRepo(token, { name, description });
     } catch (error) {
       // 422 is "name already exists on this account" (or a name GitHub won't take): try the next one.
       if (error instanceof GithubApiError && error.status === 422) continue;
       throw new LinkError("github_failed", explain(error).message);
     }
+    const note = { fullName: made.full_name, repoId: String(made.id) };
+    await db.insert(githubAttempts).values({ projectId, ...note }).onConflictDoUpdate({ target: githubAttempts.projectId, set: note });
+    repo = made;
   }
   if (!repo) throw new LinkError("github_failed", "GitHub wouldn't take any repository name for this app.");
 
@@ -278,8 +281,9 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   }
   const fullName = repo.full_name;
   const linked = await db.transaction(async (tx) => {
-    // GitHub just gave us this name as new, so an older link under it points at a repository that was deleted or renamed.
-    if (!resumed) await tx.delete(githubRepos).where(and(sql`lower(${githubRepos.fullName}) = ${fullName.toLowerCase()}`, ne(githubRepos.projectId, projectId)));
+    // GitHub gave us this name as new, so a link that had it before points at a repository that was deleted or renamed.
+    // A link made since is someone's working one: it stays, and the insert below finds the name taken.
+    if (stale.length) await tx.delete(githubRepos).where(and(inArray(githubRepos.linkId, stale), ne(githubRepos.projectId, projectId)));
     const rows = await tx
       .insert(githubRepos)
       .values({ projectId, userId, fullName, ownerId: String(viewer.id), branch, lastCommitSha: head?.commitSha ?? null, status: "syncing", syncingSince: new Date() })

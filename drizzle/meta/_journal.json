@@ -435,6 +435,20 @@
       "when": 1798160815347,
       "tag": "0061_github_one_link",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1798167219994,
+      "tag": "0062_daily_github_ids",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798167220643,
+      "tag": "0063_github_attempts_by_id",
+      "breakpoints": true
     }
   ]
 }

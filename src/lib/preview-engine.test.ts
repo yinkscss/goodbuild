@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { TAILWIND_BROWSER_URL, TAILWIND_VERSION, chooseEngine, needsOwnBuild, parseOverride } from "./preview-engine";
+import { TAILWIND_BROWSER_FILE, TAILWIND_BROWSER_URL, TAILWIND_VERSION, chooseEngine, needsOwnBuild, parseOverride } from "./preview-engine";
 
 const pkg = (deps: Record<string, string>) => ({ "package.json": JSON.stringify({ dependencies: deps }), "src/App.tsx": "" });
 
@@ -48,5 +48,8 @@ describe("the preview's Tailwind", () => {
     const installed = (JSON.parse(readFileSync("node_modules/tailwindcss/package.json", "utf8")) as { version: string }).version;
     expect(TAILWIND_VERSION).toBe(installed);
     expect(TAILWIND_BROWSER_URL).toBe(`https://cdn.jsdelivr.net/npm/@tailwindcss/browser@${installed}`);
+    // When this fails after an update, the hash beside the url must be made again too: see its note.
+    expect(TAILWIND_BROWSER_FILE.url).toBe(`https://cdn.jsdelivr.net/npm/@tailwindcss/browser@${installed}/dist/index.global.js`);
+    expect(TAILWIND_BROWSER_FILE.integrity).toMatch(/^sha384-[A-Za-z0-9+/]{64}$/);
   });
 });

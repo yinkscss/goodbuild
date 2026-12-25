@@ -74,7 +74,7 @@ export async function revokeToken(token: string): Promise<boolean> {
 export const getViewer = (token: string) => call<{ id: number; login: string }>(token, "GET", "/user");
 
 export const createRepo = (token: string, input: { name: string; description: string }) =>
-  call<{ full_name: string; default_branch: string; html_url: string }>(token, "POST", "/user/repos", {
+  call<{ id: number; full_name: string; default_branch: string; html_url: string }>(token, "POST", "/user/repos", {
     name: input.name,
     description: input.description,
     private: false,
@@ -82,7 +82,7 @@ export const createRepo = (token: string, input: { name: string; description: st
   });
 
 /** Who owns a repository and whether anyone can see it, as GitHub says now. */
-export const getRepo = (token: string, fullName: string) => call<{ full_name: string; private: boolean; html_url: string; default_branch: string; description: string | null; created_at: string; pushed_at: string; owner: { id: number } }>(token, "GET", `/repos/${fullName}`);
+export const getRepo = (token: string, fullName: string) => call<{ id: number; full_name: string; private: boolean; html_url: string; default_branch: string; description: string | null; created_at: string; pushed_at: string; owner: { id: number } }>(token, "GET", `/repos/${fullName}`);
 
 export interface BranchHead {
   commitSha: string;
