@@ -247,21 +247,9 @@ const pocketBeast = studioApp({
 const sample: Data = { time: T, pages: 1n, beasts: 34n, feeds: 412n, treats: 58n, mine: 34n, fed: false, my: { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, top: [
   { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, { id: 33n, owner: P(2), name: "Sir Hops", xp: 620n, streak: 19n, lastDay: 1n, speed: 14n, strength: 6n, wit: 9n }, { id: 32n, owner: P(3), name: "Mimi", xp: 90n, streak: 2n, lastDay: 1n, speed: 2n, strength: 2n, wit: 5n }] };
 const levelOf = (xp: number) => { let level = 1; while (level < 50 && xp >= 10 * level * (level + 1)) level++; return level; };
-const COLOURS = ["#ff9f5a", "#7cc6fe", "#c9a2ff", "#ff7f9f", "#8edb7a"];
-
-/** Every beast is drawn from its number and level: more ears, spikes and wings as it grows. */
+/** The same little beast at three ages, in its own colour. */
 function Beast({ id, level, name }: { id: number; level: number; name: string }) {
-  const skin = COLOURS[id % 5], size = 52 + Math.min(level, 10) * 2.4;
-  return <svg className="beast" viewBox="0 0 220 200" role="img" aria-label={name + ", level " + level}>
-    <ellipse cx="110" cy="182" rx="62" ry="10" fill="#0002" /><g className="body">
-      {level >= 7 && <><path d="M62 96Q8 40 22 118Q38 130 66 122Z" fill="var(--spark)" /><path d="M158 96Q212 40 198 118Q182 130 154 122Z" fill="var(--spark)" /></>}
-      {level >= 4 && [0, 1, 2, 3, 4].map((i) => <path key={i} d={"M" + (78 + i * 14) + " 66l8-24 8 24z"} fill="var(--accent)" />)}
-      <path d={"M" + (110 - size * .7) + " 82q-14-52 " + (id % 2 ? 24 : 8) + "-46 14 8 18 34z"} fill={skin} /><path d={"M" + (110 + size * .7) + " 82q14-52 -" + (id % 2 ? 24 : 8) + "-46 -14 8 -18 34z"} fill={skin} />
-      <ellipse cx="110" cy="122" rx={size} ry={size * .92} fill={skin} /><ellipse cx="110" cy="142" rx={size * .62} ry={size * .52} fill="#fff" opacity=".55" />
-      <g className="eye"><circle cx="90" cy="112" r="11" fill="#fff" /><circle cx="130" cy="112" r="11" fill="#fff" /><circle cx="92" cy="113" r="6" fill="#17151c" /><circle cx="128" cy="113" r="6" fill="#17151c" /></g>
-      <path d={level >= 2 ? "M96 134q14 15 28 0z" : "M100 136q10 7 20 0"} fill={level >= 2 ? "#17151c" : "none"} stroke="#17151c" strokeWidth="3" strokeLinecap="round" />
-      {level >= 10 && <path d="M84 56l8 16 18-18 18 18 8-16v26H84z" fill="var(--spark)" stroke="#17151c" strokeWidth="2" />}
-    </g></svg>;
+  return <div className="beast"><Pic grid={[3, 1]} at={level < 4 ? 0 : level < 7 ? 1 : 2} turn={id % 6 * 55} label={name + ", level " + level} /></div>;
 }
 
 function view({ d, me }: Ctx<Data>): View {
@@ -414,7 +402,7 @@ function view({ d, me, boss, now, go }: Ctx<Data>): View {
     scene: <div className="hall"><div className="screen">{d.title || "Your event"}</div><Cells cols={8} onPick={set && !d.cancelled ? pick : undefined} cells={d.seats.map((s, i) => ({ name: "Seat " + seatName(i) + (none(s.owner) ? ", free" : same(s.owner, me) ? ", yours" : s.resale ? ", for resale" : ", taken"), show: seatName(i), tone: same(s.owner, me) ? "spark" as const : !none(s.owner) ? (s.resale ? undefined : "on" as const) : undefined, off: (!open && !boss) || (!none(s.owner) && !s.resale && !boss) }))} /></div>,
     stats: [["Seats taken", d.sold + " of 40"], ["Price", d.price ? gd(d.price) : "Not set"], open ? ["Starts in", left(d.starts, now)] : ["Inside", String(d.inside)]],
     title: !set ? (boss ? "Set up your event" : "Tickets open soon") : d.cancelled ? "This event is cancelled" : started ? "It’s on" : mine.length ? "You have " + many(mine.length, "seat") : "Tap a seat",
-    text: !set ? "Name it, set a price and pick the day." : d.cancelled ? "Every ticket can be handed back for its full price." : started ? (boss ? "Tap a seat on the map as each person walks in." : "Show your ticket at the door.") : "White seats are free. " + (boss ? "You’re paid when the event starts." : "Your G$ is held until the event starts."),
+    text: !set ? "Name it, set a price and pick the day." : d.cancelled ? "Every ticket can be handed back for its full price." : started ? (boss ? "Tap a seat on the map as each person walks in." : "Show your ticket at the door.") : "Tap an open seat on the map. " + (boss ? "You’re paid when the event starts." : "Your G$ is held until the event starts."),
     acts: [!set && boss && { label: "Set up the event", done: "Tickets are open", method: "openEvent", fields: [{ key: "title", label: "What is it?", kind: "text", hint: "Hall Week Film Night" }, { key: "price", label: "Price a seat (G$)", kind: "gd", hint: "300" }, { key: "days", label: "When", kind: "pick", start: "7", options: [["2", "In 2 days"], ["3", "In 3 days"], ["7", "In a week"], ["14", "In 2 weeks"], ["30", "In a month"]] }],
         args: (f) => [f.text("title"), f.gd("price"), BigInt(now) + f.int("days") * 86400n] },
       started && boss && !d.paidOut && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Ticket money collected", method: "collect" }, open && boss && { label: "Cancel the event", done: "Event cancelled", method: "cancelEvent", say: "Everyone will be able to hand their ticket back for the full price. This can’t be undone." }],
@@ -543,10 +531,7 @@ const fullSet = studioApp({
 const sample: Data = { time: T, pages: 1n, cards: 318n, swaps: 42n, finished: 3n, openedToday: false, place: 0n, mine: [1n, 2n, 0n, 1n, 1n, 0n, 3n, 1n, 0n, 1n, 0n, 1n], firstCard: [1n, 2n, 0n, 3n, 4n, 0n, 5n, 6n, 0n, 7n, 0n, 8n],
   offers: [{ id: 4n, from: P(2), card: 40n, kind: 2, want: 6, open: true }, { id: 3n, from: P(3), card: 41n, kind: 8, want: 1, open: true }], wall: [P(4), P(5), P(6)] };
 const NAMES = ["Sun", "Drum", "Kite", "Palm", "Wave", "Comet", "Fish", "Lamp", "Boat", "Bird", "Bell", "Crown"];
-const ART = ["M30 14a16 16 0 1 0 .1 0M30 4v5M30 51v5M4 30h5M51 30h5M12 12l4 4M44 44l4 4M48 12l-4 4M16 44l-4 4", "M14 18h32l-6 32H20zM14 18a16 6 0 0 1 32 0", "M30 6l18 22-18 18-18-18zM30 46q8 6 0 12", "M30 56V24M30 24q-20-12-24 6 14-6 24-6 10 0 24 6-4-18-24-6M30 24q-6-18 10-20",
-  "M4 34q10-18 20 0t20 0 14-4M4 46q10-18 20 0t20 0 14-4", "M40 20a9 9 0 1 0 .1 0M33 27L8 52M28 20L6 36M42 34L26 54", "M8 30q18-22 36 0-18 22-36 0M44 30l12-10v20zM18 28h.1", "M20 24a10 10 0 0 1 20 0q0 8-5 12H25q-5-4-5-12M25 42h10M27 48h6",
-  "M8 38h44l-8 14H16zM28 34V8l18 22z", "M6 26q12-14 24 4 12-18 24-4-14 0-18 20H24Q20 26 6 26", "M16 42q4-4 4-16a10 10 0 0 1 20 0q0 12 4 16zM26 48q4 6 8 0", "M8 46V20l12 12L30 12l10 20 12-12v26z"];
-const Art = ({ kind }: { kind: number }) => <svg viewBox="0 0 60 60" aria-hidden><circle cx="30" cy="30" r="29" fill={"hsl(" + kind * 30 + " 85% 88%)"} /><path d={ART[kind]} fill="none" stroke={"hsl(" + kind * 30 + " 70% 30%)"} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const Art = ({ kind }: { kind: number }) => <Pic grid={[4, 3]} at={kind} />;
 
 function view({ d, me, back }: Ctx<Data>): View {
   const have = d.mine.filter((n) => n > 0n).length;
@@ -777,22 +762,14 @@ const printShop = studioApp({
 `),
   code: `
 const sample: Data = { time: T, pages: 1n, works: 3n, prints: 41n, royalties: G(1260), myEarnings: G(3400), shop: [
-  { id: 3n, artist: P(1), title: "Lagos at 6am", style: 0, price: G(400), copies: 20n, sold: 13n, earned: G(5600) }, { id: 2n, artist: P(2), title: "Danfo Dreams", style: 2, price: G(250), copies: 50n, sold: 24n, earned: G(6200) }, { id: 1n, artist: P(3), title: "Still Water", style: 4, price: G(900), copies: 4n, sold: 4n, earned: G(3900) }],
+  { id: 3n, artist: P(1), title: "Lagos at 6am", style: 1, price: G(400), copies: 20n, sold: 13n, earned: G(5600) }, { id: 2n, artist: P(2), title: "Danfo Dreams", style: 3, price: G(250), copies: 50n, sold: 24n, earned: G(6200) }, { id: 1n, artist: P(3), title: "Still Water", style: 4, price: G(900), copies: 4n, sold: 4n, earned: G(3900) }],
   copies: [{ id: 41n, work: 1n, number: 4n, owner: P(4), price: G(1500) }],
   from: [{ id: 1n, artist: P(3), title: "Still Water", style: 4, price: G(900), copies: 4n, sold: 4n, earned: G(3900) }] };
-const STYLES = ["Sunrise", "Hills", "City", "Waves", "Moon", "Shapes"];
+const STYLES = ["Sunset", "City", "Leaves", "Rain", "Moon", "Portrait"];
 
-/** Each print is drawn from its style and number, so no two works look the same. */
+/** Six pictures to publish under. A work keeps its own shade of one, so two of the same style don't look the same. */
 function Print({ style, seed, title }: { style: number; seed: number; title: string }) {
-  const hue = (seed * 67 + style * 40) % 360, c = (light: number, turn = 0) => "hsl(" + (hue + turn) % 360 + " 72% " + light + "%)";
-  return <svg className="print" viewBox="0 0 100 120" role="img" aria-label={title}><rect width="100" height="120" fill={c(style === 4 ? 18 : 82)} />
-    {style === 0 && <><circle cx={30 + seed * 11 % 40} cy="58" r="22" fill={c(60, 40)} />{[0, 1, 2, 3].map((i) => <rect key={i} y={72 + i * 13} width="100" height="7" fill={c(45 - i * 7)} />)}</>}
-    {style === 1 && [0, 1, 2, 3].map((i) => <path key={i} d={"M0 " + (50 + i * 18) + "Q" + (20 + seed * 13 % 30) + " " + (16 + i * 20) + " 50 " + (52 + i * 17) + "T100 " + (44 + i * 18) + "V120H0Z"} fill={c(66 - i * 14, i * 14)} />)}
-    {style === 2 && Array.from({ length: 7 }, (_, i) => <g key={i}><rect x={i * 15 - 2} y={30 + (seed * 17 + i * 29) % 45} width="13" height="100" fill={c(26 + i % 3 * 12)} /><rect x={i * 15 + 2} y={84 + i % 3 * 8} width="4" height="5" fill={c(82, 50)} /></g>)}
-    {style === 3 && Array.from({ length: 8 }, (_, i) => <path key={i} d={"M0 " + (18 + i * 14) + "q12-" + (8 + seed % 7) + " 25 0t25 0 25 0 25 0"} fill="none" stroke={c(30 + i * 5, i * 9)} strokeWidth="5" />)}
-    {style === 4 && <><circle cx="52" cy="44" r="24" fill={c(88, 30)} /><circle cx={60 + seed % 8} cy="38" r="21" fill={c(18)} />{Array.from({ length: 12 }, (_, i) => <circle key={i} cx={(seed * 31 + i * 37) % 100} cy={(seed * 19 + i * 53) % 120} r="1.3" fill="#fff" />)}<path d="M0 98q25-14 50 0t50 0v22H0z" fill={c(32)} /></>}
-    {style === 5 && Array.from({ length: 6 }, (_, i) => i % 2 ? <circle key={i} cx={(seed * 23 + i * 31) % 90} cy={(seed * 11 + i * 43) % 110} r={9 + i * 3} fill={c(48 + i * 4, i * 50)} opacity=".85" /> : <rect key={i} x={(seed * 13 + i * 27) % 70} y={(seed * 7 + i * 37) % 90} width={18 + i * 4} height={18 + i * 4} fill={c(42, i * 60)} opacity=".85" />)}
-  </svg>;
+  return <div className="print"><Pic grid={[3, 2]} at={style} turn={(seed % 5 - 2) * 9} flip={seed % 2 === 0} label={title || undefined} /></div>;
 }
 
 function view({ d, me }: Ctx<Data>): View {
@@ -917,21 +894,12 @@ const goldenHour = studioApp({
   code: `
 const sample: Data = { time: T, title: "Third Mainland, 6:41pm", startPrice: G(2000), endPrice: G(200), starts: T - 30000n, ends: T + 42000n, copies: 24n, sold: 9n, price: G(1250), last: G(1320), owed: 0n, mine: 1n, over: false, paidOut: false, buyers: [P(1), P(2), P(3)], paid: [G(1320), G(1500), G(1790)] };
 
-/** The picture is the drop itself: the sun sits where the price is. */
-function Sky({ fall }: { fall: number }) {
-  const y = 34 + fall * 96;
-  return <svg viewBox="0 0 320 200" role="img" aria-label="A bridge at sunset"><defs><linearGradient id="dusk" x2="0" y2="1"><stop stopColor={"hsl(" + (205 + fall * 55) + " 60% " + (62 - fall * 36) + "%)"} /><stop offset=".62" stopColor={"hsl(" + (38 - fall * 24) + " 92% " + (70 - fall * 16) + "%)"} /><stop offset="1" stopColor="#d9480f" /></linearGradient></defs>
-    <rect width="320" height="200" fill="url(#dusk)" /><circle cx="212" cy={y} r="27" fill="#fff3c4" style={{ transition: "cy 1s linear" }} /><circle cx="212" cy={y} r="46" fill="#fff3c4" opacity=".25" />
-    <path d="M0 146h320v54H0z" fill="#5c1f0d" opacity=".82" />{[0, 1, 2, 3, 4].map((i) => <path key={i} d={"M" + (184 + i * 3) + " " + (154 + i * 9) + "h" + (56 - i * 6)} stroke="#ffe0a3" strokeWidth="3" opacity={.7 - i * .11} />)}
-    <path d="M0 132q80-12 160-8t160-10v8q-80 6-160 9T0 142z" fill="#17151c" />{Array.from({ length: 9 }, (_, i) => <path key={i} d={"M" + (14 + i * 36) + " " + (136 - i) + "v34"} stroke="#17151c" strokeWidth="6" />)}
-    {[0, 1, 2].map((i) => <path key={i} d={"M" + (60 + i * 26) + " " + (52 + i * 9) + "q6-8 11 0 5-8 11 0"} fill="none" stroke="#17151c" strokeWidth="2.4" />)}</svg>;
-}
 
 function view({ d, me, boss, now }: Ctx<Data>): View {
   const set = d.starts > 0n, over = d.over || (set && now >= Number(d.ends)), span = Number(d.ends - d.starts) || 1, fall = set ? Math.min(1, (now - Number(d.starts)) / span) : 0;
   const price = set ? d.startPrice - (d.startPrice - d.endPrice) * BigInt(Math.round(fall * 1e6)) / 1000000n : 0n;
   return {
-    scene: <div className="sky"><Sky fall={fall} /><b>{!set ? "Your photo" : over ? gd(d.last) : gd(price)}</b><span>{!set ? "The sun shows the price" : over ? "Everyone’s final price" : d.title + ", falling now"}</span></div>,
+    scene: <div className="sky"><i className="dusk" style={{ opacity: fall }} aria-hidden /><b>{!set ? "Your photo" : over ? gd(d.last) : gd(price)}</b><span>{!set ? "The light fades as the price falls" : over ? "Everyone’s final price" : d.title + ", falling now"}</span></div>,
     stats: [["Copies left", set ? String(d.copies - d.sold) : "0"], ["Last bought at", gd(d.last)], over ? ["Drop", "Finished"] : ["Ends in", set ? left(d.ends, now) : "Not started"]],
     title: !set ? (boss ? "Set up your drop" : "Coming soon") : d.owed > 0n ? "You get some back" : over ? "The sun has set" : d.mine ? "You own " + d.mine : "Now, or wait?",
     text: !set ? "Start high, end low, and let people decide what it’s worth." : d.owed > 0n ? "The last price was lower than yours, so the difference is yours." : over ? many(d.sold, "copy", "copies") + " found a home." : "It gets cheaper every second, but there are only " + (d.copies - d.sold) + " left.",

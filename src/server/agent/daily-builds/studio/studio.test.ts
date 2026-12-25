@@ -23,7 +23,10 @@ import { browserWithPageHooks, launchPilotBrowser, PILOT_CHAIN_ID } from "../bro
 import type { DailyBuild } from "../types";
 
 import { STUDIO_BUILDS } from "./index";
+import type { Look } from "./looks";
+import { layoutOf, PARTS } from "./parts";
 import { easy, FOURTH, longLists, studioScenarios } from "./scenarios";
+import { LOOKS } from "./studio-app";
 
 const only = process.env.STUDIO_ONLY?.split(",");
 const [part, parts] = (process.env.STUDIO_PART ?? "1/1").split("/").map(Number);
@@ -195,13 +198,33 @@ function luminance(hex: string) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-it("keeps text readable: accents reach 4.5:1 on white, canvas and tint, and dark text reads on the spark colour", () => {
-  for (const build of STUDIO_BUILDS) {
-    const css = build.files["src/styles.css"];
-    const token = (name: string) => luminance(new RegExp(`--${name}: (#[0-9a-f]{6})`, "i").exec(css)![1]);
-    const ratio = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    for (const bg of [1, token("canvas"), token("tint")]) expect(ratio(token("accent"), bg), build.id).toBeGreaterThanOrEqual(4.5);
-    expect(ratio(token("spark"), token("ink")), `${build.id} spark`).toBeGreaterThanOrEqual(4.5);
+it("keeps text readable: every ink reaches 4.5:1 on the ground it's written on", () => {
+  const ratio = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+  for (const [id, look] of Object.entries(LOOKS)) {
+    const link = look.link ?? look.accent;
+    const pairs: [string, string, string][] = [
+      ...[look.canvas, look.panel].flatMap((back): [string, string, string][] => [["ink", look.ink, back], ["muted", look.muted, back], ["link", link, back]]),
+      ["ink on tint", look.ink, look.tint], ["button", look.on, look.accent], ["dark on spark", "#17151c", look.spark],
+    ];
+    // A part of the page with its own ground names its own inks, so check those against it too.
+    for (const [, where, rule] of look.css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const back = /(?:^|[ ;])background: (?:[^;]*, )?(#[0-9a-f]{6})\s*(?:;|$)/.exec(rule)?.[1];
+      if (!back) continue;
+      for (const [, name, ink] of rule.matchAll(/(?:^|[ ;])(color|--ink|--muted|--link): (#[0-9a-f]{6})/g)) pairs.push([where.trim() + " " + name, ink, back]);
+    }
+    for (const [what, ink, back] of pairs) expect(ratio(ink, back), `${id}: ${what}, ${ink} on ${back}`).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+it("gives every app a page of its own: no two share a layout, a font or a ground, and none drops a part", () => {
+  const looks = Object.values(LOOKS);
+  expect(Object.keys(LOOKS).sort()).toEqual(STUDIO_BUILDS.map((b) => b.id).sort());
+  for (const pick of [(l: Look) => l.layout, (l: Look) => l.font, (l: Look) => l.css, (l: Look) => /\.app \{[^}]*background: ([^;]+);/.exec(l.css)?.[1] ?? l.canvas]) {
+    expect(new Set(looks.map(pick)).size).toBe(looks.length);
+  }
+  for (const [id, { layout }] of Object.entries(LOOKS)) {
+    const parts = layoutOf(layout).flatMap(([, names]) => names).filter((name) => name !== "picture");
+    expect(parts.sort(), id).toEqual([...PARTS].sort());
   }
 });
 

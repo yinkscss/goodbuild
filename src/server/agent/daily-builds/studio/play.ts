@@ -671,15 +671,9 @@ const seedOf = (f: { nft: string; id: bigint }) => (parseInt(f.nft.slice(2, 8), 
 const spot = (me: string, seal: string) => "three-lanes:" + address + ":" + me.toLowerCase() + ":" + seal;
 const saved = (me: string, seal: string): { power: [number, number, number]; salt: Hex } | undefined => { try { return JSON.parse(localStorage.getItem(spot(me, seal)) ?? "") as never; } catch { return undefined; } };
 
-/** Every NFT gets its own fighter, drawn from where it lives and its number. */
+/** Red corner or gold corner, in a shade of its own from where the NFT lives and its number. */
 function Fighter({ seed, back }: { seed: number; back?: boolean }) {
-  const hue = seed * 47 % 360, main = "hsl(" + hue + " 62% 46%)", dark = "hsl(" + hue + " 62% 26%)", kind = seed % 3;
-  return <svg className="fighter" viewBox="0 0 150 170" role="img" aria-label="Fighter" style={{ transform: back ? "scaleX(-1)" : undefined }}><ellipse cx="75" cy="160" rx="46" ry="8" fill="#0002" />
-    <path d="M50 118l-8 38h20l8-32zM100 118l8 38H88l-8-32z" fill={dark} /><path d="M42 74q33-20 66 0l-6 56H48z" fill={main} /><path d="M56 76h38l-8 22H64z" fill="var(--spark)" />
-    <path d={kind === 1 ? "M108 80l30-26 6 8-28 34z" : "M108 78l24 22-6 12-24-16z"} fill={main} /><path d="M42 78l-20 26 10 8 18-20z" fill={main} />
-    {kind === 0 && <path d="M124 104l16-68 7 2-13 70z" fill="#cfd6e4" stroke={dark} strokeWidth="2" />}{kind === 1 && <circle cx="140" cy="54" r="13" fill="var(--spark)" stroke={dark} strokeWidth="3" />}{kind === 2 && <path d="M112 88h30v26q-15 16-30 0z" fill="var(--spark)" stroke={dark} strokeWidth="3" />}
-    <rect x="50" y="20" width="50" height="48" rx={8 + seed % 16} fill={main} stroke={dark} strokeWidth="4" /><path d="M56 42h38v11H56z" fill={dark} /><circle cx="67" cy="47" r="3.5" fill="#fff" /><circle cx="84" cy="47" r="3.5" fill="#fff" />
-    {seed % 2 ? <path d="M54 24L42 4l22 16M96 24l12-20-22 16" fill="var(--spark)" stroke={dark} strokeWidth="2" /> : <path d="M75 20V4q20-4 24 12Q86 10 75 20" fill="var(--spark)" stroke={dark} strokeWidth="2" />}</svg>;
+  return <div className="fighter"><Pic grid={[2, 1]} at={back ? 1 : 0} turn={seed % 5 * -4} label="Fighter" /></div>;
 }
 
 function view({ d, me, now }: Ctx<Data>): View {

@@ -1,5 +1,5 @@
 /** The files every quest app ships (D265): one screen, one next step, one sheet for every tap that goes to Celo. */
-export const KIT = String.raw`import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+export const KIT = String.raw`import { Fragment, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 import { erc20Abi, formatUnits, isAddress, parseUnits, zeroAddress, type Abi, type Address, type Hash } from "viem";
 import { RefreshButton } from "../components/ui/refresh-button";
@@ -7,6 +7,7 @@ import { chain, publicClient, writeContract } from "../lib/chain";
 import { errorMessage } from "../lib/format";
 import { gdAddress, useGdBalance } from "../lib/goodbuild/gooddollar";
 import { useRead } from "../lib/hooks";
+import { templateImage } from "../lib/templateImage";
 import { useWallet } from "../lib/useWallet";
 import { shortAddress } from "../lib/utils";
 import { HEADING, INTRO, NAME } from "../product/copy";
@@ -105,7 +106,7 @@ export interface Ctx<D> {
   go: (act: Act) => void;
 }
 
-export type Part = "words" | "scene" | "stats" | "next" | "extra" | "list" | "how";
+export type Part = "words" | "scene" | "stats" | "next" | "extra" | "list" | "how" | "picture";
 
 export interface Product<D> {
   address?: Address;
@@ -158,6 +159,13 @@ function plain(error: unknown): string {
     at = at.cause as typeof at;
   }
   return errorMessage(error);
+}
+
+/** One drawing out of the app's picture, which can hold several in a grid. at counts from the top left. */
+export function Pic({ at = 0, grid: [cols, rows], label, turn = 0, flip }: { at?: number; grid: [number, number]; label?: string; /** Degrees round the colour wheel, so two of the same drawing can differ. */ turn?: number; flip?: boolean }) {
+  const place = (i: number, of: number) => (of > 1 ? i / (of - 1) * 100 : 0) + "%";
+  return <i className="pic" {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })} style={{ aspectRatio: templateImage.width / cols / (templateImage.height / rows), backgroundSize: cols * 100 + "% " + rows * 100 + "%",
+    backgroundPosition: place(at % cols, cols) + " " + place(Math.floor(at / cols) % rows, rows), filter: turn ? "hue-rotate(" + turn + "deg)" : undefined, transform: flip ? "scaleX(-1)" : undefined }} />;
 }
 
 /** Opens the phone's share menu, or copies when there isn't one. */
@@ -329,10 +337,11 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
         <button type="button" className="chip" disabled={page + 1 >= pages} onClick={() => turn(page + 1)}>Older</button>
       </nav>}
     </section>,
+    picture: templateImage.src ? <div className="picture" role="img" aria-label={templateImage.alt} /> : null,
     how: <details className="how"><summary>How it works</summary><ol>{product.how.map((step) => <li key={step}>{step}</li>)}</ol></details>,
   };
 
-  return <div className="app">
+  return <div className="app" style={{ "--art": "url(" + templateImage.src + ")", "--shape": templateImage.width / templateImage.height } as CSSProperties}>
     <a className="skip" href="#next">Skip to your next step</a>
     <header>
       <div className="brand"><span><Icon size={19} aria-hidden /></span>{NAME}</div>
@@ -402,6 +411,9 @@ export const KIT_CSS = String.raw`body { margin: 0; background: var(--canvas); }
 .scene { display: grid; place-items: center; }
 .scene > * { min-width: 0; }
 .scene svg { display: block; max-width: 100%; height: auto; font-family: var(--display); }
+.pic, .picture { display: block; background: var(--art) center / contain no-repeat; }
+.pic { width: 100%; }
+.picture { width: 100%; aspect-ratio: var(--shape); }
 .stats { display: flex; flex-wrap: wrap; gap: 6px 22px; }
 .stats dt { font-size: .82rem; color: var(--muted); }
 .stats dd { font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; line-height: 1.25; }
@@ -422,6 +434,7 @@ export const KIT_CSS = String.raw`body { margin: 0; background: var(--canvas); }
 .bar i { display: block; height: 100%; background: var(--accent); transition: width .7s cubic-bezier(.2,.8,.2,1); }
 .app .empty { color: var(--muted); margin-top: 8px; }
 .pages { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 12px; }
+.panel { display: grid; gap: 8px; }
 .how summary { font-weight: 700; cursor: pointer; min-height: 32px; }
 .app .how ol { padding-left: 20px; margin-top: 8px; display: grid; gap: 5px; }
 .app .bad { background: #ffeef0; color: #83172c; border-radius: 10px; padding: 9px 12px; margin: 8px 0; overflow-wrap: anywhere; }

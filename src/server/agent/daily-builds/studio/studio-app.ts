@@ -3,9 +3,17 @@ import { gd, publisher } from "../app-contracts";
 import { custodyTests, type CustodyCase } from "../app-safety-tests";
 import type { DailyBuild, QuestType } from "../types";
 
+import { artFiles } from "./art";
 import { CONTEXT_FILE } from "./contracts";
 import { KIT, KIT_CSS } from "./kit";
-import { FONTS, FONT_VERSION, LOOKS, type FontName, type Look } from "./looks";
+import { FONT_VERSION, FONTS, type FontName, type Look } from "./looks";
+import { CONNECT } from "./looks-connect";
+import { GROW } from "./looks-grow";
+import { MOVE } from "./looks-move";
+import { OWN } from "./looks-own";
+import { PLAY } from "./looks-play";
+import { SHIP } from "./looks-ship";
+import { LAUNCH, SHOW } from "./looks-show";
 import { layoutOf } from "./parts";
 import { SCENES, SCENE_CSS, type SceneName } from "./scenes";
 
@@ -34,6 +42,9 @@ export interface StudioProduct {
   main: { first?: [label: string, value: string]; act: string; done: string; fields?: [label: string, value: string][] };
 }
 
+/** Every app's page design, by app id. */
+export const LOOKS: Record<string, Look> = { ...SHIP, ...OWN, ...PLAY, ...MOVE, ...CONNECT, ...GROW, ...SHOW, ...LAUNCH };
+
 const family = (name: FontName) => name[0].toUpperCase() + name.slice(1) + " App";
 
 /** The app's own colours and fonts. The fonts come from a pinned address and swap in; until then, and offline, the phone's own fonts show. */
@@ -48,10 +59,10 @@ function theme(look: Look) {
   return `:root { color-scheme: ${dark ? "dark" : "light"}; --accent: ${look.accent}; --on: ${look.on}; --link: ${look.link ?? "var(--accent)"}; --canvas: ${look.canvas}; --panel: ${look.panel}; --tint: ${look.tint}; --ink: ${look.ink}; --muted: ${look.muted}; --spark: ${look.spark}; --display: ${stack(look.font)}; --text: ${stack(look.text)}; }\n${faces.join("\n")}\n`;
 }
 
-const KIT_NAMES = ["DAY", "G", "P", "T", "day", "gd", "left", "many", "none", "same", "who", "SendLink"];
+const KIT_NAMES = ["DAY", "G", "P", "T", "day", "gd", "left", "many", "none", "same", "who", "SendLink", "Pic"];
 
 export function studioApp(p: StudioProduct): DailyBuild {
-  const look = LOOKS[p.id] ?? LOOKS["kiosk-till"]; // TEMP
+  const look = LOOKS[p.id];
   if (!look) throw new Error(`${p.id} needs a page design in looks.ts`);
   const picked = p.solidity.includes("uint256 pick) external view returns (Look memory");
   const paged = picked || p.solidity.includes("uint256 back) external view returns (Look memory");
@@ -110,6 +121,7 @@ export default function App() {
 `,
       [css]: `${theme(look)}${KIT_CSS}${p.scenes?.length ? SCENE_CSS : ""}${p.css ? p.css + "\n" : ""}${look.css}\n`,
       ...CONTEXT_FILE,
+      ...artFiles(p.id, look.alt),
       [`contracts/${p.contractName}.sol`]: p.solidity,
       [`contracts/test/${p.contractName}.t.sol`]: custodyTests(p.contractName, { owner: `assertEq(app.publisher(), address(this), "the wallet passed in is the publisher");`, ...p.safety }),
       "contracts/deploy.json": JSON.stringify({ contracts: [{ name: p.contractName, args: { gd_: gd, publisher_: publisher } }] }, null, 2),

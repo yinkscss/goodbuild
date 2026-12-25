@@ -8,7 +8,7 @@ const launchNight = studioApp({
   icon: "Sparkles", contractName: "LaunchNight",
   how: ["You name the launch and pick the night.", "Everyone gets one star and one wish.", "Wishes stay covered in the app until the clock hits zero.", "Send a spark to any star, sealed or open. 5 G$ goes straight to whoever lit it."],
   css: `.sky { width: min(440px, 100%); position: relative; border-radius: 22px; overflow: hidden; background: linear-gradient(#070a24, #232a6b 62%, #6a4a86); } .sky svg { display: block; width: 100%; } .sky .clock { position: absolute; inset: auto 0 14px; text-align: center; color: #fff; } .sky .clock b { display: block; font: 700 1.9rem var(--display); } .sky .star { animation: twinkle 3s ease-in-out infinite; }
-@keyframes twinkle { 50% { opacity: .45; } }`,
+@keyframes twinkle { 50% { opacity: .45; } } .sky .burst { animation: burst 1.8s infinite; } @keyframes burst { 0%, 100% { opacity: 0; } 50% { opacity: 1; } }`,
   solidity: studio("LaunchNight", `
     struct Star { uint256 id; address who; string wish; uint8 colour; uint256 sparks; }
     struct Look { uint256 time; string title; uint256 opens; uint256 lit; uint256 sparks; uint256 mine; Star[] stars; }
@@ -60,7 +60,7 @@ function view({ d, me, boss, now }: Ctx<Data>): View {
   return {
     scene: <div className="sky"><svg viewBox="0 0 440 330" role="img" aria-label={d.lit + " stars in the sky"}>{Array.from({ length: 50 }, (_, i) => <circle key={"b" + i} cx={i * 97 % 440} cy={i * 61 % 230} r=".9" fill="#fff" opacity=".5" />)}
       {d.stars.map((s) => { const n = Number(s.id), x = 24 + n * 211 % 389, y = 22 + n * 101 % 173, r = 6 + Math.min(6, Number(s.sparks)); return <g className="star" key={n} style={{ animationDelay: n % 7 * .4 + "s" }} transform={"translate(" + x + " " + y + ")"}><circle r={r * 1.9} fill={COLOURS[s.colour]} opacity=".18" /><path d={"M0-" + r + "L" + r * .28 + "-" + r * .28 + " " + r + " 0 " + r * .28 + " " + r * .28 + " 0 " + r + "-" + r * .28 + " " + r * .28 + "-" + r + " 0-" + r * .28 + "-" + r * .28 + "z"} fill={COLOURS[s.colour]} />{d.mine === s.id && <circle r={r * 2.2} fill="none" stroke="#fff" strokeWidth="1.5" />}</g>; })}
-      <path d="M0 262q60-40 120-14t110-10 90 12 120-20v100H0z" fill="#0b0e2b" />{open && [90, 220, 350].map((x, i) => <g key={x} stroke={COLOURS[i]} strokeWidth="3" strokeLinecap="round">{Array.from({ length: 10 }, (_, k) => { const a = k * Math.PI / 5; return <path key={k} d={"M" + (x + Math.cos(a) * 12) + " " + (86 + i * 22 + Math.sin(a) * 12) + "L" + (x + Math.cos(a) * 30) + " " + (86 + i * 22 + Math.sin(a) * 30)}><animate attributeName="opacity" values="0;1;0" dur="1.8s" begin={i * .5 + "s"} repeatCount="indefinite" /></path>; })}</g>)}</svg>
+      <path d="M0 262q60-40 120-14t110-10 90 12 120-20v100H0z" fill="#0b0e2b" />{open && [90, 220, 350].map((x, i) => <g key={x} stroke={COLOURS[i]} strokeWidth="3" strokeLinecap="round">{Array.from({ length: 10 }, (_, k) => { const a = k * Math.PI / 5; return <path key={k} d={"M" + (x + Math.cos(a) * 12) + " " + (86 + i * 22 + Math.sin(a) * 12) + "L" + (x + Math.cos(a) * 30) + " " + (86 + i * 22 + Math.sin(a) * 30)} className="burst" style={{ animationDelay: i * .5 + "s" }} />; })}</g>)}</svg>
       <div className="clock"><b>{!set ? "Pick a night" : open ? "It’s live" : left(d.opens, now)}</b>{d.title || "The sky is waiting"}</div></div>,
     stats: [["Stars lit", String(d.lit)], ["Sparks sent", String(d.sparks)], ["Opens", set ? day(d.opens) : "Not set"]],
     title: !set ? (boss ? "Set your launch night" : "The night isn’t set yet") : open ? "Every wish is open" : d.mine ? "Your star is up there" : "Light your star",
@@ -338,14 +338,9 @@ const bossBash = studioApp({
   code: `
 const sample: Data = { time: T, pages: 1n, boss: { id: 6n, name: "Mr Deadline", health: 200n, damage: 131n, loot: G(850), ends: T + 98000n, teams: [74n, 57n] }, beaten: false, bosses: 7n, fallen: 5n, team: 1n, mine: 22n, rested: 0n, old: [{ id: 6n, name: "Mr Deadline", beaten: false, loot: G(850), owed: 0n }, { id: 5n, name: "The Generator", beaten: true, loot: G(1200), owed: G(96) }] };
 
-/** Every boss is drawn from its number, and looks worse the harder it's been hit. */
+/** Every boss has its own colour, and looks worse the harder it's been hit. */
 function Monster({ id, hurt, down }: { id: number; hurt: number; down: boolean }) {
-  const skin = ["#7ad17a", "#a78bfa", "#ff9f5a", "#5ec8e5", "#f27aa8"][id % 5], eyes = 1 + id % 3;
-  return <svg viewBox="0 0 260 220" role="img" aria-label={down ? "The boss is down" : "The boss"}><ellipse cx="130" cy="206" rx="88" ry="11" fill="#0002" /><g transform={down ? "rotate(88 130 150)" : undefined}>
-    <path d="M58 78L38 26l42 30zM202 78l20-52-42 30z" fill="#fff" stroke="#17151c" strokeWidth="4" strokeLinejoin="round" /><path d="M46 132Q42 44 130 44t84 88q4 66-22 72-14-22-30 0-16-24-32 0-16-24-32 0-16-22-30 0-26-6-22-72z" fill={skin} stroke="#17151c" strokeWidth="5" strokeLinejoin="round" />
-    {Array.from({ length: eyes }, (_, i) => { const x = 130 + (i - (eyes - 1) / 2) * 44; return down ? <path key={i} d={"M" + (x - 11) + " 92l22 22m0-22l-22 22"} stroke="#17151c" strokeWidth="6" strokeLinecap="round" /> : <g key={i}><circle cx={x} cy="103" r="19" fill="#fff" stroke="#17151c" strokeWidth="4" /><circle cx={x} cy="107" r="8" fill="#17151c" /><path d={"M" + (x - 19) + " 84l38 9"} stroke="#17151c" strokeWidth="6" strokeLinecap="round" /></g>; })}
-    <path d={hurt > .6 ? "M96 158q34-22 68 0" : "M88 142h84q-6 34-42 34t-42-34z"} fill={hurt > .6 ? "none" : "#17151c"} stroke="#17151c" strokeWidth="5" />{hurt <= .6 && <path d="M98 144l8 12 8-12zM146 144l8 12 8-12z" fill="#fff" />}
-    {hurt > .3 && <g transform="rotate(28 182 72)"><rect x="162" y="66" width="42" height="13" rx="6" fill="#ffe3c2" stroke="#17151c" strokeWidth="2" /></g>}{hurt > .6 && <path d="M62 128l14 9-9 11 15 9" fill="none" stroke="#17151c" strokeWidth="4" />}</g></svg>;
+  return <div className="monster"><Pic grid={[3, 1]} at={down ? 2 : hurt > .5 ? 1 : 0} turn={id % 5 * 60} label={down ? "The boss is down" : "The boss"} /></div>;
 }
 
 function view({ d, now }: Ctx<Data>): View {
@@ -530,11 +525,7 @@ const sample: Data = { time: T, pages: 1n, made: 63n, opened: 51n, given: G(2140
 
 function Front({ design }: { design: number }) {
   const bg = ["#ff5d8f", "#ffb703", "#2a9d8f", "#d62839"][design] ?? "#ff5d8f";
-  return <svg viewBox="0 0 300 360" role="img" aria-label={DESIGNS[design] + " card"}><rect width="300" height="360" fill={bg} />{Array.from({ length: 22 }, (_, i) => <circle key={i} cx={i * 83 % 300} cy={i * 57 % 360} r={3 + i % 4} fill="#fff" opacity=".45" />)}<g className="bob">
-    {design === 0 && <><rect x="70" y="180" width="160" height="80" rx="14" fill="#fff" /><path d="M70 206q20 22 40 0t40 0 40 0 40 0v-12q0-14-14-14H84q-14 0-14 14z" fill="#ffd6e4" />{[100, 150, 200].map((x) => <g key={x}><rect x={x - 5} y="140" width="10" height="40" rx="4" fill="#ffe14d" /><path d={"M" + x + " 116q12 14 0 22-12-8 0-22z"} fill="#ff8c1a" /></g>)}</>}
-    {design === 1 && <><path d="M150 232v70M150 270q-34-4-40-30 34 0 40 30zM150 284q34-4 40-30-34 0-40 30z" stroke="#176b3a" strokeWidth="7" fill="#3fae68" />{Array.from({ length: 8 }, (_, i) => <ellipse key={i} cx="150" cy="148" rx="19" ry="38" fill="#fff" transform={"rotate(" + i * 45 + " 150 190)"} />)}<circle cx="150" cy="190" r="22" fill="#ff7b54" /></>}
-    {design === 2 && <><path d="M150 112l24 50 55 7-40 38 10 54-49-27-49 27 10-54-40-38 55-7z" fill="#ffe14d" stroke="#fff" strokeWidth="6" strokeLinejoin="round" /><circle cx="134" cy="190" r="6" /><circle cx="166" cy="190" r="6" /><path d="M134 208q16 14 32 0" fill="none" stroke="#17151c" strokeWidth="5" strokeLinecap="round" /></>}
-    {design === 3 && <><path d="M150 276C60 214 84 130 126 138q18 4 24 24 6-20 24-24c42-8 66 76-24 138z" fill="#fff" /><path d="M150 244c-46-32-36-74-14-72 10 2 14 14 14 14s4-12 14-14c22-2 32 40-14 72z" fill="#ff8fab" /></>}</g>
+  return <svg viewBox="0 0 300 360" role="img" aria-label={DESIGNS[design] + " card"}><rect width="300" height="360" fill={bg} />{Array.from({ length: 22 }, (_, i) => <circle key={i} cx={i * 83 % 300} cy={i * 57 % 360} r={3 + i % 4} fill="#fff" opacity=".45" />)}<foreignObject className="bob" x="15" y="96" width="270" height="250"><Pic grid={[2, 1]} at={design === 0 ? 0 : 1} /></foreignObject>
     <text x="150" y="70" textAnchor="middle" fontSize="33" fontWeight="800" fill="#fff" style={{ fontFamily: "var(--display)" }}>{DESIGNS[design]}</text></svg>;
 }
 
