@@ -162,6 +162,45 @@ describe.each(builds)("$day $id", (build) => {
     } finally { await fixture.close(); }
   });
 
+  it.runIf(build.id === "four-up")("lets a player move in any of their games, not only the first one waiting", { timeout: 120_000 }, async () => {
+    const files = project(build);
+    const { contracts } = await contractsOf(build);
+    const chain = await appChain(files);
+    for (const w of [MEMBER, GUEST, THIRD]) await chain.approve(BigInt(100) * UNIT, w);
+    for (const id of [0, 1]) {
+      await chain.write("startGame", [BigInt(id + 1) * UNIT], GUEST);
+      await chain.write("joinGame", [BigInt(id), BigInt(id + 1) * UNIT]);
+    }
+    // Enough newer games to fill a second page.
+    for (const w of [...Array(4).fill(GUEST), ...Array(6).fill(THIRD), MEMBER]) await chain.write("startGame", [UNIT], w);
+    let failed: unknown;
+    const moved: number[][] = [];
+    const moves = async () => ((await chain.read("look", [MEMBER, BigInt(0)])) as { yours: { moves: bigint }[] }).yours.map((x) => Number(x.moves));
+    const fixture = await chain.browser(async (page) => {
+      try {
+        await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
+        await pickBrowserWallet(page);
+        const games = page.getByRole("region", { name: "Your games" }).getByRole("button");
+        await games.nth(1).click({ timeout: 8000 });
+        expect(await games.nth(1).getAttribute("aria-pressed")).toBe("true");
+        expect(await games.nth(0).textContent()).toContain("your move");
+        await page.getByRole("button", { name: "Column 4, empty" }).first().click();
+        await page.getByRole("heading", { name: "Dropped" }).waitFor({ timeout: 15000 });
+        moved.push(await moves());
+        await page.getByRole("button", { name: "Done", exact: true }).click();
+        await page.getByRole("button", { name: "Older", exact: true }).click();
+        await page.getByText("0 moves").first().waitFor({ timeout: 8000 });
+        expect(await games.nth(1).getAttribute("aria-pressed")).toBe("true");
+      } catch (e) { failed = e; }
+    });
+    try {
+      wire(files, contracts, chain.deployed);
+      await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+    } finally { await fixture.close(); }
+    if (failed) throw failed;
+    expect(moved.at(-1)).toEqual([0, 1, 0]);
+  });
+
   // DAILY_SCREENS=1 takes every picture; DAILY_SCREENS=example only the example page, without building a contract.
   it.skipIf(!process.env.DAILY_SCREENS)("takes pictures on a laptop and two phones", { timeout: 120_000 }, async () => {
     const example = process.env.DAILY_SCREENS === "example";
@@ -226,6 +265,10 @@ it("gives every app a page of its own: no two share a layout, a font or a ground
     const parts = layoutOf(layout).flatMap(([, names]) => names).filter((name) => name !== "picture");
     expect(parts.sort(), id).toEqual([...PARTS].sort());
   }
+});
+
+it("keeps state out of every app's view, which runs a second time when the list turns a page", () => {
+  for (const b of STUDIO_BUILDS) expect(b.files["src/product/app.tsx"].split("function view(")[1], b.id).not.toMatch(/\buse[A-Z]\w*\(/);
 });
 
 it("gives every app its own number, id, contract, name and mission", () => {

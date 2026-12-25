@@ -159,7 +159,7 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(600);
     await c.no("collect", [], GUEST);
     await c.no("collect", [], THIRD);
-    // Strangers asking to join can't fill the team up: the oldest one never given a part makes room, never a paid teammate.
+    // Strangers asking to join can't fill the team up: the oldest one with no parts and nothing earned makes room, never a paid teammate.
     const stranger = (i: number) => ("0x" + (0x7000 + i).toString(16).padStart(40, "0")) as Address;
     for (let i = 0; i < 20; i++) await c.write("askToJoin", ["Stranger " + i], stranger(i));
     const names = async () => (await c.look() as unknown as { team: { name: string }[] }).team.map((p) => p.name);

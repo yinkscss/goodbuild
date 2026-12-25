@@ -637,8 +637,8 @@ const paySplit = studioApp({
         mark[_msgSender()] = perPart;
     }
 
-    /// Asking never uses up the team: when the list is full, the oldest person never given a part makes room. Anyone who
-    /// has had parts or been paid stays, with everything they are owed.
+    /// Asking never uses up the team: when the list is full, the oldest person with no parts and nothing earned makes room.
+    /// Anyone with parts now, or who has ever earned, stays with everything they are owed.
     function _dropOldestAsk() private {
         for (uint256 i; i < team.length; ++i) {
             if (team[i].parts != 0 || team[i].total != 0) continue;

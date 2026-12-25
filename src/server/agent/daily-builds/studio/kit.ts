@@ -104,6 +104,10 @@ export interface Ctx<D> {
   /** 0 for the newest records, 1 for the page before them, and so on. Only the list turns pages. */
   back: number;
   go: (act: Act) => void;
+  /** The record a person picked to look at, by number, for an app that shows one of several. A view runs twice when the
+   *  list turns pages, so it can't keep state of its own. */
+  chosen?: bigint;
+  choose: (id: bigint) => void;
 }
 
 export type Part = "words" | "scene" | "stats" | "next" | "extra" | "list" | "how" | "picture";
@@ -208,6 +212,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
   const dialog = useRef<HTMLDialogElement>(null);
   const busy = useRef(false);
   const [back, setBack] = useState(0);
+  const [chosen, choose] = useState<bigint>();
   const [pick, setPick] = useState(() => product.picked ? Number(/^#no=([0-9]{1,9})$/.exec(location.hash)?.[1] ?? 0) : 0);
   const read = useRead(async () => ({ d: await product.load(me, BigInt(pick)), at: Date.now(), boss: same(await publicClient.readContract({
     address: address!, abi: product.abi, functionName: "publisher", authorizationList: undefined }) as string, me) }), [me, pick], Boolean(address));
@@ -289,7 +294,7 @@ export function Studio<D extends { time: bigint }>({ product }: { product: Produ
     }
   }
 
-  const ctx = { me: read.data ? me : P(1), signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go };
+  const ctx = { me: read.data ? me : P(1), signed: Boolean(wallet.account), boss: Boolean(read.data?.boss), now, go, chosen, choose };
   const view = product.view({ ...ctx, d, back: 0 });
   const pages = "pages" in d && typeof d.pages === "bigint" ? Number(d.pages) : 1;
   /** Which page is showing, with 0 for the newest. */
