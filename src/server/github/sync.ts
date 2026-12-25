@@ -197,12 +197,28 @@ export class LinkError extends Error {
 /** How long GitHub takes to write its first commit. */
 const FIRST_PUSH_MS = 30_000;
 
+const NOT_READY = "GitHub made your repository but isn't ready to take your code yet. Try again in a minute.";
+
+/** GitHub was busy, slow or refusing for now: it said nothing about the repository itself. */
+const passing = (error: unknown) => !(error instanceof GithubApiError) || error.status >= 500 || error.status === 429 || error.status === 403;
+
+/** The commit a new repository starts from. GitHub can take a moment to write it, so ask a few times. */
+async function firstHead(token: string, fullName: string, branch: string) {
+  for (let i = 0; i < 3; i++) {
+    if (i) await new Promise((t) => setTimeout(t, 500 * i));
+    const head = await getBranchHead(token, fullName, branch).catch(() => null);
+    if (head) return head;
+  }
+  return null;
+}
+
 /**
  * The repository an earlier try made for this app but stopped before linking (a restart between the two steps), so this try
  * goes on with it instead of making another. Only the very one GitHub said it made for this app, by its id, and only while
  * nothing was pushed to it since and it holds just GitHub's first commit. Anything else is left alone, whatever its name,
  * and the app gets another name. The commit it was checked at comes back too: linking must start from that very one, so a push
- * that lands a moment later counts as the owner's and pauses the sync.
+ * that lands a moment later counts as the owner's and pauses the sync. When GitHub can't say right now, this throws and keeps
+ * the note, so the next try still finds the repository instead of making a second one.
  */
 async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId: number) {
   const [attempt] = await db.select().from(githubAttempts).where(eq(githubAttempts.projectId, projectId)).limit(1);
@@ -213,8 +229,11 @@ async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId:
     // Written so that a missing or unreadable time also means "touched".
     if (!(Date.parse(repo.pushed_at) <= Date.parse(repo.created_at) + FIRST_PUSH_MS)) return null;
     const head = await getBranchHead(token, repo.full_name, repo.default_branch);
+    if (!head && Date.now() - Date.parse(repo.created_at) < 2 * FIRST_PUSH_MS) throw new LinkError("github_failed", NOT_READY);
     return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? { repo, head } : null;
-  } catch {
+  } catch (error) {
+    if (error instanceof LinkError) throw error;
+    if (passing(error)) throw new LinkError("github_failed", "GitHub isn't answering right now. Try again in a minute.");
     return null;
   }
 }
@@ -266,12 +285,15 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   }
   if (!repo) throw new LinkError("github_failed", "GitHub wouldn't take any repository name for this app.");
 
-  const head = unfinished?.head ?? (await getBranchHead(token, repo.full_name, repo.default_branch).catch(() => null));
+  // Without the commit it starts from, a sync couldn't tell the owner's changes from ours. Stop, and keep the note above: the
+  // next try goes on with this same repository.
+  const head = unfinished?.head ?? (await firstHead(token, repo.full_name, repo.default_branch));
+  if (!head) throw new LinkError("github_failed", NOT_READY);
   // People can choose another default branch name for new repositories ("master"). The promise to them is
   // `main`, so make it, and make it the default, in this repository GoodBuild just created. If that fails,
   // keep syncing the default branch the repository has; the dialog shows the branch name it uses.
   let branch = repo.default_branch;
-  if (head && branch !== "main") {
+  if (branch !== "main") {
     try {
       await createRef(token, repo.full_name, "main", head.commitSha);
       await setDefaultBranch(token, repo.full_name, "main");
@@ -288,7 +310,7 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
     if (stale.length) await tx.delete(githubRepos).where(and(inArray(githubRepos.linkId, stale), ne(githubRepos.projectId, projectId)));
     const rows = await tx
       .insert(githubRepos)
-      .values({ projectId, userId, fullName, ownerId: String(viewer.id), branch, lastCommitSha: head?.commitSha ?? null, status: "syncing", syncingSince: new Date() })
+      .values({ projectId, userId, fullName, ownerId: String(viewer.id), branch, lastCommitSha: head.commitSha, status: "syncing", syncingSince: new Date() })
       .onConflictDoNothing()
       .returning({ id: githubRepos.projectId });
     // Nothing was linked, so undo the deletion above as well: the other app keeps its link and its settings.

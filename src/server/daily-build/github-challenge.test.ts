@@ -188,6 +188,36 @@ describe("the GitHub challenge (D266)", () => {
     expect(await url()).toBe("https://github.com/ada/savings-jar-2");
   });
 
+  it("keeps the unfinished repository when GitHub can't answer, and goes on with it later", async () => {
+    await build();
+    await connect();
+    await db.insert(githubAttempts).values({ projectId, fullName: "ada/savings-jar", repoId: "77" });
+    taken = { id: 77, made: new Date(), pushed: new Date(), untouched: true };
+    for (const what of ["/repos/ada/savings-jar", "/git/ref/heads/main"]) {
+      fail = what;
+      await expect(completeGithubChallenge(db, userId, projectId), what).rejects.toMatchObject({ code: "github_failed", message: expect.stringContaining("Try again") });
+      expect(created).toBe(0);
+      expect(await db.select().from(githubAttempts)).toMatchObject([{ repoId: "77" }]);
+      expect(await db.select().from(githubRepos)).toHaveLength(0);
+    }
+    fail = null;
+    expect((await completeGithubChallenge(db, userId, projectId)).done[0].url).toBe("https://github.com/ada/savings-jar");
+    expect(created).toBe(0);
+  });
+
+  it("doesn't link a new repository before it knows the commit it starts from", async () => {
+    await build();
+    await connect();
+    fail = "/git/ref/heads/main";
+    await expect(completeGithubChallenge(db, userId, projectId)).rejects.toThrow(/isn't ready/);
+    expect(await db.select().from(githubRepos)).toHaveLength(0);
+    expect(trees).toHaveLength(0);
+    fail = null;
+    taken = { id: 101, made: new Date(), pushed: new Date(), untouched: true };
+    expect((await completeGithubChallenge(db, userId, projectId)).done).toHaveLength(1);
+    expect(created).toBe(1);
+  });
+
   it("pauses when the owner pushes in the moment between checking an unfinished repository and linking it", async () => {
     await build();
     await connect();
