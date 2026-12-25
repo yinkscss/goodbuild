@@ -50,6 +50,20 @@ describe("the GitHub challenge card (D266)", () => {
     }
   });
 
+  it("comes into view once after GitHub, not every time the page is opened again", () => {
+    const scroll = vi.fn();
+    Element.prototype.scrollIntoView = scroll;
+    window.history.replaceState({}, "", "/home/daily?github=failed&x=1");
+    const first = render(<GithubCard initial={{ ...base, connected: false, login: null }} />);
+    expect(screen.getByRole("alert")).toHaveTextContent("GitHub didn’t connect");
+    expect(window.location.search).toBe("?x=1");
+    first.unmount();
+    render(<GithubCard initial={{ ...base, connected: false, login: null }} />);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    window.history.replaceState({}, "", "/");
+  });
+
   it("doesn't go back to the first step when the access is lost after an app was added", () => {
     render(<GithubCard initial={{ ...base, connected: false, login: null, done: [{ projectId: "p0", name: "Tray Catch", url: "https://github.com/ada/tray-catch" }], built: 2 }} />);
     expect(screen.getByRole("heading", { name: "1 app on your GitHub" })).toBeInTheDocument();
@@ -131,6 +145,31 @@ describe("adding the app right after a build", () => {
 
   it("is offered only for the app just built, and only once GitHub is connected", () => {
     for (const initial of [{ ...base, on: false }, { ...base, connected: false }, { ...base, next: { projectId: "p9", name: "Other" } }]) expect(render(<GithubAfterBuild projectId="p1" initial={initial} />).container).toBeEmptyDOMElement();
+  });
+
+  it("says nothing to someone who cancelled on GitHub and never connected", async () => {
+    window.history.replaceState({}, "", "/home/daily?github=failed");
+    reply({ ...base, connected: false, login: null });
+    const view = render(<GithubAfterBuild projectId="p1" />);
+    await waitFor(() => expect(fetch).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 20));
+    expect(view.container).toBeEmptyDOMElement();
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("doesn't let the card ask for a second check-in while the wallet still has the first", async () => {
+    const done = { ...base, next: null, done: [{ projectId: "p1", name: "Lights Off", url: "https://github.com/ada/lights-off" }], unrecorded: true };
+    reply(done);
+    let answer: (tap: Tap) => void = () => {};
+    checkIn.mockImplementationOnce(() => new Promise<Tap>((resolve) => (answer = resolve)));
+    const after = render(<GithubAfterBuild projectId="p1" initial={base} />);
+    await userEvent.click(screen.getByRole("button", { name: /Add Lights Off/ }));
+    await waitFor(() => expect(checkIn).toHaveBeenCalledTimes(1));
+    after.unmount();
+    render(<GithubCard />);
+    expect(await screen.findByText("1 app on your GitHub")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Record it on Celo" })).toBeNull();
+    answer({ ok: true, hash: HASH });
   });
 
   it("adds it, links to it and records it on Celo", async () => {

@@ -52,6 +52,9 @@ async function deliverCheckIn(projectId: string, txHash: string) {
   }
 }
 
+/** Check-ins waiting in the wallet right now. The card and the after-build screen share it, so neither opens a second one. */
+const waiting = new Set<string>();
+
 const CONNECT = `/api/github/connect?returnTo=${encodeURIComponent("/home/daily")}`;
 
 /** GitHub's own mark, in the ink around it. */
@@ -80,10 +83,7 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
         if (!live || !json?.on) return;
         const kept = json.done.map((d) => [d.projectId, keptCheckIn(d.projectId)] as const);
         for (const [id, hash] of kept) if (hash) void deliverCheckIn(id, hash);
-        setData(kept[0]?.[1] ? { ...json, unrecorded: false } : json);
-        // Back from GitHub without a connection: say so, instead of the same button with no reason.
-        const back = new URLSearchParams(window.location.search).get("github");
-        if (back === "failed" && !json.connected) setNote("GitHub didn’t connect. Tap to try again.");
+        setData(kept[0] && (kept[0][1] || waiting.has(kept[0][0])) ? { ...json, unrecorded: false } : json);
       })
       .catch(() => {});
     return () => {
@@ -93,12 +93,15 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
 
   /** Their own wallet records it on Celo, like every other step here. It counts with or without this. */
   const record = async (projectId: string) => {
+    if (waiting.has(projectId)) return;
+    waiting.add(projectId);
     setRecording(true);
-    const result = await tap("github");
+    const result = await tap("github").catch(() => ({ ok: false }) as const);
     if (result.ok) {
       setData((d) => d && (d.done[0]?.projectId === projectId ? { ...d, unrecorded: false } : d));
       void deliverCheckIn(projectId, result.hash);
     }
+    waiting.delete(projectId);
     setRecording(false);
   };
 
@@ -124,7 +127,7 @@ function useGithubChallenge(initial?: GithubChallengeJson) {
     }
   };
 
-  return { data, busy, note, recording, record, send };
+  return { data, busy, note, setNote, recording, record, send };
 }
 
 /** The words for each step (D266): connect first, then a slowly growing ask to add the first app. */
@@ -132,7 +135,7 @@ function words({ connected, login, next, done, built, ask }: GithubChallengeJson
   if (done.length) return { title: `${done.length} ${done.length === 1 ? "app" : "apps"} on your GitHub`, text: "Your code is public, under your name." };
   if (!connected) return { title: "Connect your GitHub", text: "GitHub is where builders show their work. Connect yours now, and add an app when you’re ready." };
   if (!next) return { title: "GitHub is connected", text: `You’re in as ${login}. Build your first app, then you can add it here.` };
-  if (ask === "now") return { title: "Time to add your first app", text: `You’ve built ${built} apps and none is on your GitHub yet. Add one now, it takes one tap.` };
+  if (ask === "now") return { title: "Time to add your first app", text: `You’ve built ${built} apps. Add your first one to the challenge now.` };
   if (ask === "ready") return { title: "Your GitHub is ready for an app", text: `You’ve built ${built} apps. Pick up the last step and add your first one.` };
   return { title: "GitHub is connected", text: `You’re in as ${login}. When you’re ready, add an app you built.` };
 }
@@ -173,13 +176,22 @@ function Problem({ children }: { children: React.ReactNode }) {
  * its own first step and can come before the first build. Optional, and it never blocks a day.
  */
 export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
-  const { data, busy, note, recording, record, send } = useGithubChallenge(initial);
+  const { data, busy, note, setNote, recording, record, send } = useGithubChallenge(initial);
   const card = React.useRef<HTMLElement>(null);
   const on = Boolean(data?.on);
-  // Back from GitHub: the card sits low on the page, so bring it into view with the news.
+  const connectedNow = Boolean(data?.connected);
+  // Back from GitHub: the card sits low on the page, so bring it into view with the news. Once only: the answer is then
+  // taken out of the address, or every return to this page would jump here again.
   React.useEffect(() => {
-    if (on && new URLSearchParams(window.location.search).has("github")) card.current?.scrollIntoView?.({ block: "center" });
-  }, [on]);
+    if (!on) return;
+    const url = new URL(window.location.href);
+    const back = url.searchParams.get("github");
+    if (!back) return;
+    if (back === "failed" && !connectedNow) setNote("GitHub didn’t connect. Tap to try again.");
+    card.current?.scrollIntoView?.({ block: "center" });
+    url.searchParams.delete("github");
+    window.history.replaceState(window.history.state, "", url);
+  }, [on, connectedNow, setNote]);
   if (!data?.on) return null;
   const { next, done, connected } = data;
   const { title, text } = words(data);
