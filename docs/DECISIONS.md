@@ -3116,6 +3116,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Names:** Level 2 already meant day 7 (D264), so there is one ladder. Levels 1 to 4 are days 1 to 28, unchanged. Levels 5 to 8 start at day 28, 35, 42 and 49.
 - **Pay:** Levels 1 to 4 share the bank as before. Levels 5 to 8 aim for ₦500, 600, 700 and 800 a day, always said as "up to". ₦800 is about 5,150 G$ at ₦0.1553, under the 6,000 G$ payout maximum.
 - **The pot:** they are paid from a pot of their own, so people at the top don't shrink everyone else's share. The owner sets its daily G$ on `/hackathon/admin/reward-bank`. **It is 0, off, until the owner sets it;** then Level 4 stays the top. It takes only what the people near or past day 28 need, never the whole amount for nothing.
+- **The amount:** up to 150,000 G$ a day (owner, 25 Dec 2026). It is not a default in the code: the owner enters it on that page once this is live.
 - **When the wallet is short:** the bank and the pot are cut by the same part. When the pot can't cover its people, all of them get less by the same part. Pot and rules are fixed when a day's bank opens.
 - **Building goes on:** the draw no longer stops at 28. It runs until a person has built every app (78 today). Day 56 is a launch day like day 28.
 - **After a missed day:** the streak starts at 1 as always. Someone who reached day 28 in a row once starts again at Level 5 (Level 4 while the pot is off), not Level 1. `daily_completions.level_days` keeps the days that set the level.
