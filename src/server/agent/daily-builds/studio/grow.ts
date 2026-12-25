@@ -417,7 +417,7 @@ const kioskTill = studioApp({
   heading: "Buy nine. The tenth is free.", tagline: "A real till for a small shop, with a stamp card that fills itself.",
   mission: "Ship a shop till that brings customers back.",
   icon: "Store", contractName: "KioskTill",
-  how: ["The shop puts its products up with prices.", "Tap to buy. You get an order number to show at the counter.", "You get a stamp when the shop hands over what you paid for. Nine stamps and your next one is free, up to the average you’ve been paying.", "The shop taps when it hands your order over, and collects its takings any time.", "If an order isn’t handed over in a day, take your G$ back."],
+  how: ["The shop puts its products up with prices.", "Tap to buy. You get an order number to show at the counter.", "You get a stamp when the shop hands over what you paid for. Nine stamps and your next one is free, up to the average you’ve been paying.", "The shop taps when it hands your order over, and collects its takings any time.", "If an order isn’t handed over in a day, take your G$ back, or your stamps if it was a free one."],
   css: `.stamps { width: min(390px, 100%); background: var(--panel); border-radius: 20px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 14px 30px -22px #0009; } .stamps h3 { margin: 0; font: 800 1.15rem var(--display); display: flex; justify-content: space-between; gap: 8px; } .stamps .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; } .stamps .grid span { aspect-ratio: 1; border-radius: 50%; border: 2.5px dashed var(--accent); display: grid; place-items: center; font-weight: 800; color: var(--link); } .stamps .grid .on { background: var(--accent); border-style: solid; color: var(--on); rotate: -9deg; } .stamps .grid .free { background: var(--spark); color: #17151c; border-color: #17151c; font-size: .74rem; }
 .week { width: 100%; display: flex; align-items: end; gap: 6px; height: 88px; } .week div { flex: 1; display: grid; align-content: end; justify-items: center; font-size: .7rem; font-weight: 700; height: 100%; } .week i { width: 100%; background: var(--accent); border-radius: 6px 6px 0 0; min-height: 3px; }`,
   solidity: studio("KioskTill", `
@@ -437,6 +437,9 @@ const kioskTill = studioApp({
     uint256 public waiting;
     mapping(address => uint256) public stampsOf;
     mapping(address => uint256) private spentOn;
+    /// What a free order used up, so a refund can give it back.
+    struct Card { uint256 stamps; uint256 spent; }
+    mapping(uint256 => Card) private usedFor;
     mapping(uint256 => uint256) private sales;
 
     function addProduct(string calldata shop_, string calldata name, uint256 price) external onlyPublisher {
@@ -464,6 +467,7 @@ const kioskTill = studioApp({
         address me = _msgSender();
         if (stampsOf[me] < 9) revert NineStampsFirst();
         if (product.price > spentOn[me] / stampsOf[me]) revert CheckTheDetails();
+        usedFor[orders.length + 1] = Card(stampsOf[me], spentOn[me]);
         (stampsOf[me], spentOn[me]) = (0, 0);
         ++product.sold;
         _order(id, 0);
@@ -497,6 +501,8 @@ const kioskTill = studioApp({
         if (_msgSender() != publisher && (_msgSender() != order.who || block.timestamp < order.at + 1 days)) revert NotOpenRightNow();
         order.state = 2;
         --waiting;
+        stampsOf[order.who] += usedFor[id].stamps;
+        spentOn[order.who] += usedFor[id].spent;
         _give(order.who, order.paid);
     }
 

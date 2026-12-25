@@ -1,3 +1,5 @@
+import { posix } from "node:path";
+
 import { TAILWIND_BROWSER_URL } from "@/lib/preview-engine";
 
 import type { TreeEntry } from "./api";
@@ -48,14 +50,15 @@ export function exactCase(files: Record<string, string>): Record<string, string>
     const key = p.replace(/\.tsx?$/, "").toLowerCase();
     stems.set(key, [...(stems.get(key) ?? []), p]);
   }
-  const clash = [...stems.values()].filter((v) => v.length > 1).flat().map((p) => p.split("/").pop()!);
-  if (!clash.length) return files;
+  // Every file whose name clashes, by its path without the ending. For a.ts beside a.tsx the bundler takes a.ts, so that one is set last.
+  const clash = new Map([...stems.values()].filter((v) => v.length > 1).flat().sort().reverse().map((p) => [p.replace(/\.tsx?$/, ""), p.slice(p.lastIndexOf("."))]));
+  if (!clash.size) return files;
   return Object.fromEntries(
     Object.entries(files).map(([p, text]) => [
       p,
       /\.tsx?$/.test(p) ? text.replace(/(from\s+["'])(\.{1,2}\/[^"']+)(["'])/g, (all, before, spec: string, after) => {
-        const file = clash.find((f) => f.replace(/\.tsx?$/, "") === spec.split("/").pop());
-        return file ? `${before}${spec}${file.slice(file.lastIndexOf("."))}${after}` : all;
+        const ending = clash.get(posix.join(posix.dirname(p), spec));
+        return ending ? `${before}${spec}${ending}${after}` : all;
       }) : text,
     ]),
   );

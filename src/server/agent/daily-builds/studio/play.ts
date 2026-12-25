@@ -272,6 +272,7 @@ const fourUp = studioApp({
   css: `.scene .cells.round { background: var(--accent); padding: 12px; border-radius: 22px; max-width: 400px !important; } .cells.round button { background: #0e2470; } .cells.round .on { background: #ff6b6b; } .cells.round .spark { background: var(--spark); }`,
   solidity: studio("FourUp", `
     error ColumnIsFull();
+    error YourTimeRanOut();
     error NotYourTurn();
     error FinishAGameFirst();
 
@@ -309,6 +310,7 @@ const fourUp = studioApp({
     /// Each column is seven bits: six for discs and one always empty, so lines never wrap round the edge.
     function drop(uint256 id, uint256 column) external nonReentrant {
         Game storage game = _game(id, 1);
+        if (block.timestamp > game.deadline) revert YourTimeRanOut();
         bool second = game.moves % 2 == 0;
         if (_msgSender() != (second ? game.two : game.one)) revert NotYourTurn();
         if (column > 6) revert CheckTheDetails();
@@ -422,6 +424,7 @@ const noughtsCup = studioApp({
   solidity: studio("NoughtsCup", `
     error NotYourTurn();
     error SquareIsTaken();
+    error YourTimeRanOut();
 
     struct Tie { address x; address o; uint256 xs; uint256 os; uint256 moves; uint256 deadline; address winner; }
     struct Champion { address who; uint256 won; }
@@ -478,6 +481,7 @@ const noughtsCup = studioApp({
 
     function place(uint256 at, uint256 square) external nonReentrant {
         Tie storage tie = _tie(at);
+        if (block.timestamp > tie.deadline) revert YourTimeRanOut();
         bool isX = tie.moves % 2 == 0;
         if (_msgSender() != (isX ? tie.x : tie.o)) revert NotYourTurn();
         if (square > 8) revert CheckTheDetails();
@@ -568,6 +572,7 @@ const threeLanes = studioApp({
   solidity: studioNft("ThreeLanes", "Three Lanes Fighter", "LANES", `
     error SplitTenPower();
     error ThatIsNotWhatYouSealed();
+    error YourTimeRanOut();
 
     struct Fighter { address nft; uint256 id; }
     struct Fight { uint256 id; address one; Fighter red; bytes32 seal; address two; Fighter gold; uint8[3] redPower; uint8[3] goldPower; uint256 deadline; uint8 state; address winner; }
@@ -617,6 +622,7 @@ const threeLanes = studioApp({
     function openSeal(uint256 id, uint8[3] calldata power, bytes32 salt) external {
         if (id >= fights.length || fights[id].state != 1) revert NotOpenRightNow();
         Fight storage fight = fights[id];
+        if (block.timestamp > fight.deadline) revert YourTimeRanOut();
         if (keccak256(abi.encodePacked(power[0], power[1], power[2], salt, fight.one)) != fight.seal) revert ThatIsNotWhatYouSealed();
         _checkPower(power);
         fight.redPower = power;
@@ -677,7 +683,7 @@ function Fighter({ seed, back }: { seed: number; back?: boolean }) {
 }
 
 function view({ d, me, now }: Ctx<Data>): View {
-  const mineSealed = d.list.find((f) => f.state === 1 && same(f.one, me)), last = mineSealed ?? d.list.find((f) => f.state === 2) ?? d.list[0], shown = last?.state === 2;
+  const mineSealed = d.list.find((f) => f.state === 1 && same(f.one, me) && now <= Number(f.deadline)), last = mineSealed ?? d.list.find((f) => f.state === 2) ?? d.list[0], shown = last?.state === 2;
   const lanes = (f: { int: (k: string) => bigint }) => { const power = [0, 1, 2].map((i) => Number(f.int("lane" + i))) as [number, number, number]; if (power[0] + power[1] + power[2] !== 10) throw new Error("Your three numbers need to add up to 10."); return power; };
   const fields = LANES.map((label, i) => ({ key: "lane" + i, label: label + (Number(d.strong) === i ? " (your strong lane, +1)" : ""), kind: "number" as const, start: ["3", "4", "3"][i] }));
   const reveal = (f: Data["list"][number]): Act => ({ label: "Open my split", done: "The lanes are open", method: "openSeal", args: () => { const mine = saved(me, f.seal); if (!mine) throw new Error("You sealed this on another phone. Open it there."); return [f.id, mine.power, mine.salt]; } });
@@ -690,8 +696,8 @@ function view({ d, me, now }: Ctx<Data>): View {
     acts: [!d.ready && { label: "Get a free fighter", done: "Your fighter is ready", method: "getFighter" },
       mineSealed && reveal(mineSealed),
       d.ready && !mineSealed && { label: "Seal a fight", done: "Sealed. Send the link", method: "sealFight", say: "Split 10 power. Nobody sees it until you open it on this phone.", fields, args: (f) => { const power = lanes(f), salt = toHex(crypto.getRandomValues(new Uint8Array(32))), seal = keccak256(encodePacked(["uint8", "uint8", "uint8", "bytes32", "address"], [...power, salt, me])); localStorage.setItem(spot(me, seal), JSON.stringify({ power, salt })); return [seal]; } }, bring],
-    list: { title: "Fights", empty: "The arena is quiet. Seal the first fight.", cards: d.list.filter((f) => f.state !== 3).map((f) => ({ id: String(f.id), title: f.state ? who(f.one, me) + " v " + who(f.two, me) : who(f.one, me) + " is waiting", art: <Fighter seed={seedOf(f.red)} />, tag: ["Open", "Opening", "Done"][f.state], tone: f.state === 0 ? "good" : undefined, note: f.state === 2 ? who(f.winner, me) + " won" : f.state === 1 ? left(f.deadline, now) + " left" : "Split sealed",
-      acts: [f.state === 0 && !same(f.one, me) && d.ready && { label: "Answer", done: "Answered. They open next", method: "answerFight", fields, args: (form) => [f.id, lanes(form)] }, f.state === 0 && same(f.one, me) && { label: "Take it back", done: "Fight taken back", method: "callTime", args: () => [f.id] }, f.state === 1 && same(f.one, me) && f.id !== mineSealed?.id && reveal(f), f.state === 1 && now > Number(f.deadline) && { label: "Call time", done: "Time called", method: "callTime", args: () => [f.id] }] })) },
+    list: { title: "Fights", empty: "The arena is quiet. Seal the first fight.", cards: d.list.filter((f) => f.state !== 3).map((f) => ({ id: String(f.id), title: f.state ? who(f.one, me) + " v " + who(f.two, me) : who(f.one, me) + " is waiting", art: <Fighter seed={seedOf(f.red)} />, tag: ["Open", "Opening", "Done"][f.state], tone: f.state === 0 ? "good" : undefined, note: f.state === 2 ? who(f.winner, me) + " won" : f.state === 1 ? (now > Number(f.deadline) ? "Time is up" : left(f.deadline, now) + " left") : "Split sealed",
+      acts: [f.state === 0 && !same(f.one, me) && d.ready && { label: "Answer", done: "Answered. They open next", method: "answerFight", fields, args: (form) => [f.id, lanes(form)] }, f.state === 0 && same(f.one, me) && { label: "Take it back", done: "Fight taken back", method: "callTime", args: () => [f.id] }, f.state === 1 && same(f.one, me) && f.id !== mineSealed?.id && now <= Number(f.deadline) && reveal(f), f.state === 1 && now > Number(f.deadline) && { label: "Call time", done: "Time called", method: "callTime", args: () => [f.id] }] })) },
   };
 }`,
   safety: {

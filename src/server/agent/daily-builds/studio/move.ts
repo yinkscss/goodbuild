@@ -585,6 +585,8 @@ const nextUp = studioApp({
 .board .line { display: flex; gap: 0; list-style: none; padding: 0 0 0 4px; margin: 0; min-height: 78px; } .board .line li { flex: 0 1 56px; min-width: 24px; display: grid; justify-items: center; font-size: .74rem; font-weight: 700; animation: step .5s backwards; } .board .line svg { width: 46px; } .board .line .me svg { filter: drop-shadow(0 0 0 var(--accent)); } .board .line .me { color: var(--link); }
 @keyframes flip { from { transform: rotateX(90deg); } } @keyframes step { from { transform: translateX(30px); opacity: 0; } }`,
   solidity: studio("NextUp", `
+    error FinishWithSomeoneFirst();
+
     struct Ticket { uint256 id; address who; string name; uint256 joined; uint256 called; uint8 state; }
     struct Look { uint256 time; string shop; uint256 deposit; uint256 pace; bool open; uint256 waiting; uint256 served; uint256 ahead; Ticket mine; Ticket[] called; Ticket[] line; }
 
@@ -599,6 +601,8 @@ const nextUp = studioApp({
     Ticket[] private tickets;
     mapping(address => uint256) private current;
     mapping(uint256 => uint256) private paid;
+    /// Everyone called and not yet served, missed or gone, oldest first.
+    uint256[] private counter;
 
     function openLine(string calldata shop_, uint256 deposit_, uint256 pace_) external onlyPublisher {
         _words(shop_);
@@ -632,11 +636,13 @@ const nextUp = studioApp({
     }
 
     function callNext() external onlyPublisher {
+        if (counter.length == 30) revert FinishWithSomeoneFirst();
         while (front < tickets.length && tickets[front].state != 0) ++front;
         if (front == tickets.length) revert NotOpenRightNow();
         (tickets[front].state, tickets[front].called) = (1, block.timestamp);
         --waiting;
         ++front;
+        counter.push(front);
     }
 
     function markServed(uint256 id) external onlyPublisher nonReentrant {
@@ -657,6 +663,15 @@ const nextUp = studioApp({
     }
 
     function _close(Ticket storage ticket, uint8 state, address to) private {
+        if (ticket.state == 1) {
+            uint256 last = counter.length - 1;
+            bool found;
+            for (uint256 i; i < last; ++i) {
+                if (counter[i] == ticket.id) found = true;
+                if (found) counter[i] = counter[i + 1];
+            }
+            counter.pop();
+        }
         ticket.state = state;
         current[ticket.who] = 0;
         _give(to, paid[ticket.id]);
@@ -683,11 +698,9 @@ const nextUp = studioApp({
     }
 
     function _calledNow() private view returns (Ticket[] memory out) {
-        uint256 from = front > 60 ? front - 60 : 0;
-        uint256 size;
-        for (uint256 i = from; i < front; ++i) if (tickets[i].state == 1) ++size;
+        uint256 size = counter.length;
         out = new Ticket[](size);
-        for (uint256 i = from; i < front; ++i) if (tickets[i].state == 1) out[--size] = tickets[i];
+        for (uint256 i; i < size; ++i) out[i] = tickets[counter[size - 1 - i] - 1];
     }
 `),
   code: `

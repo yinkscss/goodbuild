@@ -50,7 +50,7 @@ const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> =
   earnedNaira: 1_480,
   nextOpensAt: new Date(Date.now() + 4 * 3600_000 + 12 * 60_000).toISOString(),
   builtToday: 23,
-  github: { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [{ projectId: "00000000-0000-0000-0000-000000000000", name: "Tray Catch", url: "https://github.com/tobi/tray-catch" }] },
+  github: { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [{ projectId: "00000000-0000-0000-0000-000000000000", name: "Tray Catch", url: "https://github.com/tobi/tray-catch" }], unrecorded: false },
   ...extra,
 });
 
@@ -58,7 +58,7 @@ const STATES: Record<string, DailyJson> = {
   path: dataFor({}),
   /** Today is built: tomorrow teased. */
   done: dataFor({ streak: 3, nextDay: 0, position: 4, quest: null, doneToday: true, completed: done(3) }),
-  github: dataFor({}, { github: { on: true, connected: false, login: null, next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [] } }),
+  github: dataFor({}, { github: { on: true, connected: false, login: null, next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [], unrecorded: false } }),
   /** A day missed because GoodBuild failed (D245): the apology shows. */
   saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */

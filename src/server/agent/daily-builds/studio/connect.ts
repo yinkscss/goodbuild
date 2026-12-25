@@ -118,6 +118,7 @@ const giftMint = studioApp({
   solidity: studioNft("GiftMint", "Gift Mint", "GIFT", `
     error ThatShopIsNotGoodDollar();
     error PriceChanged();
+    error ThatShopLimitsEachWallet();
 
     struct Item { uint256 id; address nft; string name; uint256 price; }
     struct Friend { address who; string name; uint256 got; }
@@ -141,12 +142,14 @@ const giftMint = studioApp({
         shelf.push(Item(0, address(this), name_, price_));
     }
 
-    /// Any NFT with GoodBuild's own mint() can be stocked. It must be free or priced in G$.
+    /// Any NFT with GoodBuild's own mint() can be stocked. It must be free or priced in G$. This shop does every mint
+    /// itself, so an NFT with a limit for each wallet would run out after that many gifts to anyone.
     function stock(string calldata name_, address nft) external onlyPublisher {
         if (shelf.length == 0 || shelf.length == 12 || nft == address(this)) revert NotOpenRightNow();
         _words(name_);
         uint256 cost = IShopNft(nft).price();
         if (cost != 0 && IShopNft(nft).payToken() != address(gd)) revert ThatShopIsNotGoodDollar();
+        try IShopNft(nft).maxPerWallet() returns (uint256 most) { if (most != 0) revert ThatShopLimitsEachWallet(); } catch {}
         shelf.push(Item(shelf.length, nft, name_, cost));
     }
 
@@ -206,6 +209,7 @@ const giftMint = studioApp({
 interface IShopNft {
     function price() external view returns (uint256);
     function payToken() external view returns (address);
+    function maxPerWallet() external view returns (uint256);
     function mint() external returns (uint256);
 }
 
@@ -229,7 +233,7 @@ function view({ d, me, boss }: Ctx<Data>): View {
     stats: [["Gifts sent", String(d.gifts)], ["You sent", String(d.sent)], ["On the list", String(d.friends.length)]],
     title: !open ? (boss ? "Open your gift shop" : "Opening soon") : !d.listed ? "Add your name" : others.length ? "Who deserves something?" : "Bring a friend", text: !open ? "Name your first print and set its price." : !d.listed ? "Friends can only send you gifts once you’re on the list." : others.length ? "It lands with them in the same tap." : "Share the link. Once they add their name you can send them something.",
     acts: [!open && boss && { label: "Open the shop", done: "Your shop is open", method: "openShop", fields: [{ key: "name", label: "Name your first print", kind: "text", hint: "Sunday print" }, { key: "price", label: "Price (G$)", kind: "gd", hint: "40" }], args: (f) => [f.text("name"), f.gd("price")] }, open && !d.listed && { label: "Put me on the list", done: "Friends can find you", method: "joinList", fields: [{ key: "name", label: "Your name", kind: "text", hint: "Ada" }], args: (f) => [f.text("name")] }, open && others.length > 0 && send(),
-      boss && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Takings collected", method: "collect" }, boss && open && d.shelf.length < 12 && { label: "Stock another app’s NFT", done: "On the shelf", method: "stock", say: "Paste the address of an NFT app made on GoodBuild.", fields: [{ key: "name", label: "What to call it", kind: "text", hint: "Crew badge" }, { key: "nft", label: "Its address (starts with 0x)", kind: "address" }], args: (f) => [f.text("name"), f.address("nft")] }],
+      boss && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Takings collected", method: "collect" }, boss && open && d.shelf.length < 12 && { label: "Stock another app’s NFT", done: "On the shelf", method: "stock", say: "Paste the address of an NFT app made on GoodBuild. It can’t be one that limits how many each person gets.", fields: [{ key: "name", label: "What to call it", kind: "text", hint: "Crew badge" }, { key: "nft", label: "Its address (starts with 0x)", kind: "address" }], args: (f) => [f.text("name"), f.address("nft")] }],
     list: { title: "Friends and gifts", empty: "Nobody’s on the list yet.", cards: [...d.friends.map((f) => ({ id: f.who, title: f.name + (same(f.who, me) ? " (you)" : ""), note: many(f.got, "gift") + " received", acts: [open && !same(f.who, me) && send(f.who)] })), ...d.latest.map((g, i) => ({ id: "g" + i, title: "“" + g.note + "”", tag: g.item, note: (d.friends.find((f) => same(f.who, g.from))?.name ?? who(g.from, me)) + " to " + (d.friends.find((f) => same(f.who, g.to))?.name ?? who(g.to, me)) }))] },
   };
 }`,

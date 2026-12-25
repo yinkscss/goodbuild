@@ -8,7 +8,8 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **GitHub challenge:** `src/server/daily-build/github-challenge.ts`, `/api/daily/github`, `src/components/daily/github-card.tsx`, the repository's files in `src/server/github/tree.ts`. Migration `0060_daily_github.sql`.
 - **Looks and pictures:** `studio/looks-*.ts` (one page design per app), `studio/art.ts` and `public/daily/art/` (Codex pictures, prepared with `scripts/quest-art.mjs`).
 - **Owner step, masters:** `pnpm daily:masters` alone is a dry run and sends nothing. To deploy, run `DEPLOYER_KEY_FILE=… CONFIRM_MAINNET=yes pnpm daily:masters -- --send` (spends CELO), then commit the updated `src/server/daily-build/masters.json`. Until then these days deploy whole contracts.
-- **Rolling back:** set `DAILY_QUEST_APPS=off`. Don't go back to an older release while a day is open; it can't build products 29 to 78.
+- **Rolling back:** set `DAILY_QUEST_APPS=off`. Don't go back to an older release: it can't build products 29 to 78, and it shows anyone who built one of them as finished. Waiting for open days to close doesn't change that.
+- **Migration `0061_github_one_link.sql`:** one link per GitHub repository. If two apps were linked to the same name, it removes the older link first (GoodBuild's note only; nothing on GitHub changes, and the app can be linked again).
 - **Not verified:** any of the 50 on Celo mainnet, the GitHub challenge against real GitHub (tests use a stand-in), and a real phone.
 
 ## One tap moves every vote to GoodBuildIt (22 Dec 2026, D262)

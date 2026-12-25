@@ -111,6 +111,9 @@ describe("StreakView", () => {
     once.unmount();
     const again = render(<StreakView data={make({})} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
     expect(again.container.querySelector(".gb-cover")).toBeNull();
+    // Left open until the next day's challenge arrives: that card turns over too.
+    again.rerender(<StreakView data={make({}, { nextOpensAt: "2026-12-06T12:00:00.000Z" })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(again.container.querySelector(".gb-cover")).not.toBeNull();
   });
 
   it("when unverified, shows an inline Verify step above a disabled Start, and verifying reloads the status", async () => {

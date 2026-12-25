@@ -1,10 +1,10 @@
 import "server-only";
 
-import { and, desc, eq, isNull } from "drizzle-orm";
+import { and, desc, eq, isNull, ne, sql } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
 import { deployments } from "@/server/db/deploy-schema";
-import { githubAccounts, githubRepos } from "@/server/db/github-schema";
+import { githubAccounts, githubAttempts, githubRepos } from "@/server/db/github-schema";
 import { publications } from "@/server/db/publish-schema";
 import { projectFiles, projects } from "@/server/db/schema";
 import { publishedAppsDomain } from "@/lib/published-host";
@@ -194,17 +194,25 @@ export class LinkError extends Error {
   }
 }
 
+/** How far GitHub's clock and ours may be apart, and how long GitHub takes to write its first commit. */
+const CLOCK_MS = 5_000;
+const FIRST_PUSH_MS = 30_000;
+
 /**
- * A repository GoodBuild made for this app but stopped before linking (a restart between the two steps), so a second try
- * goes on with it instead of making another. Only one that is plainly ours and untouched: their own public repository, with
- * GoodBuild's description, holding nothing but GitHub's first commit, and not linked to any app.
+ * The repository an earlier try made for this app but stopped before linking (a restart between the two steps), so this try
+ * goes on with it instead of making another. Only one that is ours and untouched: we asked for that name for this app,
+ * GitHub made it after we asked, nothing was pushed to it since, and it holds only GitHub's first commit. Anything else
+ * is left alone and the app gets another name.
  */
-async function unfinishedRepo(db: Db, token: string, fullName: string, ownerId: number, description: string) {
+async function unfinishedRepo(db: Db, token: string, projectId: string, ownerId: number) {
+  const [attempt] = await db.select().from(githubAttempts).where(eq(githubAttempts.projectId, projectId)).limit(1);
+  if (!attempt) return null;
   try {
-    const repo = await getRepo(token, fullName);
-    if (repo.private || repo.owner.id !== ownerId || repo.description !== description) return null;
-    const [linked] = await db.select({ id: githubRepos.projectId }).from(githubRepos).where(eq(githubRepos.fullName, repo.full_name)).limit(1);
-    if (linked) return null;
+    const repo = await getRepo(token, attempt.fullName);
+    if (repo.private || repo.owner.id !== ownerId || repo.full_name.toLowerCase() !== attempt.fullName.toLowerCase()) return null;
+    const made = Date.parse(repo.created_at);
+    // Written so that a missing or unreadable time also means "not ours".
+    if (!(made >= attempt.startedAt.getTime() - CLOCK_MS) || !(Date.parse(repo.pushed_at) <= made + FIRST_PUSH_MS)) return null;
     const head = await getBranchHead(token, repo.full_name, repo.default_branch);
     return head && (await isFirstCommit(token, repo.full_name, head.commitSha)) ? repo : null;
   } catch {
@@ -238,17 +246,17 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
   }
 
   const description = `${project.name}, built with GoodBuild`;
-  let repo: { full_name: string; default_branch: string } | null = null;
+  let repo: { full_name: string; default_branch: string } | null = await unfinishedRepo(db, token, projectId, viewer.id);
+  const resumed = Boolean(repo);
   for (let attempt = 0; attempt < 6 && !repo; attempt++) {
     const name = attempt < 5 ? repoName(project.name, attempt) : `${repoName(project.name)}-${Math.random().toString(36).slice(2, 6)}`;
+    const asked = { fullName: `${viewer.login}/${name}`, startedAt: new Date() };
+    await db.insert(githubAttempts).values({ projectId, ...asked }).onConflictDoUpdate({ target: githubAttempts.projectId, set: asked });
     try {
       repo = await createRepo(token, { name, description });
     } catch (error) {
       // 422 is "name already exists on this account" (or a name GitHub won't take): try the next one.
-      if (error instanceof GithubApiError && error.status === 422) {
-        repo = await unfinishedRepo(db, token, `${viewer.login}/${name}`, viewer.id, description);
-        continue;
-      }
+      if (error instanceof GithubApiError && error.status === 422) continue;
       throw new LinkError("github_failed", explain(error).message);
     }
   }
@@ -268,16 +276,26 @@ async function createLocked(db: Db, userId: string, projectId: string): Promise<
       console.error("github: couldn't switch the new repository to main", error instanceof Error ? error.message : error);
     }
   }
-  await db.insert(githubRepos).values({
-    projectId,
-    userId,
-    fullName: repo.full_name,
-    ownerId: String(viewer.id),
-    branch,
-    lastCommitSha: head?.commitSha ?? null,
-    status: "syncing",
-    syncingSince: new Date(),
+  const fullName = repo.full_name;
+  const linked = await db.transaction(async (tx) => {
+    // GitHub just gave us this name as new, so an older link under it points at a repository that was deleted or renamed.
+    if (!resumed) await tx.delete(githubRepos).where(and(sql`lower(${githubRepos.fullName}) = ${fullName.toLowerCase()}`, ne(githubRepos.projectId, projectId)));
+    const rows = await tx
+      .insert(githubRepos)
+      .values({ projectId, userId, fullName, ownerId: String(viewer.id), branch, lastCommitSha: head?.commitSha ?? null, status: "syncing", syncingSince: new Date() })
+      .onConflictDoNothing()
+      .returning({ id: githubRepos.projectId });
+    await tx.delete(githubAttempts).where(eq(githubAttempts.projectId, projectId));
+    return rows.length > 0;
   });
+  if (!linked) {
+    // Another server linked this app, or this repository, in the meantime. The app's own link wins; a repository that
+    // belongs to another app is left alone, and with the note of the attempt gone, the next go takes another name.
+    const [mine] = await db.select({ id: githubRepos.projectId }).from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1);
+    if (mine) throw new LinkError("already_linked", "This app already has a GitHub repository.");
+    if (resumed) return createLocked(db, userId, projectId);
+    throw new LinkError("github_failed", "GitHub gave that name to another app. Try again.");
+  }
   const link = await syncLocked(db, projectId, {});
   const [row] = await db.select().from(githubRepos).where(eq(githubRepos.projectId, projectId)).limit(1);
   return link ?? toLink(row!);

@@ -97,6 +97,29 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     c.days(40);
     expect(Math.round(await c.gain(MEMBER, () => c.write("collect")))).toBe(300);
     expect(await c.read("held")).toBe(n(0));
+    // A hundred people came and went: their places are free again, with everyone's money accounted for.
+    const fan = (i: number) => ("0x" + (0x6000 + i).toString(16).padStart(40, "0")) as Address;
+    const join = async (who: Address, months = 1) => {
+      await c.call(c.gd, "mint", [who, g(300 * months)]);
+      await c.approve(g(300 * months), who);
+      await c.write("subscribe", [n(months), g(300)], who);
+    };
+    for (let i = 0; i < 97; i++) await join(fan(i));
+    await join(fan(97), 12);
+    // The first two left or ran out before the club filled up, so two more fit, and then nobody does.
+    for (const i of [98, 99]) await join(fan(i));
+    await c.no("subscribe", [n(1), g(300)], FOURTH);
+    c.days(31);
+    // Most of them ran out, so there is room again. A fan with time left keeps their place and their money.
+    await c.write("subscribe", [n(1), g(300)], FOURTH);
+    for (let i = 100; i < 105; i++) await join(fan(i));
+    expect((await c.look(fan(97)) as unknown as { me: { left: bigint } }).me.left).toBeGreaterThan(g(3000));
+    expect((await c.look(FOURTH) as unknown as { active: bigint }).active).toBe(n(7));
+    expect(Math.round(await c.gain(FOURTH, () => c.write("leave", [], FOURTH)))).toBe(300);
+    // Someone whose place was reused can join again.
+    await c.write("subscribe", [n(1), g(300)], GUEST);
+    expect(Math.round(await c.gain(GUEST, () => c.write("leave", [], GUEST)))).toBe(300);
+    await c.write("collect");
   },
   "stage-fund": async (c) => {
     await c.write("open", [g(900), n(7), "Parts", "Build", "Paint"]);
@@ -136,6 +159,23 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(600);
     await c.no("collect", [], GUEST);
     await c.no("collect", [], THIRD);
+    // Strangers asking to join can't fill the team up: the oldest one never given a part makes room, never a paid teammate.
+    const stranger = (i: number) => ("0x" + (0x7000 + i).toString(16).padStart(40, "0")) as Address;
+    for (let i = 0; i < 20; i++) await c.write("askToJoin", ["Stranger " + i], stranger(i));
+    const names = async () => (await c.look() as unknown as { team: { name: string }[] }).team.map((p) => p.name);
+    expect(await names()).toEqual(["Ada", "Bola", ...Array.from({ length: 14 }, (_, i) => "Stranger " + (i + 6))]);
+    await c.no("setParts", [stranger(0), n(1)]);
+    await c.write("askToJoin", ["Chidi"], THIRD);
+    await c.write("setParts", [THIRD, n(6)]);
+    await c.write("setParts", [GUEST, n(0)]);
+    await c.write("payTeam", ["Poster", g(90)], GUEST);
+    expect(await c.gain(THIRD, () => c.write("collect", [], THIRD))).toBe(60);
+    // Bola has no parts now but was paid before, so the place and the record stay.
+    for (let i = 20; i < 40; i++) await c.write("askToJoin", ["Stranger " + i], stranger(i));
+    expect((await names()).slice(0, 3)).toEqual(["Ada", "Bola", "Chidi"]);
+    for (let i = 27; i < 40; i++) await c.write("setParts", [stranger(i), n(1)]);
+    await c.no("askToJoin", ["Too many"], FOURTH);
+    expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(30);
   },
   "group-buy": async (c) => {
     await c.write("startOrder", ["Rice", g(50), n(2), n(3)]);
@@ -197,6 +237,9 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect(await c.read("isIn", [THIRD])).toBe(false);
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(100);
     expect(await c.read("tokenURI", [n(1)])).toMatch(/^data:application\/json;base64,/);
+    // Their host's season is over: a guest can get a pass of their own.
+    await c.write("getPass", [g(100)], THIRD);
+    expect(await c.read("isIn", [THIRD])).toBe(true);
   },
   "pocket-beast": async (c) => {
     await c.write("adopt", ["Biscuit"], GUEST);
@@ -207,7 +250,9 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
       c.days(1);
     }
     expect(await c.read("levelOf", [n(1)])).toBe(n(2));
+    expect((await c.look(THIRD)).treated).toBe(false);
     expect(await c.gain(GUEST, () => c.write("treat", [n(1)], THIRD))).toBe(5);
+    expect((await c.look(THIRD)).treated).toBe(true);
     await c.no("treat", [n(1)], THIRD);
     await c.no("treat", [n(1)], GUEST);
     await c.write("adopt", ["Mimi"], THIRD);
@@ -228,8 +273,12 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect(await c.gain(GUEST, () => c.write("handBack", [n(6)], GUEST))).toBe(100);
     // A seat someone has already used can't be handed back for its price.
     await c.write("takeSeat", [n(6)], GUEST);
+    await c.write("resell", [n(6), g(90)], GUEST);
     await c.write("letIn", [n(6)]);
     await c.no("handBack", [n(6)], GUEST);
+    // Nor sold on to someone who couldn't get in with it.
+    await c.no("buyResale", [n(6), g(90)], THIRD);
+    await c.no("resell", [n(6), g(90)], GUEST);
     c.days(2.5);
     await c.no("handBack", [n(5)], THIRD);
     await c.no("collect");
@@ -411,6 +460,7 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     c.days(1.1);
     await c.no("claimTime", [n(5)], THIRD);
     // The one who ran out of time can end it too, and the other player still gets the money.
+    await c.no("drop", [n(5), n(1)], GUEST);
     expect(await c.gain(MEMBER, () => c.write("claimTime", [n(5)], GUEST))).toBe(20);
     expect((await c.look(MEMBER, 0) as unknown as { yours: unknown[] }).yours).toHaveLength(0);
     // Six games at once, none lost behind newer ones, and each can be cancelled.
@@ -444,6 +494,7 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.no("callTime", [n(2)], GUEST);
     await c.write("place", [n(2), n(0)]);
     c.days(1.1);
+    await c.no("place", [n(2), n(1)], FOURTH);
     const second = await c.balance(FOURTH);
     expect(await c.gain(MEMBER, () => c.write("callTime", [n(2)], GUEST))).toBe(280);
     expect(await c.balance(FOURTH)).toBe(second + g(120));
@@ -471,6 +522,7 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     await c.write("answerFight", [n(1), [3, 3, 4]], THIRD);
     await c.no("callTime", [n(1)], THIRD);
     c.days(1.1);
+    await c.no("openSeal", [n(1), lanes, SALT], GUEST);
     await c.write("callTime", [n(1)], THIRD);
     expect(await c.read("winsOf", [THIRD])).toBe(n(1));
     // An NFT that moved on can't fight for its old owner.
@@ -632,6 +684,20 @@ export const studioScenarios: Record<string, (c: Easy) => Promise<void>> = {
     expect(await c.gain(GUEST, () => c.write("leaveLine", [], GUEST))).toBe(50);
     await c.write("closeLine");
     await c.no("joinLine", ["Ada", g(50)], GUEST);
+    // Someone called and forgotten stays at the counter however many are called after them.
+    await c.write("openLine", ["Salon", g(50), n(15)]);
+    await c.write("joinLine", ["Slow", g(50)], GUEST);
+    await c.write("callNext");
+    const called = async () => (await c.look() as unknown as { called: { id: bigint }[] }).called.map((t) => Number(t.id));
+    const [slow] = await called();
+    for (let i = 1; i <= 70; i++) {
+      await c.write("joinLine", ["Quick", g(50)], THIRD);
+      await c.write("callNext");
+      expect(await called()).toEqual([slow + i, slow]);
+      await c.write("markServed", [n(slow + i)]);
+    }
+    expect(await c.gain(GUEST, () => c.write("markServed", [n(slow)]))).toBe(50);
+    expect(await called()).toEqual([]);
   },
   "wall-of-dots": async (c) => {
     const spot = (place: number, colour: number) => n(place * 16 + colour);
@@ -685,6 +751,13 @@ contract Badge is GoodNFT { constructor(IERC20 gd, address owner) GoodNFT("Badge
     expect(await c.balance(other.address)).toBe(g(25));
     expect(await c.readTarget(other, "balanceOf", [GUEST])).toBe(n(1));
     expect(await c.gain(MEMBER, () => c.write("collect"))).toBe(40);
+    // One that limits each wallet would stop after its first gift, since the shop does the minting.
+    const limited = await c.deployBeside("OneEach", `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+import {GoodNFT} from "./goodbuild/GoodNFT.sol";
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+contract OneEach is GoodNFT { constructor(IERC20 gd, address owner) GoodNFT("One", "ONE", gd, 25 ether, 100, 1, "ipfs://x", owner) {} }`, [c.gd.address, THIRD]);
+    await c.no("stock", ["One each", limited.address]);
   },
   "app-radar": async (c) => {
     await c.no("addApp", ["Person", GUEST]);
@@ -896,6 +969,10 @@ contract Game { mapping(address => uint256) public bestOf; function play(uint256
     expect(await c.gain(GUEST, () => c.write("refund", [n(11)], GUEST))).toBe(100);
     expect(await c.read("stampsOf", [GUEST])).toBe(n(0));
     await c.no("refund", [n(10)], THIRD);
+    // The free one was never handed over: its nine stamps come back once, and still buy the same thing.
+    await c.write("refund", [n(10)], GUEST);
+    await c.no("refund", [n(10)], GUEST);
+    expect(await c.look(GUEST)).toMatchObject({ stamps: n(9), average: g(100) });
     await c.write("setProduct", [n(0), g(100), true]);
     await c.no("buy", [n(0), g(100)], GUEST);
     expect((await c.look(THIRD) as unknown as { orders: unknown[] }).orders).toHaveLength(0);

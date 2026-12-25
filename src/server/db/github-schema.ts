@@ -1,4 +1,5 @@
-import { boolean, integer, pgTable, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
 
@@ -50,4 +51,20 @@ export const githubRepos = pgTable("github_repos", {
   autoSync: boolean("auto_sync").notNull().default(true),
   syncedAt: timestamp("synced_at", { withTimezone: true }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+},
+  // One link per repository, whichever server makes it. GitHub's names don't tell upper from lower case.
+  (t) => [uniqueIndex("github_repos_full_name_unique").on(sql`lower(${t.fullName})`)],
+);
+
+/**
+ * A repository GoodBuild asked GitHub to make for a project and hasn't linked yet. Written before asking, deleted once
+ * linked, so after a restart in between, the next try can tell the repository it made from any other with that name (D266).
+ */
+export const githubAttempts = pgTable("github_attempts", {
+  projectId: uuid("project_id")
+    .primaryKey()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  /** "owner/name" as asked for. */
+  fullName: text("full_name").notNull(),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
 });

@@ -335,9 +335,10 @@ const fanClub = studioApp({
         if (months == 0 || months > 12 || monthly != price) revert CheckTheDetails();
         address me = _msgSender();
         if (spot[me] == 0) {
-            if (fans.length >= 100) revert ClubIsFull();
-            fans.push(Fan(me, block.timestamp, block.timestamp, 0));
-            spot[me] = fans.length;
+            uint256 at = fans.length;
+            if (at < 100) fans.push(); else at = _freeSpot();
+            fans[at] = Fan(me, block.timestamp, block.timestamp, 0);
+            spot[me] = at + 1;
         }
         Fan storage fan = fans[spot[me] - 1];
         _settle(fan);
@@ -345,6 +346,17 @@ const fanClub = studioApp({
         fan.until += months * 30 days;
         fan.left += months * monthly;
         _take(months * monthly);
+    }
+
+    /// The place of someone whose time is over. What they paid is all earned by then, so it goes to the creator.
+    function _freeSpot() private returns (uint256) {
+        for (uint256 i; i < fans.length; ++i) {
+            if (fans[i].until > block.timestamp) continue;
+            _settle(fans[i]);
+            spot[fans[i].who] = 0;
+            return i;
+        }
+        revert ClubIsFull();
     }
 
     function leave() external nonReentrant {
@@ -619,10 +631,26 @@ const paySplit = studioApp({
     function askToJoin(string calldata name) external {
         _words(name);
         if (spot[_msgSender()] != 0) revert AlreadyDone();
-        if (team.length >= 16) revert TeamIsFull();
+        if (team.length == 16) _dropOldestAsk();
         team.push(Person(_msgSender(), name, 0, 0, 0));
         spot[_msgSender()] = team.length;
         mark[_msgSender()] = perPart;
+    }
+
+    /// Asking never uses up the team: when the list is full, the oldest person never given a part makes room. Anyone who
+    /// has had parts or been paid stays, with everything they are owed.
+    function _dropOldestAsk() private {
+        for (uint256 i; i < team.length; ++i) {
+            if (team[i].parts != 0 || team[i].total != 0) continue;
+            spot[team[i].who] = 0;
+            for (; i + 1 < team.length; ++i) {
+                team[i] = team[i + 1];
+                spot[team[i].who] = i + 1;
+            }
+            team.pop();
+            return;
+        }
+        revert TeamIsFull();
     }
 
     function setParts(address who, uint256 parts) external onlyPublisher {

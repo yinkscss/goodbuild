@@ -130,7 +130,7 @@ const sample: Data = { time: T, pages: 1n, price: G(800), season: 2592000n, memb
 
 function view({ d, me, boss, now, back }: Ctx<Data>): View {
   const mine = d.myPass ? d.mine : undefined, good = mine && now < Number(mine.until), guest = !mine && d.guestOf > 0n ? d.host : undefined;
-  const isGuest = guest?.guests.some((g) => same(g, me));
+  const invited = guest?.guests.some((g) => same(g, me)), isGuest = invited && now < Number(guest!.until);
   const open: Act = { label: d.price ? "Change the season" : "Open the season", done: "The season is open", method: "openSeason", fields: [{ key: "price", label: "Pass price (G$)", kind: "gd", hint: "800" }, { key: "days", label: "A season lasts", kind: "pick", start: "30", options: [["7", "1 week"], ["30", "1 month"], ["90", "3 months"]] }], args: (f) => [f.gd("price"), f.int("days")] };
   const buy: Act = { label: mine ? "Renew for " + gd(d.price) : "Get my pass", done: mine ? "Season added" : "You’re on the list", method: "getPass", args: () => [d.price], spend: d.price };
   const tap: Act = { label: "Tap in for today", done: "Tapped in", method: "tapIn" };
@@ -138,8 +138,8 @@ function view({ d, me, boss, now, back }: Ctx<Data>): View {
     scene: <Pass title={mine ? "Member" : isGuest ? "Guest" : "Crew Pass"} line={mine ? (good ? "Good until " + day(mine.until) : "Season ended") : isGuest ? "In with pass " + d.guestOf : d.price ? "Yours for " + gd(d.price) : "Doors open soon"} serial={"No. " + String(mine?.id ?? d.members + 1n).padStart(3, "0")} seed={Number(mine?.id ?? 7n)} tag={good || isGuest ? "In" : undefined}
       rows={[["Visits", String(mine?.visits ?? 0)], ["Guests", (mine?.guests.length ?? 0) + " of 2"]]} />,
     stats: [["Members", String(d.members)], ["Visits", String(d.visits)], ["Pass", d.price ? gd(d.price) : "Not set"]],
-    title: !d.price ? (boss ? "Open the season" : "Doors open soon") : mine ? (good ? "You’re in" : "Your season ended") : isGuest ? "You’re a guest" : guest ? "Waiting for a yes" : "Join the crew",
-    text: !d.price ? "Set a price and how long a season lasts." : mine ? (good ? left(mine.until, now) + " left this season." : "Renew to get back on the list.") : isGuest ? "You’re in for as long as your host is." : guest ? "The pass owner can say yes from their own phone." : "Get your own pass, or ask a member below to bring you.",
+    title: !d.price ? (boss ? "Open the season" : "Doors open soon") : mine ? (good ? "You’re in" : "Your season ended") : isGuest ? "You’re a guest" : invited ? "Your host’s season ended" : guest ? "Waiting for a yes" : "Join the crew",
+    text: !d.price ? "Set a price and how long a season lasts." : mine ? (good ? left(mine.until, now) + " left this season." : "Renew to get back on the list.") : isGuest ? "You’re in for as long as your host is." : invited ? "Get your own pass, or wait for your host to renew." : guest ? "The pass owner can say yes from their own phone." : "Get your own pass, or ask a member below to bring you.",
     acts: [boss && !d.price && open, (good || isGuest) && !d.tappedToday && tap, d.price > 0n && !isGuest && buy, boss && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Takings collected", method: "collect" }, boss && d.price > 0n && open],
     list: { title: "The list", empty: "No members yet. Yours could be number one.", cards: [
       ...(back ? [] : mine?.asking ?? []).map((friend) => ({ id: "ask" + friend, title: who(friend, me) + " wants to come with you", tag: "Asking", tone: "warn" as const, acts: [{ label: "Yes, my guest", done: "Guest added", method: "answerGuest", args: () => [friend, true] }, { label: "No", done: "Answered", method: "answerGuest", args: () => [friend, false] }] })),
@@ -172,7 +172,7 @@ const pocketBeast = studioApp({
     error OneBeastEach();
 
     struct Beast { uint256 id; address owner; string name; uint256 xp; uint256 streak; uint256 lastDay; uint256 speed; uint256 strength; uint256 wit; }
-    struct Look { uint256 time; uint256 pages; uint256 beasts; uint256 feeds; uint256 treats; uint256 mine; bool fed; Beast my; Beast[] top; }
+    struct Look { uint256 time; uint256 pages; uint256 beasts; uint256 feeds; uint256 treats; uint256 mine; bool fed; bool treated; Beast my; Beast[] top; }
 
     uint256 public constant TREAT = 5 ether;
     uint256 public feeds;
@@ -239,12 +239,12 @@ const pocketBeast = studioApp({
     function look(address user, uint256 back) external view returns (Look memory v) {
         uint256 id = beastOf[user];
         (uint256 top, uint256 size) = _page(minted, back, 12);
-        v = Look(block.timestamp, _pages(minted, 12), minted, feeds, treats, id, id != 0 && beasts[id].lastDay == block.timestamp / 1 days, beasts[id], new Beast[](size));
+        v = Look(block.timestamp, _pages(minted, 12), minted, feeds, treats, id, id != 0 && beasts[id].lastDay == block.timestamp / 1 days, lastTreat[user] == block.timestamp / 1 days, beasts[id], new Beast[](size));
         for (uint256 i; i < size; ++i) v.top[i] = beasts[top - i];
     }
 `),
   code: `
-const sample: Data = { time: T, pages: 1n, beasts: 34n, feeds: 412n, treats: 58n, mine: 34n, fed: false, my: { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, top: [
+const sample: Data = { time: T, pages: 1n, beasts: 34n, feeds: 412n, treats: 58n, mine: 34n, fed: false, treated: false, my: { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, top: [
   { id: 34n, owner: P(1), name: "Biscuit", xp: 260n, streak: 6n, lastDay: 1n, speed: 4n, strength: 7n, wit: 3n }, { id: 33n, owner: P(2), name: "Sir Hops", xp: 620n, streak: 19n, lastDay: 1n, speed: 14n, strength: 6n, wit: 9n }, { id: 32n, owner: P(3), name: "Mimi", xp: 90n, streak: 2n, lastDay: 1n, speed: 2n, strength: 2n, wit: 5n }] };
 const levelOf = (xp: number) => { let level = 1; while (level < 50 && xp >= 10 * level * (level + 1)) level++; return level; };
 /** The same little beast at three ages, in its own colour. */
@@ -259,12 +259,12 @@ function view({ d, me }: Ctx<Data>): View {
     scene: <Beast id={Number(mine?.id ?? d.beasts + 1n)} level={level} name={mine?.name ?? "Your beast"} />,
     stats: mine ? [["Level", String(level)], ["Days in a row", String(mine.streak)], ["Next level in", to - Number(mine.xp) + " points"]] : [["Beasts", String(d.beasts)], ["Meals", String(d.feeds)], ["Treats", String(d.treats)]],
     title: !mine ? "Adopt your beast" : d.fed ? mine.name + " is full" : mine.name + " is hungry",
-    text: !mine ? "It’s free. Give it a name and look after it every day." : d.fed ? "Come back tomorrow, or send a treat to a friend’s beast below." : "Pick what to train while it eats.",
+    text: !mine ? "It’s free. Give it a name and look after it every day." : d.fed ? (d.treated ? "Come back tomorrow." : "Come back tomorrow, or send a treat to a friend’s beast below.") : "Pick what to train while it eats.",
     acts: mine ? (d.fed ? [] : [feed(0, "Feed and run"), feed(1, "Feed and lift"), feed(2, "Feed and read")]) : [{ label: "Adopt a beast", done: "Welcome home", method: "adopt", fields: [{ key: "name", label: "Its name", kind: "text", hint: "Biscuit" }], args: (f) => [f.text("name")] }],
     extra: mine && <section className="panel"><h2>What it’s good at</h2>{([["Speed", mine.speed], ["Strength", mine.strength], ["Wit", mine.wit]] as const).map(([label, value]) => <div key={label}><div className="line"><span>{label}</span><b>{String(value)}</b></div><div className="bar"><i style={{ width: Math.min(100, Number(value) * 5) + "%" }} /></div></div>)}
       <p className="small">{Number(mine.xp) - from} of {to - from} points to level {level + 1}</p></section>,
     list: { title: "The neighbourhood", empty: "No beasts yet. Yours can be the first.", cards: d.top.map((b) => ({ id: String(b.id), title: b.name, value: "Level " + levelOf(Number(b.xp)), note: who(b.owner, me) + " · " + many(b.streak, "day") + " in a row", art: <Beast id={Number(b.id)} level={levelOf(Number(b.xp))} name={b.name} />,
-      acts: [!same(b.owner, me) && { label: "Send a treat", done: "Treat sent", method: "treat", args: () => [b.id], spend: G(5), say: "5 G$ goes straight to " + b.name + "’s owner." }] })) },
+      acts: [!same(b.owner, me) && !d.treated && { label: "Send a treat", done: "Treat sent", method: "treat", args: () => [b.id], spend: G(5), say: "5 G$ goes straight to " + b.name + "’s owner." }] })) },
   };
 }`,
   safety: {
@@ -325,7 +325,7 @@ const frontRow = studioApp({
 
     function handBack(uint256 seat) external nonReentrant {
         if (ownerOf(seat) != _msgSender()) revert NotForThisWallet();
-        if (used[seat] || (!cancelled && block.timestamp + 1 days > starts)) revert NotOpenRightNow();
+        if (!cancelled && (used[seat] || block.timestamp + 1 days > starts)) revert NotOpenRightNow();
         --sold;
         _burn(seat);
         _give(_msgSender(), price);
@@ -333,13 +333,14 @@ const frontRow = studioApp({
 
     function resell(uint256 seat, uint256 price_) external beforeStart {
         if (ownerOf(seat) != _msgSender()) revert NotForThisWallet();
+        if (used[seat]) revert AlreadyDone();
         if (price_ > price) revert NeverMoreThanFacePrice();
         resale[seat] = price_;
     }
 
     function buyResale(uint256 seat, uint256 price_) external nonReentrant beforeStart {
         address from = ownerOf(seat);
-        if (price_ == 0 || resale[seat] != price_ || from == _msgSender()) revert NotOpenRightNow();
+        if (price_ == 0 || used[seat] || resale[seat] != price_ || from == _msgSender()) revert NotOpenRightNow();
         _transfer(from, _msgSender(), seat);
         _take(price_);
         _give(from, price_);
@@ -348,7 +349,7 @@ const frontRow = studioApp({
     function letIn(uint256 seat) external onlyPublisher {
         _requireOwned(seat);
         if (used[seat]) revert AlreadyDone();
-        used[seat] = true;
+        (used[seat], resale[seat]) = (true, 0);
         ++inside;
     }
 
@@ -407,7 +408,7 @@ function view({ d, me, boss, now, go }: Ctx<Data>): View {
         args: (f) => [f.text("title"), f.gd("price"), BigInt(now) + f.int("days") * 86400n] },
       started && boss && !d.paidOut && d.takings > 0n && { label: "Collect " + gd(d.takings), done: "Ticket money collected", method: "collect" }, open && boss && { label: "Cancel the event", done: "Event cancelled", method: "cancelEvent", say: "Everyone will be able to hand their ticket back for the full price. This can’t be undone." }],
     list: { title: "Your tickets", empty: "None yet. Tap a free seat on the map.", cards: shown.map((s) => ({ id: String(s.i), title: "Seat " + seatName(s.i), tag: s.used ? "Used" : s.resale ? "Reselling" : "Yours", tone: "good", value: s.resale ? gd(s.resale) : undefined, note: d.title,
-      acts: [(d.cancelled || now + DAY <= Number(d.starts)) && { label: "Hand it back", done: "Refunded", method: "handBack", args: () => [BigInt(s.i + 1)], say: "You get " + gd(d.price) + " back." }, open && { label: "Resell", done: "Up for resale", method: "resell", fields: [{ key: "price", label: "Price, up to " + gd(d.price), kind: "gd" as const }], args: (f) => [BigInt(s.i + 1), f.gd("price")] }] })) },
+      acts: [(d.cancelled || (!s.used && now + DAY <= Number(d.starts))) && { label: "Hand it back", done: "Refunded", method: "handBack", args: () => [BigInt(s.i + 1)], say: "You get " + gd(d.price) + " back." }, open && !s.used && { label: "Resell", done: "Up for resale", method: "resell", fields: [{ key: "price", label: "Price, up to " + gd(d.price), kind: "gd" as const }], args: (f) => [BigInt(s.i + 1), f.gd("price")] }] })) },
   };
 }`,
   safety: {
@@ -415,7 +416,11 @@ function view({ d, me, boss, now, go }: Ctx<Data>): View {
     access: `app.takeSeat(1);
         expectRevert(guest, address(app), abi.encodeCall(app.collect, ()), "only the organiser collects");
         expectRevert(guest, address(app), abi.encodeCall(app.handBack, (1)), "only the ticket's owner hands it back");
-        expectRevert(guest, address(app), abi.encodeWithSignature("transferFrom(address,address,uint256)", address(this), address(guest), 1), "a stranger cannot take a ticket");`,
+        expectRevert(guest, address(app), abi.encodeWithSignature("transferFrom(address,address,uint256)", address(this), address(guest), 1), "a stranger cannot take a ticket");
+        app.letIn(1);
+        app.cancelEvent();
+        app.handBack(1);
+        assertEq(app.held(), 0, "a cancelled event refunds everyone, even someone already let in");`,
     action: "app.takeSeat(1);", nested: "app.takeSeat(2)", state: 'assertEq(app.sold(), 1, "one seat sold");',
   },
   main: { act: "Set up the event", done: "Tickets are open", fields: [["What is it?", "Film Night"], ["Price a seat (G$)", "300"]] },

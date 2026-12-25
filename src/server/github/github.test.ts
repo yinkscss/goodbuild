@@ -59,6 +59,9 @@ describe("paths and trees", () => {
   it("names the ending of files that are one name on Windows and Mac", () => {
     const out = exactCase({ "src/game/Leaderboard.tsx": "", "src/game/leaderboard.ts": "", "src/a.tsx": `import { P } from "./game/Leaderboard";\nimport { u } from "./game/leaderboard";\nimport b from "./b";` });
     expect(out["src/a.tsx"]).toBe(`import { P } from "./game/Leaderboard.tsx";\nimport { u } from "./game/leaderboard.ts";\nimport b from "./b";`);
+    // Another folder's file with the same name is not part of the clash.
+    const two = exactCase({ "src/game/Board.tsx": "", "src/game/board.ts": "", "src/other/board.tsx": "", "src/other/a.tsx": `import { b } from "./board";\nimport { c } from "../game/board";` });
+    expect(two["src/other/a.tsx"]).toBe(`import { b } from "./board";\nimport { c } from "../game/board.ts";`);
   });
   it("makes repository names", () => {
     expect(repoName("My Savings Jar!")).toBe("my-savings-jar");
@@ -178,6 +181,32 @@ describe("syncing to GitHub", () => {
     createStatus = [422, 422];
     const link = await createAndLink(db, userId, projectId);
     expect(link.fullName.endsWith("-3")).toBe(true);
+  });
+
+  it("keeps one link per repository: a name GitHub gives out again replaces the dead link, and the database refuses a second", async () => {
+    await createAndLink(db, userId, projectId);
+    // The person deleted ada/savings-jar on GitHub, then another app of theirs gets that name.
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "A savings jar for our club", network: "celo-sepolia" })).id;
+    await saveFiles(db, other, { "src/App.tsx": "export default 2" });
+    const link = await createAndLink(db, userId, other);
+    expect(link.fullName).toBe("ada/savings-jar");
+    const rows = await db.select().from(githubRepos);
+    expect(rows.map((r) => r.projectId)).toEqual([other]);
+    await expect(db.insert(githubRepos).values({ projectId, userId, fullName: "Ada/Savings-Jar" })).rejects.toThrow();
+  });
+
+  it("the migration keeps the newest of two old links to one repository", async () => {
+    const { readFileSync } = await import("node:fs");
+    const steps = readFileSync("drizzle/0061_github_one_link.sql", "utf8").split("--> statement-breakpoint").filter((q) => /DELETE FROM|UNIQUE/.test(q));
+    expect(steps).toHaveLength(2);
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "Another jar", network: "celo-sepolia" })).id;
+    await db.execute("drop index github_repos_full_name_unique");
+    await db.insert(githubRepos).values([
+      { projectId, userId, fullName: "ada/savings-jar", createdAt: new Date("2026-12-01") },
+      { projectId: other, userId, fullName: "Ada/savings-jar", createdAt: new Date("2026-12-02") },
+    ]);
+    for (const q of steps) await db.execute(q);
+    expect((await db.select().from(githubRepos)).map((r) => r.projectId)).toEqual([other]);
   });
 
   it("refuses a second repository for the same app", async () => {

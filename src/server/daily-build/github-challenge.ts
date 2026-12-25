@@ -5,6 +5,7 @@ import { and, desc, eq, isNotNull } from "drizzle-orm";
 import type { Db } from "@/server/db/client";
 import { dailyCompletions, dailyGithub } from "@/server/db/daily-build-schema";
 import { githubAccounts, githubRepos } from "@/server/db/github-schema";
+import { checkinEvents } from "@/server/db/gas-grant-schema";
 import { projects } from "@/server/db/schema";
 import { branchHasCommit, getRepo, GithubApiError, githubConfig } from "@/server/github/api";
 import { decryptToken } from "@/server/github/crypto";
@@ -28,14 +29,17 @@ export interface GithubChallenge {
   next: { projectId: string; name: string } | null;
   /** Newest first. */
   done: Array<{ projectId: string; name: string; url: string }>;
+  /** Their newest app on GitHub has no check-in on Celo after it, as far as their browser told us: the card offers it. */
+  unrecorded: boolean;
 }
 
 export async function githubChallenge(db: Db, userId: string): Promise<GithubChallenge> {
-  if (!githubConfig()) return { on: false, connected: false, login: null, next: null, done: [] };
-  const [[account], done, built] = await Promise.all([
+  if (!githubConfig()) return { on: false, connected: false, login: null, next: null, done: [], unrecorded: false };
+  const [[account], done, built, [recorded]] = await Promise.all([
     db.select({ login: githubAccounts.login, tokenEnc: githubAccounts.tokenEnc }).from(githubAccounts).where(eq(githubAccounts.userId, userId)).limit(1),
-    db.select({ projectId: dailyGithub.projectId, name: projects.name, fullName: dailyGithub.fullName }).from(dailyGithub).innerJoin(projects, eq(projects.id, dailyGithub.projectId)).where(eq(dailyGithub.userId, userId)).orderBy(desc(dailyGithub.createdAt)),
+    db.select({ projectId: dailyGithub.projectId, name: projects.name, fullName: dailyGithub.fullName, at: dailyGithub.createdAt }).from(dailyGithub).innerJoin(projects, eq(projects.id, dailyGithub.projectId)).where(eq(dailyGithub.userId, userId)).orderBy(desc(dailyGithub.createdAt)),
     db.select({ projectId: projects.id, name: projects.name }).from(dailyCompletions).innerJoin(projects, eq(projects.id, dailyCompletions.projectId)).where(and(eq(dailyCompletions.userId, userId), eq(projects.ownerId, userId), isNotNull(dailyCompletions.projectId))).orderBy(desc(dailyCompletions.createdAt)),
+    db.select({ at: checkinEvents.createdAt }).from(checkinEvents).where(and(eq(checkinEvents.userId, userId), eq(checkinEvents.kind, "github"), eq(checkinEvents.outcome, "confirmed"))).orderBy(desc(checkinEvents.createdAt)).limit(1),
   ]);
   const has = new Set(done.map((d) => d.projectId));
   const connected = Boolean(account && decryptToken(account.tokenEnc));
@@ -45,6 +49,7 @@ export async function githubChallenge(db: Db, userId: string): Promise<GithubCha
     login: connected ? account.login : null,
     next: built.find((b) => !has.has(b.projectId)) ?? null,
     done: done.map((d) => ({ projectId: d.projectId, name: d.name, url: `https://github.com/${d.fullName}` })),
+    unrecorded: done.length > 0 && (!recorded || recorded.at < done[0].at),
   };
 }
 

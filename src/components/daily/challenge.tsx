@@ -56,16 +56,19 @@ function Level({ level }: { level: QuestLevel }) {
 }
 
 const SEEN = "gb-challenge-seen";
+const unseen = (key: string) => {
+  if (typeof window === "undefined") return false;
+  try {
+    return window.localStorage.getItem(SEEN) !== key;
+  } catch {
+    return false;
+  }
+};
 /** True the first time a person sees today's card in this browser: only then does it turn over. */
 function useFirstLook(key: string): boolean {
-  const [first, setFirst] = React.useState(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return window.localStorage.getItem(SEEN) !== key;
-    } catch {
-      return false;
-    }
-  });
+  const [look, setLook] = React.useState(() => ({ key, first: unseen(key) }));
+  // The page was open when the day changed: tomorrow's card turns over too. Read here, before the effect stores it.
+  if (look.key !== key) setLook({ key, first: unseen(key) });
   React.useEffect(() => {
     try {
       window.localStorage.setItem(SEEN, key);
@@ -75,10 +78,10 @@ function useFirstLook(key: string): boolean {
   }, [key]);
   // Taken away by the clock as well, so a phone that pauses animations never leaves the card covered.
   React.useEffect(() => {
-    const id = window.setTimeout(() => setFirst(false), 1_400);
+    const id = window.setTimeout(() => setLook({ key, first: false }), 1_400);
     return () => window.clearTimeout(id);
-  }, []);
-  return first;
+  }, [key]);
+  return look.key === key && look.first;
 }
 
 /** Today's challenge: the type, the mission, the app they'll ship, then whatever comes under it (the one button). */
