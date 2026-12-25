@@ -18,9 +18,7 @@ import { projects, users } from "@/server/db/schema";
 import { prepareDeploy } from "@/server/deploy/service";
 import { setMainnetMode } from "@/server/settings/mainnet-access";
 
-import { applyDeterministic } from "./edits";
-import { personalise } from "./rename";
-import { assembleProduct, dropOutOfScopeEdits, prepareDay, startDay, DEPLOY_FAILED } from "./service";
+import { dropOutOfScopeEdits, prepareDay, startDay, DEPLOY_FAILED } from "./service";
 import { rewriteValues } from "./slot-ai";
 import { contractHash } from "./source";
 
