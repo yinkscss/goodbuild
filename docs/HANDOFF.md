@@ -2,6 +2,15 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Weekly levels up to Level 8, and building past day 28 (25 Dec 2026, D267, branch `claude/level-two-2ecd9b`)
+- **Rules:** `src/lib/streak-levels.ts` (levels, amounts), `nextLevelDays` in `rules.ts`, the draw in `quests.ts` and `service.ts` (`todaysQuest` ends only when every app is built).
+- **Pot for Level 5 and up:** `potNeed`, `splitReady`, `potShareGd` in `bank-store.ts`; open, grow and split in `bank.ts`. Owner page `/hackathon/admin/reward-bank`. Migration `0064_weekly_levels_pot.sql` (only adds columns).
+- **Page:** new-level card and the row of levels in `streak-view.tsx` and `reward-bank.tsx`, days 29 to 56 in `challenge.tsx`. Preview: `/dev/preview?daily=level-up|day-28|day-28-no-pot|round-two|round-two-back|bank-admin`.
+- **Telegram post:** `docs/posts/weekly-levels.txt`, sent with `scripts/community-post.ts` (a dry run unless `--send`). Not sent. It names Levels 5 to 8, so set the pot first, and get the owner's yes on the exact words.
+- **Timing:** the first people reach day 28 on 1 January 2027. Without this release they can't build on 2 January and lose their streak.
+- **To switch on:** on the reward bank page, the owner enters 150,000 G$ for Level 5 and up (amount decided 25 Dec 2026). 0 keeps it off.
+- **Not verified:** a real pot on mainnet, and a real phone.
+
 ## 50 quest apps, a daily feel and the GitHub challenge (24 Dec 2026, D265 and D266, branch `claude/daily-fifty`)
 - **Apps:** `src/server/agent/daily-builds/studio/` (products 29 to 78), draw in `src/server/daily-build/quests.ts`, pictures in `public/daily/`. Tests: `pnpm test:quests` (`STUDIO_ONLY=lights-off`, `STUDIO_PART=1/3`, `DAILY_SCREENS=1` for pictures).
 - **Daily page:** `src/components/daily/challenge.tsx`, shared types in `src/lib/daily/quest-types.ts`. Preview: `/dev/preview?daily=path|done|home|deep|github|github-first|github-easy|github-ready|github-now|reward`.

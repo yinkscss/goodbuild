@@ -27,6 +27,8 @@ export const dailyCompletions = pgTable(
     /** The product contract deployed in the same transaction, or null for a product without one. */
     deployed: text("deployed"),
     streak: integer("streak").notNull(),
+    /** The days that set the level (D267): the streak, or day 28 on again after a miss once day 28 was reached. Null on older rows: the streak. */
+    levelDays: integer("level_days"),
     /** When the build landed on Celo (the block's time). Judges the reward window (D258); null on rows before it. */
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -321,6 +323,11 @@ export const dailyBankSettings = pgTable("daily_bank_settings", {
   startDay: text("start_day"),
   /** Whole G$ each day's bank is. */
   bankGd: integer("bank_gd").notNull().default(100_000),
+  /** Whole G$ the pot for Level 5 and up holds each day (D267). 0 = no pot: they share the bank as Level 4. */
+  potGd: integer("pot_gd").notNull().default(0),
+  /** At the last check: what the next pot needs at most, and what the wallet could put in it. */
+  potNeedGd: integer("pot_need_gd").notNull().default(0),
+  potReadyGd: integer("pot_ready_gd").notNull().default(0),
   /** The most G$ a day that goes to what was owed before the bank. */
   paybackGd: integer("payback_gd").notNull().default(20_000),
   /** What the wallet could put in the next bank at the last check, so a page never shows money that isn't there. */
@@ -352,6 +359,13 @@ export const dailyBanks = pgTable("daily_banks", {
   levels: boolean("levels").notNull().default(false),
   /** The split's total weight, in half parts, on a bank with levels. */
   halfParts: integer("half_parts").notNull().default(0),
+  /** The pot for Level 5 and up (D267): on or off is fixed when the bank opens. What isn't used stays in the wallet. */
+  potOn: boolean("pot_on").notNull().default(false),
+  potTargetGd: integer("pot_target_gd").notNull().default(0),
+  potFundedGd: integer("pot_funded_gd").notNull().default(0),
+  /** At the split: what everyone in the pot would get in full, and how many they are. */
+  potNeedGd: integer("pot_need_gd").notNull().default(0),
+  potBuilders: integer("pot_builders").notNull().default(0),
   ngnPerGd: text("ngn_per_gd"),
   /** G$ left by the ₦500 limit or a day with no builders, added to the next bank. */
   rolloverGd: integer("rollover_gd").notNull().default(0),

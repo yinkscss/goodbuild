@@ -21,10 +21,16 @@ import {
   bankWindow,
   expectedBuilders,
   gdWei,
+  evenOut,
   heldRows,
+  inPot,
+  levelDaysOf,
   onTimeBuilders,
+  potAimGd,
+  potNeed,
   rolloverGd,
   shareOf,
+  splitReady,
   totalHalfParts,
   TYPICAL_PAYOUT_GAS,
   unsentShares,
@@ -56,6 +62,9 @@ export interface BankFunding {
   /** The bank being funded: the open one, or the next. */
   bankDay: string | null;
   bankGd: number;
+  /** The pot for Level 5 and up (D267): what this one takes, and what paying everyone in full would. */
+  potGd: number;
+  potFullGd: number;
   /** Whole G$, rounded up, that each part needs. */
   heldGd: number;
   heldPeople: number;
@@ -67,7 +76,7 @@ export interface BankFunding {
   /** What is missing for all of it. 0 when the wallet covers it. */
   addGd: number;
   addCelo: number;
-  /** G$ the bank itself could have now, once what comes before it is taken out. */
+  /** G$ the bank and the pot could have now, once what comes before it is taken out. */
   readyGd: number;
   /** What is still owed from before the bank: ₦100s and friend rewards. */
   debtNaira: number;
@@ -111,13 +120,17 @@ export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain"
   const current = await bankFor(db, today);
   const open = current?.state === "open" ? current : null;
   const bankDay = open ? today : await upcomingBankDay(db, settings, now);
+  const potSet = open ? (open.potOn ? Math.max(settings?.potGd ?? 0, open.potTargetGd) : 0) : (settings?.potGd ?? 0);
+  // Without a price nobody knows the naira amounts in G$: ask for the owner's whole pot.
+  const potFullGd = bankDay ? (price > 0 ? await potNeed(db, bankDay, price, s) : potSet) : 0;
+  const potGd = Math.max(open?.potTargetGd ?? 0, Math.min(potSet, potFullGd));
   const bankGd = open ? open.targetGd : (settings?.bankGd ?? 100_000) + (await rolloverGd(db));
   // What already went to old rewards today isn't asked for again.
   const paybackLeft = Math.max(0, (settings?.paybackGd ?? 20_000) - Math.floor(await paidBackToday(db, today)));
   const paybackGd = Math.min(paybackLeft, price > 0 ? Math.ceil(debt.naira / price) : 0);
   const walletGd = Math.max(0, wholeGd(b.gdWei - pending.gdWei - justSent));
   const sharesGd = wholeGd(shares.wei);
-  const need = held.gd + sharesGd + bankGd + paybackGd;
+  const need = held.gd + sharesGd + bankGd + potGd + paybackGd;
   const perPay = price > 0 && debt.payments > 0 ? debt.naira / debt.payments / price : 0;
   const payouts = held.people + shares.count + builders + (perPay > 0 ? Math.ceil(paybackGd / perPay) : 0);
   // Every payout's own fee, plus the larger amount Celo wants to see in the wallet for the last one.
@@ -126,6 +139,8 @@ export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain"
   return {
     bankDay,
     bankGd,
+    potGd,
+    potFullGd,
     heldGd: held.gd,
     heldPeople: held.people,
     sharesGd,
@@ -154,13 +169,18 @@ async function openOrGrow(db: Db, settings: DailyBankSettings, today: string, de
     if (bank?.state === "split") return bank;
     if (!bank) {
       const target = settings.bankGd + (await rolloverGd(t));
-      const [row] = await t.insert(dailyBanks).values({ gdDay: today, targetGd: target, fundedGd: Math.min(target, f.readyGd), levels: true }).returning();
+      const potOn = settings.potGd > 0;
+      const potTargetGd = potOn && f.bankDay === today ? f.potGd : 0;
+      const [fundedGd, potFundedGd] = splitReady(f.readyGd, target, potTargetGd);
+      const [row] = await t.insert(dailyBanks).values({ gdDay: today, targetGd: target, fundedGd, levels: true, potOn, potTargetGd, potFundedGd }).returning();
       return row;
     }
     const target = Math.max(bank.targetGd, settings.bankGd);
-    const funded = Math.max(bank.fundedGd, Math.min(target, f.readyGd));
-    if (target === bank.targetGd && funded === bank.fundedGd) return bank;
-    return (await t.update(dailyBanks).set({ targetGd: target, fundedGd: funded }).where(eq(dailyBanks.gdDay, today)).returning())[0];
+    const potTarget = bank.potOn ? Math.max(bank.potTargetGd, f.bankDay === today ? f.potGd : 0) : 0;
+    // Only money beyond what both already hold is shared out, so neither ever goes down.
+    const [more, morePot] = splitReady(f.readyGd - bank.fundedGd - bank.potFundedGd, target - bank.fundedGd, potTarget - bank.potFundedGd);
+    if (target === bank.targetGd && potTarget === bank.potTargetGd && !more && !morePot) return bank;
+    return (await t.update(dailyBanks).set({ targetGd: target, fundedGd: bank.fundedGd + more, potTargetGd: potTarget, potFundedGd: bank.potFundedGd + morePot }).where(eq(dailyBanks.gdDay, today)).returning())[0];
   });
 }
 
@@ -175,14 +195,19 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
     const bank = await bankFor(t, gdDay);
     if (!bank || bank.state === "split") return bank;
     const people = await onTimeBuilders(t, gdDay, s);
+    // Level 5 and up are paid from their own pot (D267); everyone else shares the bank.
+    const potPeople = people.filter((c) => inPot(bank, levelDaysOf(c)));
+    const sharing = people.filter((c) => !inPot(bank, levelDaysOf(c)));
+    const potNeedGd = potPeople.reduce((sum, c) => sum + potAimGd(levelDaysOf(c), price, s), 0);
     // With levels (D264), `share` is a Level 1 share and each person's own is worked out from their streak that day.
-    const halfParts = bank.levels ? totalHalfParts(people) : 0;
-    const share = bank.levels ? shareOf(bank.fundedGd, halfParts, price, s, LEVEL_HALF_PARTS[0]) : shareOf(bank.fundedGd, people.length, price, s);
-    const fixed = { ...bank, halfParts, shareGd: share, shareNaira: Math.round(share * price), ngnPerGd: String(price) };
+    const halfParts = bank.levels ? totalHalfParts(sharing) : 0;
+    const funds = potNeedGd > 0 ? evenOut(bank.fundedGd, bank.potFundedGd, halfParts, potNeedGd, price, s) : { bankGd: bank.fundedGd, potGd: bank.potFundedGd };
+    const share = bank.levels ? shareOf(funds.bankGd, halfParts, price, s, LEVEL_HALF_PARTS[0]) : shareOf(bank.fundedGd, sharing.length, price, s);
+    const fixed = { ...bank, fundedGd: funds.bankGd, potFundedGd: funds.potGd, potNeedGd, halfParts, shareGd: share, shareNaira: Math.round(share * price), ngnPerGd: String(price) };
     let given = 0;
     for (const c of people) {
-      const mine = bankShare(fixed, c.streak, s);
-      given += mine.gd;
+      const mine = bankShare(fixed, levelDaysOf(c), s);
+      if (!inPot(bank, levelDaysOf(c))) given += mine.gd;
       const key = `daily-reward:${c.root}:${c.gdDay}`;
       const [row] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
       if (row && !(row.status === "skipped" && (row.error === BANK_PENDING || row.error === WAITING_FRIENDS))) continue;
@@ -192,11 +217,11 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
       else await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, status: "skipped", ...values });
     }
     // Only a real remainder rolls over (the ₦500 limit, or nobody built); the few G$ lost to rounding just stay in the wallet.
-    const left = bank.fundedGd - given;
-    const rollover = left >= Math.max(1, people.length) ? left : 0;
+    const left = funds.bankGd - given;
+    const rollover = left >= Math.max(1, sharing.length) ? left : 0;
     const [done] = await t
       .update(dailyBanks)
-      .set({ state: "split", builders: people.length, shareGd: fixed.shareGd, shareNaira: fixed.shareNaira, halfParts, ngnPerGd: fixed.ngnPerGd, rolloverGd: rollover, splitAt: new Date() })
+      .set({ state: "split", fundedGd: funds.bankGd, potFundedGd: funds.potGd, builders: sharing.length, potBuilders: potPeople.length, potNeedGd, shareGd: fixed.shareGd, shareNaira: fixed.shareNaira, halfParts, ngnPerGd: fixed.ngnPerGd, rolloverGd: rollover, splitAt: new Date() })
       .where(eq(dailyBanks.gdDay, gdDay))
       .returning();
     return done;
@@ -212,7 +237,7 @@ const n = (v: number) => v.toLocaleString("en-US");
 
 export function fundingMessage(f: BankFunding, address: string): string {
   const add = [f.addGd > 0 && `${n(f.addGd)} G$`, f.addCelo > 0 && `${f.addCelo} CELO`].filter(Boolean).join(" and ");
-  const parts = [f.heldGd > 0 && `${n(f.heldGd)} G$ for ${f.heldPeople} people paid first`, f.sharesGd > 0 && `${n(f.sharesGd)} G$ of shares still going out`, `${n(f.bankGd)} G$ for the bank`, f.paybackGd > 0 && `${n(f.paybackGd)} G$ for old rewards`].filter(Boolean).join(", ");
+  const parts = [f.heldGd > 0 && `${n(f.heldGd)} G$ for ${f.heldPeople} people paid first`, f.sharesGd > 0 && `${n(f.sharesGd)} G$ of shares still going out`, `${n(f.bankGd)} G$ for the bank`, f.potGd > 0 && `${n(f.potGd)} G$ for the Level 5 and up pot`, f.paybackGd > 0 && `${n(f.paybackGd)} G$ for old rewards`].filter(Boolean).join(", ");
   return `GoodBuild: today's reward bank opens at 1:00 p.m. and is short. Add ${add} to ${address}.\n\nThat covers ${parts}. The wallet has ${n(f.walletGd)} G$ and ${f.walletCelo.toFixed(2)} CELO.`;
 }
 
@@ -355,7 +380,10 @@ export async function bankTick(db: Db, deps: PayDeps, payHeld: () => Promise<{ s
 
   const f = await bankFunding(db, deps, now);
   if (f) {
-    await db.update(dailyBankSettings).set({ readyGd: f.readyGd, readyAt: now }).where(eq(dailyBankSettings.id, 1));
+    // The wallet's money beyond both targets still counts as the bank's, so a bigger bank shows it at once.
+    const [part, potReady] = splitReady(f.readyGd, f.bankGd, f.potGd);
+    const bankReady = Math.max(part, f.readyGd - potReady);
+    await db.update(dailyBankSettings).set({ readyGd: bankReady, potReadyGd: potReady, potNeedGd: f.potGd, readyAt: now }).where(eq(dailyBankSettings.id, 1));
     await alertIfShort(db, settings, f, deps, now);
   }
 
@@ -371,14 +399,18 @@ export async function bankTick(db: Db, deps: PayDeps, payHeld: () => Promise<{ s
 
 export const MAX_BANK_GD = 2_000_000;
 
-/** Set the amount every bank from the next one holds. The first time, it also starts the bank at the next 1:00 p.m. */
-export async function setBank(db: Db, bankGd: number, by: string, now = new Date()): Promise<DailyBankSettings> {
-  if (!Number.isInteger(bankGd) || bankGd < 0 || bankGd > MAX_BANK_GD) throw new Error("bad_amount");
+/**
+ * Set the amount every bank from the next one holds, and the pot for Level 5 and up (D267) when it is given. The first
+ * time, it also starts the bank at the next 1:00 p.m.
+ */
+export async function setBank(db: Db, bankGd: number, by: string, now = new Date(), potGd?: number): Promise<DailyBankSettings> {
+  for (const gd of [bankGd, potGd ?? 0]) if (!Number.isInteger(gd) || gd < 0 || gd > MAX_BANK_GD) throw new Error("bad_amount");
+  const pot = potGd === undefined ? {} : { potGd };
   const first = addDays(gdDayKey(now), 1);
   const [row] = await db
     .insert(dailyBankSettings)
-    .values({ id: 1, startDay: first, bankGd, updatedBy: by.toLowerCase(), updatedAt: now })
-    .onConflictDoUpdate({ target: dailyBankSettings.id, set: { bankGd, startDay: sql`coalesce(${dailyBankSettings.startDay}, ${first})`, updatedBy: by.toLowerCase(), updatedAt: now } })
+    .values({ id: 1, startDay: first, bankGd, ...pot, updatedBy: by.toLowerCase(), updatedAt: now })
+    .onConflictDoUpdate({ target: dailyBankSettings.id, set: { bankGd, ...pot, startDay: sql`coalesce(${dailyBankSettings.startDay}, ${first})`, updatedBy: by.toLowerCase(), updatedAt: now } })
     .returning();
   return row;
 }

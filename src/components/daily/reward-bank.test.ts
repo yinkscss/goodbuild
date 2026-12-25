@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { newLevelAt } from "@/lib/streak-levels";
+
 import { bankWords, levelWords, type BankJson } from "./reward-bank";
 import { rewardLine } from "./reward-window";
 
@@ -50,6 +52,26 @@ describe("the reward bank's words (D261)", () => {
     expect(w.title).toBe("Build before 1:00 p.m. today to keep your 5-day streak");
     expect(w.filled).toBe(5);
     expect(w.note).toBe("If you miss it, you start again at Level 1. Then build again between 1:00 and 2:30 p.m. for your share.");
+  });
+
+  it("says up to, never a promise, from Level 5 (D267)", () => {
+    const level = { level: 5, streak: 28, daysToNext: 7, days: 28, back: 5, aimNaira: 500 };
+    expect(bankWords(bank({ phase: "before", level }), NOW).big).toBe("Up to \u20a6500");
+    expect(bankWords(bank({ phase: "before", level, amountGd: 0 }), NOW).big).toBe("Filling up");
+    expect(bankWords(bank({ level, mine: "in", shareNaira: 420 }), NOW).big).toBe("About \u20a6420");
+    expect(bankWords(bank({ phase: "none", level, amountGd: 0 }), NOW).title).toBe("No reward bank today");
+    const up = levelWords(bank({ level, mine: "in" }))!;
+    expect(up.title).toBe("You reached Level 5");
+    expect(up.note).toBe("You get up to \u20a6500 a day. 7 more days in a row to Level 6, which gets up to \u20a6600 a day. Miss a day and you start again at Level 5.");
+    const back = levelWords(bank({ level: { ...level, streak: 1 }, mine: "none" }))!;
+    expect(back.title).toBe("Level 5, day 1 of your streak with your next build");
+    expect(back.filled).toBe(0);
+  });
+
+  it("marks a new level every 7 days in a row (D267)", () => {
+    expect([7, 14, 21, 28, 49].map((d) => newLevelAt(d, d, true))).toEqual([2, 3, 4, 5, 8]);
+    // Between levels, at the top, with no pot, and back after a missed day: nothing new.
+    expect([newLevelAt(8, 8, true), newLevelAt(56, 56, true), newLevelAt(28, 28), newLevelAt(1, 28, true)]).toEqual([null, null, null, null]);
   });
 
   it("only says 'at your level' about a bank that was shared by level (D264)", () => {

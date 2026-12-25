@@ -28,7 +28,11 @@ export const WINDOW_FACT =
 
 /** D261, for the model: the reward bank's rules, said instead of WINDOW_FACT once the bank is on. */
 export const BANK_FACT =
-  "RULE: 28-day build rewards come from one daily reward bank. The team decides how much G$ goes in, and the app shows it before 1:00 p.m. Everyone whose build finishes between 1:00 and 2:30 p.m. Nigeria time shares it, at most ₦500 each. Shares go by STREAK LEVEL: Level 1 is days 1 to 6 of a streak (1 part), Level 2 days 7 to 13 (1.5 parts), Level 3 days 14 to 20 (2 parts), Level 4 day 21 and up (2.5 parts). The more people build, the smaller each share. Missing a day starts the streak again at Level 1. A build outside the time keeps the streak and the level. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets; nobody has to claim. A build at any other time keeps the streak but earns no G$ and adds no ₦100. On a day with no bank the app says so before anyone builds, and the streak still counts. Never promise an amount: a share is only known after 2:30 p.m. Rewards people were already owed from before the bank (older ₦100s, friend rewards) are saved and paid separately, a few people each day; there is no exact date for one person.";
+  "RULE: 28-day build rewards come from one daily reward bank. The team decides how much G$ goes in, and the app shows it before 1:00 p.m. Everyone whose build finishes between 1:00 and 2:30 p.m. Nigeria time shares it, at most ₦500 each. Shares go by STREAK LEVEL: Level 1 is days 1 to 6 of a streak (1 part), Level 2 days 7 to 13 (1.5 parts), Level 3 days 14 to 20 (2 parts), Level 4 day 21 and up (2.5 parts). The more people build, the smaller each share. Missing a day starts the streak again at Level 1, except for someone who has already built 28 days in a row: they start again at Level 5, or at Level 4 while there is no Level 5. People can keep building after day 28, with new apps. A build outside the time keeps the streak and the level. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets; nobody has to claim. A build at any other time keeps the streak but earns no G$ and adds no ₦100. On a day with no bank the app says so before anyone builds, and the streak still counts. Never promise an amount: a share is only known after 2:30 p.m. Rewards people were already owed from before the bank (older ₦100s, friend rewards) are saved and paid separately, a few people each day; there is no exact date for one person.";
+
+/** D267, for the model: Levels 5 to 8. Said only while their pot is on, so nobody hears of money that isn't there. */
+export const POT_FACT =
+  "RULE: from day 28 in a row there are four more levels, paid from their own daily pot instead of the bank: Level 5 from day 28 (up to ₦500 a day), Level 6 from day 35 (up to ₦600), Level 7 from day 42 (up to ₦700), Level 8 from day 49 (up to ₦800). The ₦500 limit for a share of the bank doesn't apply to them. Always say 'up to': when the pot can't cover everyone, all of them get less by the same part. A higher level never gets less than a lower one. The same time rule applies, 1:00 to 2:30 p.m. Nigeria time.";
 
 /** The bank right now, for the model, or null while the bank isn't on (the older rule then applies). */
 export async function bankFacts(db: Db, s: DailySettings, now = new Date()): Promise<string | null> {
@@ -40,10 +44,10 @@ export async function bankFacts(db: Db, s: DailySettings, now = new Date()): Pro
     before: b.amountGd > 0 ? `The next bank is for ${day} at 1:00 p.m. and has ${gd(b.amountGd)} so far.` : `The next bank is for ${day} at 1:00 p.m. It is still being filled; the amount shows in the app.`,
     open: `Today's bank is OPEN with ${gd(b.amountGd)}. ${b.builders} people have built in time so far. It closes at 2:30 p.m.`,
     sharing: `Today's bank (${gd(b.amountGd)}) has closed and is being shared between ${b.builders} people now.`,
-    shared: `Today's bank is shared: ${b.levelNaira ? `${b.builders} people shared ${gd(b.amountGd)}: ${b.levelNaira.map((naira, i) => `Level ${i + 1} got about ₦${naira}`).join(", ")}` : `${b.builders} people got about ₦${b.shareNaira} each (${gd(b.shareGd)})`}. Shares go out one after another.`,
+    shared: `Today's bank is shared: ${b.levelNaira ? `${b.builders} people shared ${gd(b.amountGd)}: ${b.levelNaira.slice(0, 4).map((naira, i) => `Level ${i + 1} got about ₦${naira}`).join(", ")}` : `${b.builders} people got about ₦${b.shareNaira} each (${gd(b.shareGd)})`}. Shares go out one after another.`,
     none: "There is NO reward bank today: the rewards wallet is being refilled. Building still keeps the streak.",
   }[b.phase];
-  return `${BANK_FACT}\nLIVE: ${live}`;
+  return [BANK_FACT, b.pot ? POT_FACT : "RULE: there is no Level 5 right now. Level 4 is the top.", `LIVE: ${live}`].join("\n");
 }
 
 export type RewardState = "paid" | "sending" | "held" | "owed" | "carried" | "friends" | "in_bank" | "streak_only" | "no_bank" | "review" | "not_paid" | "none";

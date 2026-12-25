@@ -3,7 +3,7 @@
 import * as React from "react";
 import Image from "next/image";
 
-import { LEVEL_DAYS, LEVEL_WORDS } from "@/lib/streak-levels";
+import { LEVEL_DAYS, LEVEL_WORDS, POT_DAYS, POT_NAIRA, TOP_LEVEL } from "@/lib/streak-levels";
 import { cn } from "@/lib/utils";
 import { useNow, windowWords } from "./reward-window";
 import { gd, naira, type DailyStatusJson } from "./use-daily";
@@ -31,6 +31,8 @@ export function bankWords(b: BankJson, now: number): BankWords {
   const when = `between ${range.replace(" to ", " and ")}`;
   // The page can outlive a phase by a minute or two: go by the clock where the clock decides.
   const phase = b.phase === "open" && now >= Date.parse(b.closesAt) ? "sharing" : b.phase;
+  const aim = b.level?.aimNaira;
+  if (aim && phase !== "none") return potWords(b, phase, range, now, aim);
   if (phase === "none")
     return { icon: "sorry", title: "No reward bank today", big: "0 G$", small: "We're refilling it", note: "You can still build, and your streak still counts. We'll show the next bank here as soon as it's filled." };
   if (phase === "before") {
@@ -62,24 +64,81 @@ export function bankWords(b: BankJson, now: number): BankWords {
   };
 }
 
+/**
+ * Level 5 and up (D267): an aim for each person, from a pot of its own. "Up to", because everyone's gets smaller by the
+ * same part on a day the pot can't cover all of it.
+ */
+function potWords(b: BankJson, phase: Exclude<BankJson["phase"], "none">, range: string, now: number, aim: number): BankWords {
+  const when = `between ${range.replace(" to ", " and ")}`;
+  const name = `Level ${b.level!.level} reward`;
+  const got = naira(b.shareNaira);
+  const saved = "Your reward is set aside at 2:30 p.m. and sent once enough verified friends join your apps.";
+  if (phase === "before") {
+    const last = b.lastShareNaira ? ` Last time it was ${naira(b.lastShareNaira)}.` : "";
+    return { icon: "window", title: `Next ${name}`, big: b.amountGd > 0 ? `Up to ${naira(aim)}` : "Filling up", small: `Opens at ${range.split(" to ")[0]} p.m. Nigeria time`, note: `Finish your build ${when} to get it.${last}` };
+  }
+  if (phase === "shared") {
+    if (b.mine === "paid") return { icon: "stipend", title: "Your reward is in", big: got, small: `${gd(b.shareGd)} sent to your wallet`, note: "Come back tomorrow at 1:00 p.m." };
+    if (b.mine === "sending") return { icon: "stipend", title: "Your reward is on its way", big: got, small: `${gd(b.shareGd)} to your wallet`, note: "It can take a little while to reach everyone." };
+    if (b.mine === "friends") return { icon: "stipend", title: "Your reward is saved", big: got, small: `${gd(b.shareGd)} set aside for you`, note: "It's sent once enough verified friends join your apps." };
+    if (b.mine === "outside") return { icon: "streak", title: "Your streak counts", big: "Built today", small: "Today's rewards were already shared", note: `Finish your next build ${when} to get your reward.` };
+    return { icon: "window", title: "Today's rewards are shared", big: "Closed", small: `Your next one is up to ${naira(aim)}`, note: `You can still build to keep your streak. For a reward, finish ${when} tomorrow.` };
+  }
+  const inTime = b.mine === "in" || b.mine === "friends";
+  if (phase === "sharing")
+    return inTime
+      ? { icon: "streak", title: "Sending today's rewards", big: `About ${got}`, small: name, note: b.mine === "friends" ? saved : "Yours is sent to your wallet in a few minutes." }
+      : { icon: "window", title: "Today's rewards have closed", big: "Closed", small: `Your next one is up to ${naira(aim)}`, note: `You can still build to keep your streak. For a reward, finish ${when} tomorrow.` };
+  if (inTime) return { icon: "streak", title: "You're in for today", big: `About ${got}`, small: name, note: b.mine === "friends" ? saved : "Your final reward is set at 2:30 p.m. and sent to your wallet." };
+  return { icon: "stipend", title: `Today's ${name}`, big: `About ${got}`, small: `Open now, ${minutes(Date.parse(b.closesAt) - now)} minutes left`, note: "Finish by 2:30 p.m. to get it. It can go down if many people at Level 5 and up build today." };
+}
+
 /** The streak level strip (D264): where this person is, and what the next level brings. */
 export function levelWords(b: BankJson): { title: string; filled: number; note: string } | null {
   if (!b.level || b.phase === "none") return null;
-  const { level, streak, daysToNext, keep } = b.level;
+  const { level, streak, daysToNext, keep, days = streak, back = 1 } = b.level;
+  // Back after a missed day, past day 28 (D267): the streak is new but the level starts at 5, not 1.
+  const cameBack = days > streak;
   const inLevel = (days: number) => days % LEVEL_DAYS || (days > 0 ? LEVEL_DAYS : 0);
   // After midnight, before that day's build: waiting for 1:00 p.m. would end the streak, so say only that.
-  if (keep) return { title: `Build before 1:00 p.m. today to keep your ${keep}-day streak`, filled: inLevel(keep), note: `If you miss it, you start again at Level 1. Then build again between ${windowWords(b).replace(" to ", " and ")} for your share.` };
+  if (keep) return { title: `Build before 1:00 p.m. today to keep your ${keep}-day streak`, filled: inLevel(days - 2), note: `If you miss it, you start again at Level ${back}. Then build again between ${windowWords(b).replace(" to ", " and ")} for your share.` };
   const built = b.mine !== "none";
-  const reached = streak > 0 && streak % LEVEL_DAYS === 0 && streak <= LEVEL_DAYS * 3;
+  const reached = days > 0 && days / LEVEL_DAYS + 1 === level && !(cameBack && days === POT_DAYS);
+  const fresh = cameBack && days === POT_DAYS;
   const gets = level > 1 && b.mine !== "outside" ? `You get ${LEVEL_WORDS[level - 1]}.` : "";
   const after = built ? "" : "After that build, ";
   const next = daysToNext === null ? "That's the top level." : `${after}${daysToNext} more ${daysToNext === 1 ? "day" : "days"} in a row to Level ${level + 1}, which gets ${LEVEL_WORDS[level]}.`;
   return {
     title: reached ? (built ? `You reached Level ${level}` : `Your next build takes you to Level ${level}`) : `Level ${level}, day ${streak} of your streak${built ? "" : " with your next build"}`,
     // Only days really built are filled in.
-    filled: built ? inLevel(streak) : streak % LEVEL_DAYS === 1 ? 0 : inLevel(streak) - 1,
-    note: [gets, next, level > 1 ? "Miss a day and you start again at Level 1." : ""].filter(Boolean).join(" "),
+    filled: fresh ? 0 : built ? inLevel(days) : days % LEVEL_DAYS === 1 ? 0 : inLevel(days) - 1,
+    note: [gets, next, level > 1 ? `Miss a day and you start again at Level ${back}.` : ""].filter(Boolean).join(" "),
   };
+}
+
+/** Every level side by side, so people see that staying longer pays more. Amounts are today's when they are known. */
+export function LevelLadder({ bank, className }: { bank: BankJson; className?: string }) {
+  if (!bank.level || bank.phase === "none") return null;
+  const shares = ["1 share", "1.5 shares", "2 shares", "2.5 shares"];
+  const rows = [...shares, ...(bank.pot ? POT_NAIRA.map((n) => `Up to ${naira(n)}`) : [])];
+  return (
+    <section aria-label="Levels" className={cn("min-w-0 rounded-card bg-surface p-5 shadow-card", className)}>
+      <h2 className="text-sm font-semibold">Every 7 days in a row, you earn more</h2>
+      <ol className="mt-3 grid grid-cols-4 gap-1.5">
+        {rows.map((what, i) => {
+          const mine = bank.level!.level === i + 1;
+          const now = i < TOP_LEVEL && bank.levelNaira?.[i];
+          return (
+            <li key={i} aria-current={mine ? "true" : undefined} className={cn("min-w-0 rounded-[14px] px-2 py-2.5 text-center", mine ? "bg-violet text-white" : "bg-canvas")}>
+              <span className="block text-[11px] font-semibold">Level {i + 1}</span>
+              <span className={cn("mt-1 block text-xs leading-tight", mine ? "text-white" : "text-grey-600")}>{now ? `About ${naira(now)}` : what}</span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="mt-3 text-xs text-grey-600">Amounts change with how many people build and how much is in the wallet that day.</p>
+    </section>
+  );
 }
 
 /** How often the card asks again: often while people are joining, never while nothing changes. */

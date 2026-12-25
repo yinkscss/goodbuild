@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 const wallet = { address: "0x7a3f9b21e44d0c6a58f2e9d17b3a0c8e5f21c91e" as const, kind: "embedded" as const, label: "Email wallet" };
 const auth: AuthApi = { ...unconfiguredAuth, configured: true, ready: true, user: { id: "u1", wallet: wallet.address, walletKind: "embedded", verified: true, displayName: "Tobi" }, wallet: { ...wallet, chainId: 42220 } };
 
-/** Example data only (marked as such): all 28 products with names and taglines as long as the real ones. */
+/** Example data only (marked as such): 78 products, as many as the real ones, with names and taglines as long as the real ones. */
 const NAMES = [
   ["Tray Catch", "Keep the puff-puff coming and the peppers off your tray."],
   ["Grotto Glide", "Pilot the fieldwork drone through the glowing survey tunnel."],
@@ -25,7 +25,7 @@ const NAMES = [
   ["Dues & Decisions", "Fund the club’s G$ balance. Members can propose spending and approve it through an on-chain vote."],
 ];
 const SENTENCE = "A poll called {name} that asks {question}, in {accent}.";
-const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
+const PRODUCTS: DailyProductJson[] = Array.from({ length: 78 }, (_, i) => {
   const [name, tagline] = NAMES[i % NAMES.length];
   return {
     id: `p${i + 1}`,
@@ -43,7 +43,12 @@ const PRODUCTS: DailyProductJson[] = Array.from({ length: 28 }, (_, i) => {
   };
 });
 
-const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: "2026-12-03", deployed: null }));
+const live = () => ({ opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() });
+const LEVELS_NOW = [149, 224, 299, 373, 500, 600, 700, 800];
+type Bank = NonNullable<DailyJson["status"]["bank"]>;
+const potBank = (over: Partial<Bank>): Bank => ({ gdDay: "2027-01-02", phase: "open", ...live(), amountGd: 150_000, builders: 9, shareGd: 3219, shareNaira: 500, lastShareNaira: null, levelNaira: LEVELS_NOW, pot: { amountGd: 150_000, builders: 9 }, mine: "none", ...over });
+
+const done = (n: number) => Array.from({ length: n }, (_, i) => ({ day: i + 1, projectId: i % 5 === 4 ? null : `00000000-0000-0000-0000-0000000000${String(i).padStart(2, "0")}`, gdDay: new Date(Date.UTC(2026, 10, 1 + i)).toISOString().slice(0, 10), deployed: null }));
 const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> = {}): DailyJson => ({
   status: { enabled: true, verified: true, rewardsOn: true, streak: 2, nextDay: 17, position: 3, quest: { type: "play", label: "Play", line: "Ship a game people play with G$.", target: null, productId: "p17", level: 2 }, doneToday: false, todayNaira: 350, earnedGd: 3_142, cashOutMinNaira: 1000, completed: done(2), ...over },
   products: PRODUCTS,
@@ -72,7 +77,13 @@ const STATES: Record<string, DailyJson> = {
   saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
   deep: dataFor({ streak: 17, nextDay: 25, position: 18, quest: { type: "move", label: "Move", line: "Ship an app that moves.", target: null, productId: "p25" }, doneToday: false, earnedGd: 48_200, completed: done(17) }, { earnedNaira: 22_600 }),
-  finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(28) }),
+  finished: dataFor({ streak: 28, nextDay: null, position: null, quest: null, doneToday: true, completed: done(78) }),
+  /** D267: a new level after a week, day 28 with and without the Level 5 pot, and the second 28 days. */
+  "level-up": dataFor({ newLevel: 3, streak: 14, nextDay: 0, position: 15, quest: null, doneToday: true, completed: done(14), bankToday: true, window: live(), bank: { ...potBank({}), amountGd: 150_000, builders: 106, shareGd: 1923, shareNaira: 299, level: { level: 3, streak: 14, daysToNext: 7, days: 14, back: 1 }, mine: "in" } }),
+  "day-28": dataFor({ newLevel: 5, streak: 28, nextDay: 0, position: 29, quest: null, doneToday: true, reached28Today: true, completed: done(28), bankToday: true, window: live(), bank: potBank({ level: { level: 5, streak: 28, daysToNext: 7, days: 28, back: 5, aimNaira: 500 }, mine: "in" }) }),
+  "day-28-no-pot": dataFor({ streak: 28, nextDay: 0, position: 29, quest: null, doneToday: true, reached28Today: true, completed: done(28), bankToday: true, window: live(), bank: { ...potBank({ level: { level: 4, streak: 28, daysToNext: null, days: 28, back: 4 }, mine: "in", shareGd: 2400, shareNaira: 373 }), pot: null, levelNaira: LEVELS_NOW.slice(0, 4) } }),
+  "round-two": dataFor({ streak: 36, nextDay: 37, position: 37, completed: done(36), bankToday: true, window: live(), bank: potBank({ level: { level: 6, streak: 37, daysToNext: 5, days: 37, back: 5, aimNaira: 600 }, shareGd: 3863, shareNaira: 600 }) }),
+  "round-two-back": dataFor({ streak: 0, nextDay: 37, position: 37, completed: done(36), bankToday: true, window: live(), bank: potBank({ level: { level: 5, streak: 1, daysToNext: 7, days: 28, back: 5, aimNaira: 500 } }) }),
   unverified: dataFor({ verified: false, streak: 0, nextDay: 1, position: 1, quest: null, completed: [], earnedGd: 0 }, { earnedNaira: 0 }),
   /** The reward window (D258): open now, with two rewards held before it (the apology card shows +₦200). */
   window: dataFor({ window: { opensAt: new Date(Date.now() - 48 * 60_000).toISOString(), closesAt: new Date(Date.now() + 42 * 60_000).toISOString() }, stipendNaira: 100, owedNaira: 200, heldBefore: 2 }),
@@ -99,7 +110,7 @@ export function DailyPreview({ state: raw }: { state: string }) {
   const body =
     state === "bank-admin" ? (
       <div className="mx-auto max-w-[560px] p-4">
-        <BankForm started bankGd={100_000} price={0.15581} capNaira={500} levelCounts={[43, 30, 34, 0]} funding={{ bankDay: "2026-12-23", bankGd: 100_000, heldGd: 96_000, heldPeople: 33, sharesGd: 0, paybackGd: 20_000, walletGd: 1_700, walletCelo: 0.43, addGd: 214_300, addCelo: 9.8, debtNaira: 54_000, builders: 106 }} />
+        <BankForm started bankGd={100_000} potGd={150_000} price={0.15581} capNaira={500} levelCounts={[43, 30, 34, 20, 9, 0, 0, 0]} funding={{ bankDay: "2026-12-23", bankGd: 100_000, potGd: 28_971, potFullGd: 28_971, heldGd: 96_000, heldPeople: 33, sharesGd: 0, paybackGd: 20_000, walletGd: 1_700, walletCelo: 0.43, addGd: 214_300, addCelo: 9.8, debtNaira: 54_000, builders: 106 }} />
       </div>
     ) : state === "home" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>

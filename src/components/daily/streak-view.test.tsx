@@ -149,7 +149,20 @@ describe("StreakView", () => {
     expect(screen.queryByRole("button", { name: "Verify with GoodDollar" })).toBeNull();
     expect(screen.getByRole("button", { name: /Start day 3/ })).toBeEnabled();
     rerender(<StreakView data={make({ streak: 28, nextDay: null, doneToday: true, completed: completed(28) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
-    expect(screen.getByRole("heading", { name: "You built all 28" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "You built every app" })).toBeInTheDocument();
+  });
+
+  it("goes on to the next 28 days, and marks the day the first 28 are done (D267)", () => {
+    const { rerender } = render(<StreakView data={make({ streak: 28, nextDay: 0, position: 29, doneToday: true, reached28Today: true, completed: completed(28) })} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "You finished 28 days" })).toBeInTheDocument();
+    expect(screen.queryByText(/Days 29 to/)).toBeNull();
+    const more = make({ streak: 28, nextDay: 29, position: 29, doneToday: false, completed: completed(28) });
+    const products = Array.from({ length: 78 }, (_, i) => ({ ...more.products[0], id: `p${i + 1}`, day: i + 1, name: `Product ${i + 1}` }));
+    rerender(<StreakView data={{ ...more, products }} onOpenDay={vi.fn()} onCashOut={vi.fn()} />);
+    expect(screen.getByText("Days 29 to 56")).toBeInTheDocument();
+    expect(screen.getByText("Day 29 of 56")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Start day 29/ })).toBeEnabled();
+    expect(screen.queryByRole("heading", { name: "You finished 28 days" })).toBeNull();
   });
 
   it("opens the sheet with the days built so far and today's from See your days", async () => {

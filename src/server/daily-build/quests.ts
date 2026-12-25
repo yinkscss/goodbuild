@@ -82,7 +82,10 @@ export const RETIRED_FROM_DRAW: ReadonlySet<string> = new Set(["tip-jar", "class
 export function drawProduct<B extends Pick<DailyBuild, "id" | "day" | "kind" | "contract" | "quest">>(builds: readonly B[], input: DrawInput): { type: QuestType; product: B } | null {
   const type = questTypeFor(input.position);
   const questApps = input.questApps ?? true;
-  const unused = builds.filter((b) => !input.doneDays.has(b.day) && (questApps || !b.quest)).sort((a, b) => a.day - b.day);
+  const left = builds.filter((b) => !input.doneDays.has(b.day)).sort((a, b) => a.day - b.day);
+  // Past day 28 with the quest apps off, they still come in: a streak never ends for lack of an app (D267).
+  const first = left.filter((b) => questApps || !b.quest);
+  const unused = first.length ? first : left;
   if (!unused.length) return null;
   const open = questApps ? unused.filter((b) => !RETIRED_FROM_DRAW.has(b.id)) : unused;
   const made = open.filter((b) => b.quest === type);

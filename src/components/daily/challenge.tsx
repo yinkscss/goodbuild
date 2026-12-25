@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { Check, Gem, Gamepad2, Link2, Megaphone, PartyPopper, Rocket, Sprout, Waves, type LucideIcon } from "lucide-react";
 
-import { LAUNCH_DAY, LEVEL_LABEL, QUEST_TYPE_COLOUR, QUEST_TYPE_LABEL, questTypeFor, timeLeft, type QuestLevel, type QuestType } from "@/lib/daily/quest-types";
+import { LAUNCH_DAY, LEVEL_LABEL, roundEnd, roundOf, QUEST_TYPE_COLOUR, QUEST_TYPE_LABEL, questTypeFor, timeLeft, type QuestLevel, type QuestType } from "@/lib/daily/quest-types";
 import { cn } from "@/lib/utils";
 import { useNow } from "./reward-window";
 import { positionOf, type DailyJson, type DailyProductJson, type DailyStatusJson } from "./use-daily";
@@ -97,7 +97,7 @@ export function ChallengeCard({ data, product, children }: { data: DailyJson; pr
     <section aria-label="Today's challenge" className="relative min-w-0 overflow-hidden rounded-card bg-surface shadow-card">
       <div className="min-w-0 p-5" style={{ background: bg, color: ink }}>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[13px] font-semibold">
-          <span>Day {position} of 28</span>
+          <span>Day {position} of {roundEnd(position ?? 1, data.products.length)}</span>
           <Countdown data={data} />
         </div>
         <div className="mt-4 flex min-w-0 items-end justify-between gap-4">
@@ -140,21 +140,26 @@ export function ChallengeCard({ data, product, children }: { data: DailyJson; pr
   );
 }
 
-/** The 28 squares: four weeks of seven, so each column is one type. Built days open the app; the rest wait. */
-export function DayGrid({ status }: { status: DailyStatusJson }) {
-  const built = [...status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay)).slice(0, LAUNCH_DAY);
+/** The 28 squares: four weeks of seven, so each column is one type. Built days open the app; the rest wait. After day 28 it shows the next 28 (D267). */
+export function DayGrid({ status, apps }: { status: DailyStatusJson; apps: number }) {
+  // Today's round, and still the finished one on the day it is finished.
+  const round = roundOf(status.doneToday || status.nextDay === null ? status.completed.length : (positionOf(status) ?? 1));
+  const first = (round - 1) * LAUNCH_DAY;
+  const last = roundEnd(first + 1, apps);
+  const built = [...status.completed].sort((a, b) => a.gdDay.localeCompare(b.gdDay)).slice(first, last);
   const today = status.nextDay !== null && !status.doneToday ? positionOf(status) : null;
   const cell = "relative grid aspect-square w-full place-items-center rounded-[12px] font-display text-[13px] outline-none focus-visible:shadow-focus";
   return (
     <div>
+      {round > 1 && <p className="px-1 pb-2 text-sm font-semibold">Days {first + 1} to {last}</p>}
       <ul aria-hidden className="grid grid-cols-7 gap-1 pb-1.5 text-center text-[10px] font-semibold tracking-tight text-grey-600">
         {[1, 2, 3, 4, 5, 6, 7].map((n) => (
           <li key={n}>{QUEST_TYPE_LABEL[questTypeFor(n)]}</li>
         ))}
       </ul>
       <ol className="grid grid-cols-7 gap-1">
-        {Array.from({ length: LAUNCH_DAY }, (_, i) => {
-          const day = i + 1;
+        {Array.from({ length: last - first }, (_, i) => {
+          const day = first + i + 1;
           const type = questTypeFor(day);
           const done = built[i];
           const colour = { background: QUEST_TYPE_COLOUR[type].bg, color: QUEST_TYPE_COLOUR[type].ink };
@@ -179,7 +184,7 @@ export function DayGrid({ status }: { status: DailyStatusJson }) {
                 aria-label={`Day ${day}, ${QUEST_TYPE_LABEL[type]}${day === today ? ", today" : ""}`}
                 className={cn(cell, "bg-canvas text-grey-600", day === today && "bg-surface text-violet ring-[3px] ring-violet ring-inset")}
               >
-                {day === LAUNCH_DAY ? <Rocket className="size-4" aria-hidden /> : day}
+                {type === "launch" ? <Rocket className="size-4" aria-hidden /> : day}
               </span>
             </li>
           );

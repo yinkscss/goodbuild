@@ -22,7 +22,7 @@ import { OnboardPreview } from "./onboard-preview";
  * Name and picture question (D204): ?onboard=arrive | day | named | fails.
  * One-tap cash out (D210, GoodCash): ?cashout=add-bank | confirm | ready | quoting | edit | short | error | network-fee | not-verified | fees-changed | wallet | converting | paid | refunded | expired | failed | closed | paycrest-ready.
  * Airtime for G$ (D203): ?airtime=blank | form | other | not-enough | error | paying | wallet | sending | done | refunding | refunded | late | failed.
- * 28-day build (D197, D205): ?daily=home | home-done | home-saved | home-window | window | window-closed | path | done | saved | deep | fresh | unverified | finished | day | reward; add "-nudge" (Cash Out Week card or line, D227) or "-nudge-after" (after the week) to any of them.
+ * 28-day build (D197, D205): ?daily=home | home-done | home-saved | home-window | window | window-closed | path | done | saved | deep | fresh | unverified | finished | level-up | day-28 | day-28-no-pot | round-two | round-two-back | day | reward; add "-nudge" (Cash Out Week card or line, D227) or "-nudge-after" (after the week) to any of them.
  * Deploy modal (M5): ?deploy=ready | preparing | signing | broadcasting | second | opcode | failed | manifest | done | done-busy. 404s in production.
  */
 export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">) {
