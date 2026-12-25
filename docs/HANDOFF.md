@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Cash out opens sooner (26 Dec 2026, D268, branch `claude/cashout-minimum`)
+- `DAILY_CASHOUT_MIN_NAIRA` defaults to 780 (was 1,000) in `src/server/daily-build/rules.ts`, so GoodCash's own minimum decides. Help note `docs/kb/06` and the helper bot's live facts say the same. No migration.
+- Rewards stay in each builder's own wallet; GoodCash's batch payouts to banks are not used.
+- **Not verified:** a real cash out near the new minimum.
+
 ## Weekly levels up to Level 8, and building past day 28 (25 Dec 2026, D267, branch `claude/level-two-2ecd9b`)
 - **Rules:** `src/lib/streak-levels.ts` (levels, amounts), `nextLevelDays` in `rules.ts`, the draw in `quests.ts` and `service.ts` (`todaysQuest` ends only when every app is built).
 - **Pot for Level 5 and up:** `potNeed`, `splitReady`, `potShareGd` in `bank-store.ts`; open, grow and split in `bank.ts`. Owner page `/hackathon/admin/reward-bank`. Migration `0064_weekly_levels_pot.sql` (only adds columns).

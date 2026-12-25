@@ -64,7 +64,7 @@ Paused since 22 Dec 2026, until further notice: the daily bonus for posting on X
 Not right now. They were paused on 22 Dec 2026 so the rewards wallet can go to people's daily builds first. Friend rewards you already earned are saved and paid a little each day; there is no exact date. New friends don't earn you G$ for now. You can still post on X, invite friends and add builds to the hackathon, but they don't pay G$ for now.
 
 ## How do I get my rewards out?
-Open Cash out on the 28-day page. You can send your G$ to a Nigerian bank account (through GoodCash), or buy airtime with G$ (through Jara, from ₦100). Fees are shown before you confirm. Cash out opens once you have earned about ₦1,000.
+Open Cash out on the 28-day page. You can send your G$ to a Nigerian bank account (through GoodCash), or buy airtime with G$ (through Jara, from ₦100). Fees are shown before you confirm. Cash out opens once you have a little over ₦780 of G$. The exact amount moves with the G$ price and is shown when you open Cash out.
 
 ## My reward hasn't arrived. Is it lost?
 First check the time you built. A build outside 1:00 to 2:30 p.m. Nigeria time keeps your streak but has no share of the reward bank. If you built in time, your share is sent after 2:30 p.m.; shares go out one after another, so it can take a while to reach everyone. You don't need to build again. To see exactly what happened to yours, message GoodBuild Helper privately with your wallet address (only the address, never your secret words). It checks what is paid, waiting or stuck, and tells the team if a person needs to look.

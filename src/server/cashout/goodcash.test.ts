@@ -176,7 +176,7 @@ it("a cancelled wallet prompt does not block the next try", async () => {
 it("checks the minimum (GoodCash's and the streak's naira floor), the maximum and the balance before asking GoodCash", async () => {
   const u = await person();
   const s = server();
-  // 0.15 ₦/G$ and the default ₦1,000 floor: 6,667 G$ beats GoodCash's 5,050.
+  // 0.15 ₦/G$ and the default ₦780 floor: 5,200 G$ beats GoodCash's 5,050.
   await expect(start(database.db, u, input({ amountG: 5_100 }), deps(s))).rejects.toMatchObject({ code: "amount_too_small" });
   await expect(start(database.db, u, input({ amountG: 300_000 }), deps(s, { reader: { gdBalance: async () => parseUnits("1000000", 18) } }))).rejects.toMatchObject({ code: "amount_too_large" });
   await expect(start(database.db, u, input(), deps(s, { reader: { gdBalance: async () => parseUnits("100", 18) } }))).rejects.toMatchObject({ code: "insufficient_balance" });
@@ -258,8 +258,8 @@ it("the summary reads the minimum live and says when cash out opens", async () =
   const u = await person();
   const s = server();
   const low = await summary(database.db, u, { api: s.api, reader: { gdBalance: async () => parseUnits("4170", 18) } });
-  // 1,000 / 0.15 = 6,667 G$ is higher than GoodCash's 5,050.
-  expect(low).toMatchObject({ provider: "goodcash", open: true, minimumG: 6_667, openAtNaira: 1_001, balanceGd: 4_170, defaultAmountG: 4_170 });
+  // 780 / 0.15 = 5,200 G$ is higher than GoodCash's 5,050.
+  expect(low).toMatchObject({ provider: "goodcash", open: true, minimumG: 5_200, openAtNaira: 780, balanceGd: 4_170, defaultAmountG: 4_170 });
   // GoodCash's own minimum wins when it is higher.
   const high = await summary(database.db, u, { api: server({}, { limits: { minimumG: 9_000, maximumG: 200_000, feePercent: 11 } }).api, reader: rich });
   expect(high).toMatchObject({ minimumG: 9_000, openAtNaira: 1_350, defaultAmountG: 100_000 });
