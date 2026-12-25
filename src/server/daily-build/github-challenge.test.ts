@@ -90,6 +90,22 @@ describe("the GitHub challenge (D266)", () => {
     expect(trees[0].find((t) => t.path === "README.md")?.content).toContain("Built with [GoodBuild]");
   });
 
+  it("lets people connect before they build, then asks for an app more each day they build", async () => {
+    expect(await githubChallenge(db, userId)).toMatchObject({ on: true, connected: false, next: null, built: 0, ask: "easy" });
+    const day = (n: number, at: string) => db.insert(dailyCompletions).values({ userId, root: "0xroot", gdDay: at.slice(0, 10), day: n, projectId, wallet: "0xabc", txHash: `0x${n}`, streak: 1, createdAt: new Date(at) });
+    // Three days built before connecting: they don't count towards the ask.
+    for (const n of [1, 2, 3]) await day(n, `2026-12-0${n}T13:00:00Z`);
+    await connect();
+    await db.update(githubAccounts).set({ createdAt: new Date("2026-12-04T09:00:00Z") });
+    expect(await githubChallenge(db, userId)).toMatchObject({ connected: true, login: "ada", built: 3, ask: "easy" });
+    const asks = [];
+    for (const n of [4, 5, 6]) {
+      await day(n, `2026-12-0${n}T13:00:00Z`);
+      asks.push((await githubChallenge(db, userId)).ask);
+    }
+    expect(asks).toEqual(["easy", "ready", "now"]);
+  });
+
   it("stays done after syncing is switched off", async () => {
     await build();
     await connect();

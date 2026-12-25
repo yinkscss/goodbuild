@@ -28,16 +28,29 @@ export interface GithubChallenge {
   next: { projectId: string; name: string } | null;
   /** Newest first. */
   done: Array<{ projectId: string; name: string; url: string }>;
+  /** Daily apps they have built, on GitHub or not. */
+  built: number;
+  /** How strongly the card asks for the first app: see `askFor`. */
+  ask: GithubAsk;
   /** Their newest app on GitHub has no check-in on Celo, as far as their browser told us: the card offers it. */
   unrecorded: boolean;
 }
 
+/** "easy": it's there when you want it. "ready": a plain ask. "now": time to do it. */
+export type GithubAsk = "easy" | "ready" | "now";
+
+/**
+ * Connecting GitHub comes first and asks for nothing else. Then the ask to add an app grows with each day built since
+ * connecting, so nobody who has just connected is pushed, however many apps they already have.
+ */
+export const askFor = (builtSinceConnecting: number): GithubAsk => (builtSinceConnecting >= 3 ? "now" : builtSinceConnecting === 2 ? "ready" : "easy");
+
 export async function githubChallenge(db: Db, userId: string): Promise<GithubChallenge> {
-  if (!githubConfig()) return { on: false, connected: false, login: null, next: null, done: [], unrecorded: false };
+  if (!githubConfig()) return { on: false, connected: false, login: null, next: null, done: [], built: 0, ask: "easy", unrecorded: false };
   const [[account], done, built] = await Promise.all([
-    db.select({ login: githubAccounts.login, tokenEnc: githubAccounts.tokenEnc }).from(githubAccounts).where(eq(githubAccounts.userId, userId)).limit(1),
+    db.select({ login: githubAccounts.login, tokenEnc: githubAccounts.tokenEnc, since: githubAccounts.createdAt }).from(githubAccounts).where(eq(githubAccounts.userId, userId)).limit(1),
     db.select({ projectId: dailyGithub.projectId, name: projects.name, fullName: dailyGithub.fullName, recordedTx: dailyGithub.recordedTx }).from(dailyGithub).innerJoin(projects, eq(projects.id, dailyGithub.projectId)).where(eq(dailyGithub.userId, userId)).orderBy(desc(dailyGithub.createdAt)),
-    db.select({ projectId: projects.id, name: projects.name }).from(dailyCompletions).innerJoin(projects, eq(projects.id, dailyCompletions.projectId)).where(and(eq(dailyCompletions.userId, userId), eq(projects.ownerId, userId), isNotNull(dailyCompletions.projectId))).orderBy(desc(dailyCompletions.createdAt)),
+    db.select({ projectId: projects.id, name: projects.name, at: dailyCompletions.createdAt }).from(dailyCompletions).innerJoin(projects, eq(projects.id, dailyCompletions.projectId)).where(and(eq(dailyCompletions.userId, userId), eq(projects.ownerId, userId), isNotNull(dailyCompletions.projectId))).orderBy(desc(dailyCompletions.createdAt)),
   ]);
   const has = new Set(done.map((d) => d.projectId));
   const connected = Boolean(account && decryptToken(account.tokenEnc));
@@ -47,6 +60,8 @@ export async function githubChallenge(db: Db, userId: string): Promise<GithubCha
     login: connected ? account.login : null,
     next: built.find((b) => !has.has(b.projectId)) ?? null,
     done: done.map((d) => ({ projectId: d.projectId, name: d.name, url: `https://github.com/${d.fullName}` })),
+    built: built.length,
+    ask: askFor(connected ? built.filter((b) => b.at > account.since).length : 0),
     unrecorded: done.length > 0 && !done[0].recordedTx,
   };
 }

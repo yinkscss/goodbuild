@@ -49,7 +49,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
         </button>
       </section>
 
-      {status.verified && status.completed.length > 0 && <GithubCard key={status.completed.length} initial={data.github} />}
+      {status.verified && <GithubCard key={status.completed.length} initial={data.github} />}
 
       <AllDays open={all} onOpenChange={setAll} data={data} today={today} onOpenDay={(d) => (setAll(false), onOpenDay(d))} />
     </div>

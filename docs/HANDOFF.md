@@ -4,8 +4,8 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 
 ## 50 quest apps, a daily feel and the GitHub challenge (24 Dec 2026, D265 and D266, branch `claude/daily-fifty`)
 - **Apps:** `src/server/agent/daily-builds/studio/` (products 29 to 78), draw in `src/server/daily-build/quests.ts`, pictures in `public/daily/`. Tests: `pnpm test:quests` (`STUDIO_ONLY=lights-off`, `STUDIO_PART=1/3`, `DAILY_SCREENS=1` for pictures).
-- **Daily page:** `src/components/daily/challenge.tsx`, shared types in `src/lib/daily/quest-types.ts`. Preview: `/dev/preview?daily=path|done|home|deep|github`.
-- **GitHub challenge:** `src/server/daily-build/github-challenge.ts`, `/api/daily/github`, `src/components/daily/github-card.tsx`, the repository's files in `src/server/github/tree.ts`. Migration `0060_daily_github.sql`.
+- **Daily page:** `src/components/daily/challenge.tsx`, shared types in `src/lib/daily/quest-types.ts`. Preview: `/dev/preview?daily=path|done|home|deep|github|github-first|github-easy|github-ready|github-now|reward`.
+- **GitHub challenge:** `src/server/daily-build/github-challenge.ts`, `/api/daily/github`, `src/components/daily/github-card.tsx` (connect first, then an ask that grows with the days built since: `askFor`), the repository's files in `src/server/github/tree.ts`. Migration `0060_daily_github.sql`.
 - **Looks and pictures:** `studio/looks-*.ts` (one page design per app), `studio/art.ts` and `public/daily/art/` (Codex pictures, prepared with `scripts/quest-art.mjs`).
 - **Owner step, masters:** `pnpm daily:masters` alone is a dry run and sends nothing. To deploy, run `DEPLOYER_KEY_FILE=… CONFIRM_MAINNET=yes pnpm daily:masters -- --send` (spends CELO), then commit the updated `src/server/daily-build/masters.json`. Until then these days deploy whole contracts.
 - **Rolling back:** set `DAILY_QUEST_APPS=off`. Don't go back to an older release: it can't build products 29 to 78, and it shows anyone who built one of them as finished. Waiting for open days to close doesn't change that.

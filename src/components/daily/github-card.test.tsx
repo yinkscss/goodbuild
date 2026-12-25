@@ -7,9 +7,9 @@ const HASH = "0x" + "a".repeat(64);
 const checkIn = vi.hoisted(() => vi.fn(async (): Promise<Tap> => ({ ok: true, hash: "0x" + "a".repeat(64) })));
 vi.mock("@/components/credits/use-claim-checkin", () => ({ useClaimTap: () => checkIn }));
 
-import { GithubCard, type GithubChallengeJson } from "./github-card";
+import { GithubAfterBuild, GithubCard, type GithubChallengeJson } from "./github-card";
 
-const base: GithubChallengeJson = { on: true, connected: true, login: "ada", next: { projectId: "p1", name: "Lights Off" }, done: [], unrecorded: false };
+const base: GithubChallengeJson = { on: true, connected: true, login: "ada", next: { projectId: "p1", name: "Lights Off" }, done: [], built: 1, ask: "easy", unrecorded: false };
 const reply = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify(body), { status })));
 
 describe("the GitHub challenge card (D266)", () => {
@@ -19,17 +19,42 @@ describe("the GitHub challenge card (D266)", () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it("says nothing when GitHub isn't set up, or before the first app is built", () => {
+  it("says nothing when GitHub isn't set up", () => {
     const off = render(<GithubCard initial={{ ...base, on: false }} />);
     expect(off.container).toBeEmptyDOMElement();
-    const none = render(<GithubCard initial={{ ...base, next: null }} />);
-    expect(none.container).toBeEmptyDOMElement();
   });
 
-  it("asks to connect first, says the code will be public, and comes back to the challenge", () => {
-    render(<GithubCard initial={{ ...base, connected: false }} />);
+  it.each([["before the first build", null, 0], ["with an app built", base.next, 1]])("asks only to connect at first, %s, and comes back to the challenge", (_when, next, built) => {
+    render(<GithubCard initial={{ ...base, connected: false, login: null, next, built }} />);
+    expect(screen.getByRole("heading", { name: "Connect your GitHub" })).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
     expect(screen.getByRole("link", { name: "Connect GitHub" })).toHaveAttribute("href", "/api/github/connect?returnTo=%2Fhome%2Fdaily");
-    expect(screen.getByText(/code will be public/)).toBeInTheDocument();
+    expect(screen.getByText(/No app is added until you choose/)).toBeInTheDocument();
+  });
+
+  it("says GitHub is connected and waits for the first app", () => {
+    render(<GithubCard initial={{ ...base, next: null, built: 0 }} />);
+    expect(screen.getByText(/You’re in as ada. Build your first app/)).toBeInTheDocument();
+    expect(screen.getByText("Connect GitHub")).toHaveTextContent("Connect GitHub, done");
+    expect(screen.queryByRole("button")).toBeNull();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("asks for the first app more plainly as they build, with the button there all along", () => {
+    for (const [ask, title] of [["easy", "GitHub is connected"], ["ready", "Your GitHub is ready for an app"], ["now", "Time to add your first app"]] as const) {
+      const view = render(<GithubCard initial={{ ...base, built: 4, ask }} />);
+      expect(screen.getByRole("heading", { name: title })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Put Lights Off on GitHub" })).toBeEnabled();
+      expect(screen.getByText("Anyone will be able to see this app’s code.")).toBeInTheDocument();
+      view.unmount();
+    }
+  });
+
+  it("doesn't go back to the first step when the access is lost after an app was added", () => {
+    render(<GithubCard initial={{ ...base, connected: false, login: null, done: [{ projectId: "p0", name: "Tray Catch", url: "https://github.com/ada/tray-catch" }], built: 2 }} />);
+    expect(screen.getByRole("heading", { name: "1 app on your GitHub" })).toBeInTheDocument();
+    expect(screen.queryByText("Add your first app")).toBeNull();
+    expect(screen.getByText("Connect it again to add more apps.")).toBeInTheDocument();
   });
 
   it("sends the app, shows the repository, and records it on Celo", async () => {
@@ -97,5 +122,31 @@ describe("the GitHub challenge card (D266)", () => {
     await waitFor(() => expect(screen.getByRole("link", { name: "Connect GitHub" })).toBeInTheDocument());
     expect(screen.getByRole("alert")).toHaveTextContent("Connect GitHub first.");
     expect(checkIn).not.toHaveBeenCalled();
+  });
+});
+
+describe("adding the app right after a build", () => {
+  beforeEach(() => checkIn.mockClear());
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("is offered only for the app just built, and only once GitHub is connected", () => {
+    for (const initial of [{ ...base, on: false }, { ...base, connected: false }, { ...base, next: { projectId: "p9", name: "Other" } }]) expect(render(<GithubAfterBuild projectId="p1" initial={initial} />).container).toBeEmptyDOMElement();
+  });
+
+  it("adds it, links to it and records it on Celo", async () => {
+    reply({ ...base, next: null, done: [{ projectId: "p1", name: "Lights Off", url: "https://github.com/ada/lights-off" }] });
+    render(<GithubAfterBuild projectId="p1" initial={base} />);
+    expect(screen.getByText("Anyone will be able to see this app’s code.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Add Lights Off to your GitHub/ }));
+    expect(await screen.findByRole("link", { name: /Lights Off is on your GitHub/ })).toHaveAttribute("href", "https://github.com/ada/lights-off");
+    expect(checkIn).toHaveBeenCalledWith("github");
+  });
+
+  it("says where to connect again when GitHub dropped the access", async () => {
+    reply({ error: "github_connect", message: "Connect GitHub first." }, 409);
+    render(<GithubAfterBuild projectId="p1" initial={base} />);
+    await userEvent.click(screen.getByRole("button", { name: /Add Lights Off/ }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("connect it again on your 28-day page");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

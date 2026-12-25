@@ -4,6 +4,7 @@ import * as React from "react";
 import { ArrowRight, Check, ExternalLink, Loader2 } from "lucide-react";
 
 import { useClaimTap } from "@/components/credits/use-claim-checkin";
+import { cn } from "@/lib/utils";
 
 /** GET /api/daily/github (D266). */
 export interface GithubChallengeJson {
@@ -12,6 +13,10 @@ export interface GithubChallengeJson {
   login: string | null;
   next: { projectId: string; name: string } | null;
   done: Array<{ projectId: string; name: string; url: string }>;
+  /** Daily apps they have built, on GitHub or not. */
+  built: number;
+  /** How strongly to ask for the first app. It grows with each day built since they connected. */
+  ask: "easy" | "ready" | "now";
   /** Their newest app on GitHub isn't recorded on Celo yet. The server knows, so a lost answer or a closed page never loses the button. */
   unrecorded: boolean;
 }
@@ -58,11 +63,8 @@ function GithubMark({ className }: { className?: string }) {
   );
 }
 
-/**
- * The GitHub challenge (D266): put a daily app's code in your own public repository. One button at a time: connect
- * GitHub, then send the app. Optional, so it says nothing until a person has built an app, and never blocks a day.
- */
-export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
+/** Where the person is in the challenge, and the two things they can do: send an app, and record it on Celo. */
+function useGithubChallenge(initial?: GithubChallengeJson) {
   const [data, setData] = React.useState<GithubChallengeJson | null>(initial ?? null);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<string | null>(null);
@@ -75,7 +77,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
     void fetch("/api/daily/github", { cache: "no-store", credentials: "same-origin" })
       .then(async (res) => {
         const json = res.ok ? ((await res.json()) as GithubChallengeJson) : null;
-        if (!live || !json) return;
+        if (!live || !json?.on) return;
         const kept = json.done.map((d) => [d.projectId, keptCheckIn(d.projectId)] as const);
         for (const [id, hash] of kept) if (hash) void deliverCheckIn(id, hash);
         setData(kept[0]?.[1] ? { ...json, unrecorded: false } : json);
@@ -89,9 +91,6 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
     };
   }, [initial]);
 
-  if (!data?.on || (!data.next && !data.done.length)) return null;
-  const { next, done } = data;
-
   /** Their own wallet records it on Celo, like every other step here. It counts with or without this. */
   const record = async (projectId: string) => {
     setRecording(true);
@@ -104,6 +103,7 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
   };
 
   const send = async () => {
+    const next = data?.next;
     if (!next || busy) return;
     setBusy(true);
     setNote(null);
@@ -124,23 +124,86 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
     }
   };
 
-  const button = "inline-flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-full bg-violet py-1.5 pr-1.5 pl-5 text-left text-[15px] font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-60";
+  return { data, busy, note, recording, record, send };
+}
+
+/** The words for each step (D266): connect first, then a slowly growing ask to add the first app. */
+function words({ connected, login, next, done, built, ask }: GithubChallengeJson): { title: string; text: string } {
+  if (done.length) return { title: `${done.length} ${done.length === 1 ? "app" : "apps"} on your GitHub`, text: "Your code is public, under your name." };
+  if (!connected) return { title: "Connect your GitHub", text: "GitHub is where builders show their work. Connect yours now, and add an app when you’re ready." };
+  if (!next) return { title: "GitHub is connected", text: `You’re in as ${login}. Build your first app, then you can add it here.` };
+  if (ask === "now") return { title: "Time to add your first app", text: `You’ve built ${built} apps and none is on your GitHub yet. Add one now, it takes one tap.` };
+  if (ask === "ready") return { title: "Your GitHub is ready for an app", text: `You’ve built ${built} apps. Pick up the last step and add your first one.` };
+  return { title: "GitHub is connected", text: `You’re in as ${login}. When you’re ready, add an app you built.` };
+}
+
+/** The two steps, until the first app is on GitHub. */
+function Steps({ connected }: { connected: boolean }) {
+  return (
+    <ol className="mt-4 grid gap-2 text-sm">
+      {[
+        { label: "Connect GitHub", done: connected, now: !connected },
+        { label: "Add your first app", done: false, now: connected },
+      ].map((s, i) => (
+        <li key={s.label} aria-current={s.now ? "step" : undefined} className="flex min-w-0 items-center gap-2.5">
+          <span className={cn("grid size-6 shrink-0 place-items-center rounded-full text-xs font-semibold", s.done ? "bg-success text-white" : s.now ? "bg-violet text-white" : "bg-tint text-violet")} aria-hidden>
+            {s.done ? <Check className="size-3.5" /> : i + 1}
+          </span>
+          <span className={s.now ? "font-semibold" : "text-grey-600"}>
+            {s.label}
+            {s.done && <span className="sr-only">, done</span>}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function Problem({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="alert" className="mt-3 flex items-start gap-2 text-left text-sm">
+      <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
+      {children}
+    </p>
+  );
+}
+
+/**
+ * The GitHub challenge (D266): connect GitHub, then put a daily app's code in your own public repository. Connecting is
+ * its own first step and can come before the first build. Optional, and it never blocks a day.
+ */
+export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
+  const { data, busy, note, recording, record, send } = useGithubChallenge(initial);
+  const card = React.useRef<HTMLElement>(null);
+  const on = Boolean(data?.on);
+  // Back from GitHub: the card sits low on the page, so bring it into view with the news.
+  React.useEffect(() => {
+    if (on && new URLSearchParams(window.location.search).has("github")) card.current?.scrollIntoView?.({ block: "center" });
+  }, [on]);
+  if (!data?.on) return null;
+  const { next, done, connected } = data;
+  const { title, text } = words(data);
+  // Just connected: the button is there, but it doesn't shout.
+  const quiet = connected && !done.length && data.ask === "easy";
+
+  const button = cn("inline-flex min-h-12 w-full min-w-0 items-center justify-between gap-3 rounded-full py-1.5 pr-1.5 pl-5 text-left text-[15px] font-semibold outline-none focus-visible:shadow-focus disabled:opacity-60", quiet ? "bg-tint text-violet" : "bg-violet text-white");
   const disc = (
-    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-tint text-violet" aria-hidden>
+    <span className={cn("grid size-9 shrink-0 place-items-center rounded-full text-violet", quiet ? "bg-surface" : "bg-tint")} aria-hidden>
       {busy ? <Loader2 className="size-4 animate-spin" /> : <ArrowRight className="size-4" />}
     </span>
   );
   return (
-    <section aria-label="GitHub challenge" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
+    <section ref={card} aria-label="GitHub challenge" className="min-w-0 rounded-card bg-surface p-5 shadow-card">
       <div className="flex min-w-0 items-start gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-full bg-ink text-white">
           <GithubMark className="size-6" />
         </span>
         <div className="min-w-0">
-          <h2 className="text-[17px] leading-snug font-semibold">{done.length ? `${done.length} ${done.length === 1 ? "app" : "apps"} on your GitHub` : "GitHub challenge"}</h2>
-          <p className="mt-0.5 text-sm text-grey-600">{done.length ? "Your code is public, under your name." : "Show the world your code. Put an app you built in your own public GitHub."}</p>
+          <h2 className="text-[17px] leading-snug font-semibold">{title}</h2>
+          <p className="mt-0.5 text-sm break-words text-grey-600">{text}</p>
         </div>
       </div>
+      {!done.length && <Steps connected={connected} />}
       {done.length > 0 && (
         <ul className="mt-3 grid gap-1">
           {done.slice(0, 3).map((d) => (
@@ -160,9 +223,9 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
           {recording ? "Check your wallet…" : "Record it on Celo"}
         </button>
       )}
-      {next && (
+      {(connected ? next : next || !done.length) && (
         <div className="mt-4">
-          {data.connected ? (
+          {connected && next ? (
             <button type="button" onClick={() => void send()} disabled={busy} className={button}>
               <span className="min-w-0 truncate">{busy ? "Sending your code…" : `Put ${next.name} on GitHub`}</span>
               {disc}
@@ -173,15 +236,51 @@ export function GithubCard({ initial }: { initial?: GithubChallengeJson }) {
               {disc}
             </a>
           )}
-          <p className="mt-2.5 text-center text-[13px] text-grey-600">{data.connected ? "Anyone will be able to see this app’s code." : "Free account. Your app’s code will be public."}</p>
+          <p className="mt-2.5 text-center text-[13px] text-grey-600">{connected ? "Anyone will be able to see this app’s code." : done.length ? "Connect it again to add more apps." : "It’s free. No app is added until you choose."}</p>
         </div>
       )}
-      {note && (
-        <p role="alert" className="mt-3 flex items-start gap-2 text-sm">
-          <span className="mt-1.5 size-2 shrink-0 rounded-full bg-danger" aria-hidden />
-          {note}
-        </p>
-      )}
+      {note && <Problem>{note}</Problem>}
     </section>
+  );
+}
+
+/**
+ * The same step on the screen after a build, where people are proudest of the app: only for someone who has connected
+ * GitHub already. Connecting isn't offered here, because it leaves the page and this screen can't be opened again.
+ */
+export function GithubAfterBuild({ projectId, initial }: { projectId: string; initial?: GithubChallengeJson }) {
+  const { data, busy, note, recording, send } = useGithubChallenge(initial);
+  if (!data?.on) return null;
+  const added = data.done.find((d) => d.projectId === projectId);
+  const row = "flex min-h-14 w-full min-w-0 items-center gap-3 text-left text-sm outline-none focus-visible:shadow-focus disabled:opacity-60";
+  const box = "mt-4 rounded-[20px] bg-surface p-4 shadow-card";
+  if (added)
+    return (
+      <div className={box}>
+        <a href={added.url} target="_blank" rel="noreferrer" className={row}>
+          <Check className="size-5 shrink-0 text-success" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{added.name} is on your GitHub</span>
+            <span className="block text-xs text-grey-600">{recording ? "Check your wallet to record it on Celo…" : "Open it to see your code."}</span>
+          </span>
+          <ExternalLink className="size-4 shrink-0 text-grey-600" aria-label="Opens on GitHub" />
+        </a>
+      </div>
+    );
+  if (data.next?.projectId !== projectId || (!data.connected && !note)) return null;
+  return (
+    <div className={box}>
+      {data.connected && (
+        <button type="button" onClick={() => void send()} disabled={busy} className={row}>
+          <GithubMark className="size-6 shrink-0" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-semibold">{busy ? "Sending your code…" : `Add ${data.next.name} to your GitHub`}</span>
+            <span className="block text-xs text-grey-600">Anyone will be able to see this app’s code.</span>
+          </span>
+          {busy ? <Loader2 className="size-4 shrink-0 animate-spin text-violet" aria-hidden /> : <ArrowRight className="size-4 shrink-0 text-violet" aria-hidden />}
+        </button>
+      )}
+      {note && <Problem>{data.connected ? note : "GitHub isn’t connected any more. You can connect it again on your 28-day page."}</Problem>}
+    </div>
   );
 }

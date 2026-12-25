@@ -50,15 +50,24 @@ const dataFor = (over: Partial<DailyJson["status"]>, extra: Partial<DailyJson> =
   earnedNaira: 1_480,
   nextOpensAt: new Date(Date.now() + 4 * 3600_000 + 12 * 60_000).toISOString(),
   builtToday: 23,
-  github: { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [{ projectId: "00000000-0000-0000-0000-000000000000", name: "Tray Catch", url: "https://github.com/tobi/tray-catch" }], unrecorded: false },
+  github: { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [{ projectId: "00000000-0000-0000-0000-000000000000", name: "Tray Catch", url: "https://github.com/tobi/tray-catch" }], built: 2, ask: "easy", unrecorded: false },
   ...extra,
 });
 
+/** Connected, with one app to add and none added yet. The project is the one the "reward" preview just built. */
+const GITHUB: NonNullable<DailyJson["github"]> = { on: true, connected: true, login: "tobi", next: { projectId: "00000000-0000-0000-0000-000000000000", name: "Class Poll" }, done: [], built: 2, ask: "easy", unrecorded: false };
+
 const STATES: Record<string, DailyJson> = {
   path: dataFor({}),
+  reward: dataFor({}, { github: GITHUB }),
   /** Today is built: tomorrow teased. */
   done: dataFor({ streak: 3, nextDay: 0, position: 4, quest: null, doneToday: true, completed: done(3) }),
-  github: dataFor({}, { github: { on: true, connected: false, login: null, next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [], unrecorded: false } }),
+  github: dataFor({}, { github: { on: true, connected: false, login: null, next: { projectId: "00000000-0000-0000-0000-000000000001", name: "Grotto Glide" }, done: [], built: 2, ask: "easy", unrecorded: false } }),
+  /** The GitHub challenge's steps after connecting (D266): nothing built yet, then a slowly growing ask. */
+  "github-first": dataFor({ streak: 0, nextDay: 4, position: 1, completed: [], earnedGd: 0 }, { github: { ...GITHUB, next: null, built: 0 } }),
+  "github-easy": dataFor({}, { github: GITHUB }),
+  "github-ready": dataFor({}, { github: { ...GITHUB, built: 3, ask: "ready" } }),
+  "github-now": dataFor({}, { github: { ...GITHUB, built: 4, ask: "now" } }),
   /** A day missed because GoodBuild failed (D245): the apology shows. */
   saved: dataFor({ streak: 10, streakSaved: true, nextDay: 11, position: 11, doneToday: false, completed: done(10) }),
   /** A long way in: many completed days. */
