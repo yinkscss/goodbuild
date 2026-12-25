@@ -174,6 +174,7 @@ describe.each(builds)("$day $id", (build) => {
     // Enough newer games to fill a second page.
     for (const w of [...Array(4).fill(GUEST), ...Array(6).fill(THIRD), MEMBER]) await chain.write("startGame", [UNIT], w);
     let failed: unknown;
+    let finished = false;
     const moved: number[][] = [];
     const moves = async () => ((await chain.read("look", [MEMBER, BigInt(0)])) as { yours: { moves: bigint }[] }).yours.map((x) => Number(x.moves));
     const fixture = await chain.browser(async (page) => {
@@ -191,13 +192,17 @@ describe.each(builds)("$day $id", (build) => {
         await page.getByRole("button", { name: "Older", exact: true }).click();
         await page.getByText("0 moves").first().waitFor({ timeout: 8000 });
         expect(await games.nth(1).getAttribute("aria-pressed")).toBe("true");
+        finished = true;
       } catch (e) { failed = e; }
     });
     try {
       wire(files, contracts, chain.deployed);
-      await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+      const checked = await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+      if (failed) throw failed;
+      expect(checked.ran, checked.note).toBe(true);
+      expect(checked.issues).toEqual([]);
     } finally { await fixture.close(); }
-    if (failed) throw failed;
+    expect(finished).toBe(true);
     expect(moved.at(-1)).toEqual([0, 1, 0]);
   });
 
@@ -214,6 +219,7 @@ describe.each(builds)("$day $id", (build) => {
       if (i <= 30) await chain.write("callNext");
     }
     let failed: unknown;
+    let finished = false;
     const fixture = await chain.browser(async (page) => {
       try {
         await page.getByRole("button", { name: "Connect wallet", exact: true }).click();
@@ -226,13 +232,17 @@ describe.each(builds)("$day $id", (build) => {
         await page.getByRole("heading", { name: "Deposit sent back" }).waitFor({ timeout: 15000 });
         await page.getByRole("button", { name: "Done", exact: true }).click();
         await call.first().waitFor({ timeout: 8000 });
+        finished = true;
       } catch (e) { failed = e; }
     });
     try {
       wire(files, contracts, chain.deployed);
-      await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+      const checked = await runCheck(files, { chainId: PILOT_CHAIN_ID, browser: fixture.browser });
+      if (failed) throw failed;
+      expect(checked.ran, checked.note).toBe(true);
+      expect(checked.issues).toEqual([]);
     } finally { await fixture.close(); }
-    if (failed) throw failed;
+    expect(finished).toBe(true);
   });
 
   // DAILY_SCREENS=1 takes every picture; DAILY_SCREENS=example only the example page, without building a contract.

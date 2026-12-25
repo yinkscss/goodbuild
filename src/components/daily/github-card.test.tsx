@@ -7,6 +7,7 @@ const HASH = "0x" + "a".repeat(64);
 const checkIn = vi.hoisted(() => vi.fn(async (): Promise<Tap> => ({ ok: true, hash: "0x" + "a".repeat(64) })));
 vi.mock("@/components/credits/use-claim-checkin", () => ({ useClaimTap: () => checkIn }));
 
+import { forgetCheckIns } from "./github-check-ins";
 import { GithubAfterBuild, GithubCard, type GithubChallengeJson } from "./github-card";
 
 const base: GithubChallengeJson = { on: true, connected: true, login: "ada", next: { projectId: "p1", name: "Lights Off" }, done: [], built: 1, ask: "easy", unrecorded: false };
@@ -14,6 +15,7 @@ const reply = (body: unknown, status = 200) => vi.stubGlobal("fetch", vi.fn(asyn
 
 describe("the GitHub challenge card (D266)", () => {
   beforeEach(() => {
+    forgetCheckIns();
     checkIn.mockClear();
     window.localStorage.clear();
   });
@@ -140,7 +142,11 @@ describe("the GitHub challenge card (D266)", () => {
 });
 
 describe("adding the app right after a build", () => {
-  beforeEach(() => checkIn.mockClear());
+  beforeEach(() => {
+    forgetCheckIns();
+    checkIn.mockClear();
+    window.localStorage.clear();
+  });
   afterEach(() => vi.unstubAllGlobals());
 
   it("is offered only for the app just built, and only once GitHub is connected", () => {
@@ -168,8 +174,25 @@ describe("adding the app right after a build", () => {
     after.unmount();
     render(<GithubCard />);
     expect(await screen.findByText("1 app on your GitHub")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Record it on Celo" })).toBeNull();
-    answer({ ok: true, hash: HASH });
+    expect(screen.getByRole("button", { name: "Check your wallet…" })).toBeDisabled();
+    // They said no in the wallet: the card, opened since, offers it again.
+    answer({ ok: false });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Record it on Celo" })).toBeEnabled());
+  });
+
+  it("isn't asked for again by a server answer that left before the check-in arrived", async () => {
+    const done = { ...base, next: null, done: [{ projectId: "p1", name: "Lights Off", url: "https://github.com/ada/lights-off" }], unrecorded: true };
+    let status: (r: Response) => void = () => {};
+    vi.stubGlobal("fetch", vi.fn((_url: string, init?: RequestInit) => (init?.method ? Promise.resolve(new Response(JSON.stringify(done))) : new Promise<Response>((resolve) => (status = resolve)))));
+    render(<GithubCard />);
+    const after = render(<GithubAfterBuild projectId="p1" initial={base} />);
+    await userEvent.click(screen.getByRole("button", { name: /Add Lights Off/ }));
+    await waitFor(() => expect(checkIn).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(window.localStorage.length).toBe(0));
+    after.unmount();
+    status(new Response(JSON.stringify(done)));
+    expect(await screen.findByText("1 app on your GitHub")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Celo|wallet/ })).toBeNull();
   });
 
   it("adds it, links to it and records it on Celo", async () => {

@@ -6,7 +6,7 @@ vi.mock("server-only", () => ({}));
 
 import { signInUser } from "@/server/auth/service";
 import { createTestDb, type Db } from "@/server/db/client";
-import { githubAccounts, githubRepos } from "@/server/db/github-schema";
+import { githubAccounts, githubAttempts, githubRepos } from "@/server/db/github-schema";
 import { createProjectFromPrompt } from "@/server/projects";
 import { saveFiles } from "@/server/agent/store";
 import { decryptToken, encryptToken } from "./crypto";
@@ -207,6 +207,24 @@ describe("syncing to GitHub", () => {
     }));
     await expect(createAndLink(db, userId, projectId)).rejects.toMatchObject({ code: "github_failed" });
     expect((await db.select().from(githubRepos)).map((r) => r.projectId)).toEqual([other]);
+  });
+
+  it("gives another app's old link back when this app turns out to be linked already", async () => {
+    await createAndLink(db, userId, projectId);
+    const before = await db.select().from(githubRepos);
+    const other = (await createProjectFromPrompt(db, userId, { prompt: "A savings jar for our club", network: "celo-sepolia" })).id;
+    const real = fetch;
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const res = await real(input, init);
+      // Another server links the same app, to another repository, while GitHub is answering.
+      if (String(input).endsWith("/user/repos")) await db.insert(githubRepos).values({ projectId: other, userId, fullName: "ada/elsewhere" });
+      return res;
+    }));
+    await expect(createAndLink(db, userId, other)).rejects.toMatchObject({ code: "already_linked" });
+    const rows = await db.select().from(githubRepos);
+    expect(rows.find((r) => r.projectId === projectId)).toEqual(before[0]);
+    expect(rows).toHaveLength(2);
+    expect(await db.select().from(githubAttempts)).toHaveLength(0);
   });
 
   it("the migration keeps the newest of two old links to one repository", async () => {

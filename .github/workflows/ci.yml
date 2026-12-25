@@ -80,7 +80,7 @@ jobs:
       # Workers and timeouts come from vitest.config.mts.
       - name: Test
         run: pnpm test:suite
-        # The 28 daily-build products (D196) run real browser checks; the suite takes about 21 minutes now.
+        # The 28 daily-build products (D196) run real browser checks; the suite takes about 20 minutes, and 34 once on a slow runner.
         timeout-minutes: 35
 
       - name: Build
@@ -150,6 +150,7 @@ jobs:
 
   # The 50 quest apps (D265): compiled, attacked, run on a local chain and tapped in a real browser. Split in three
   # because one machine would need about 25 minutes on top of the core suite.
+  # The mainnet checks of all 64 contract products (D206) run here too, in the same three parts.
   quests:
     name: Quest apps
     runs-on: ubuntu-latest
