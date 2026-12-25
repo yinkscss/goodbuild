@@ -18,6 +18,8 @@ export interface DailyStatusJson {
   daysDone?: number;
   /** Today's build was the 28th day in a row, for the first time (D267). */
   reached28Today?: boolean;
+  /** The level today's build brought them up to (D267), or null. */
+  newLevel?: number | null;
   /** Today's quest (D253). */
   quest?: { type: string; label: string; line: string; target: number | null; productId: string; level?: 1 | 2 | 3 | null } | null;
   doneToday: boolean;

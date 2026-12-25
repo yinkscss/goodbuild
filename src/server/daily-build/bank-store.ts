@@ -229,6 +229,21 @@ export function potShareGd(fundedGd: number, needGd: number, aimGd: number): num
   return Math.floor(needGd > fundedGd ? (aimGd * fundedGd) / needGd : Math.min(aimGd, fundedGd));
 }
 
+/**
+ * A higher level never gets less than a lower one (D267). When the pot is so short that Level 5 would get less than
+ * Level 4 does from the bank, the two are put together and divided again: bank people by their half parts, pot people by
+ * what their level aims for, with Level 5 counting the same as Level 4.
+ */
+export function evenOut(bankGd: number, potGd: number, halfParts: number, needGd: number, ngnPerGd: number, s: Pick<DailySettings, "capNaira" | "payoutMaxGd">): { bankGd: number; potGd: number } {
+  const aim = potAimGd(POT_DAYS, ngnPerGd, s);
+  const top = LEVEL_HALF_PARTS[TOP_LEVEL - 1];
+  if (needGd <= potGd || aim <= 0 || potShareGd(potGd, needGd, aim) >= shareOf(bankGd, halfParts, ngnPerGd, s, top)) return { bankGd, potGd };
+  const total = bankGd + potGd;
+  const potParts = (needGd * top) / aim;
+  const pot = Math.min(needGd, Math.ceil((total * potParts) / (halfParts + potParts)));
+  return { bankGd: total - pot, potGd: pot };
+}
+
 /** One person's share of a split bank, by their level days (D264, D267), or the one equal share of an older bank. */
 export function bankShare(bank: DailyBank, days: number, s: Pick<DailySettings, "capNaira" | "payoutMaxGd">): { gd: number; naira: number } {
   if (!bank.levels) return { gd: bank.shareGd, naira: bank.shareNaira };
@@ -264,7 +279,7 @@ export async function bankView(db: Db, root: string | null, s: DailySettings, no
   const potOn = bank ? bank.potOn : settings.potGd > 0;
   const nextDays = next.days ?? next.streak;
   const levelFor = (streak: number, days: number, keep: number | null) =>
-    root ? { level: levelOf(days, potOn), streak, daysToNext: daysToNextLevel(days, potOn), keep, days, back: next.reached28 || (keep === null && days >= POT_DAYS) ? (potOn ? POT_LEVEL : TOP_LEVEL) : 1, aimNaira: potOn ? potNairaOf(days) : null } : null;
+    root ? { level: levelOf(days, potOn), streak, daysToNext: daysToNextLevel(days, potOn), keep, days, back: next.reached28 ? (potOn ? POT_LEVEL : TOP_LEVEL) : 1, aimNaira: potOn ? potNairaOf(days) : null } : null;
   const [last] = await db.select().from(dailyBanks).where(and(eq(dailyBanks.state, "split"), gt(sql`${dailyBanks.builders} + ${dailyBanks.potBuilders}`, 0), lt(dailyBanks.gdDay, gdDay))).orderBy(desc(dailyBanks.gdDay)).limit(1);
   const lastByLevel = !!last?.levels;
   const lastShareNaira = last && (root || !lastByLevel) ? bankShare(last, nextDays, s).naira : null;
@@ -290,19 +305,20 @@ export async function bankView(db: Db, root: string | null, s: DailySettings, no
   const bankBuilders = bank.state === "split" ? bank.builders : sharing.length;
   const potBuilders = bank.state === "split" ? bank.potBuilders : inPotNow.length;
   const builders = mineIsPot ? potBuilders : bankBuilders;
-  const amountGd = mineIsPot ? bank.potFundedGd : bank.fundedGd;
   // The bank as it would split now, counting this person if they can still join.
   const total = (bank.levels ? totalHalfParts(sharing) : sharing.length) + (joining && !mineIsPot ? (bank.levels ? halfPartsOf(days) : 1) : 0);
   const potTotal = inPotNow.reduce((sum, p) => sum + potAimGd(levelDaysOf(p), price, s), 0) + (joining && mineIsPot ? potAimGd(days, price, s) : 0);
+  const funds = bank.state === "split" ? { bankGd: bank.fundedGd, potGd: bank.potFundedGd } : evenOut(bank.fundedGd, bank.potFundedGd, total, potTotal, price, s);
+  const amountGd = mineIsPot ? funds.potGd : funds.bankGd;
   const share = (at: number) => {
     if (bank.state === "split") return bankShare(bank, at, s);
-    const gd = inPot(bank, at) ? potShareGd(bank.potFundedGd, potTotal, potAimGd(at, price, s)) : shareOf(bank.fundedGd, total, price, s, bank.levels ? halfPartsOf(at) : 1);
+    const gd = inPot(bank, at) ? potShareGd(funds.potGd, potTotal, potAimGd(at, price, s)) : shareOf(funds.bankGd, total, price, s, bank.levels ? halfPartsOf(at) : 1);
     return { gd, naira: Math.round(gd * price) };
   };
   const { gd: shareGd, naira: shareNaira } = share(days);
   const levelNaira = bank.levels ? Array.from({ length: bank.potOn ? TOP_POT_LEVEL : LEVEL_HALF_PARTS.length }, (_, i) => share(i * LEVEL_DAYS).naira) : null;
   const phase: BankView["phase"] = amountGd <= 0 ? "none" : bank.state === "split" ? "shared" : open ? "open" : "sharing";
-  return { ...times, phase, amountGd, builders, shareGd, shareNaira, lastShareNaira, lastByLevel, level: bank.levels ? levelFor(streak, days, c ? null : next.keep) : null, levelNaira, mine, pot: bank.potOn ? { amountGd: bank.potFundedGd, builders: potBuilders } : null };
+  return { ...times, phase, amountGd, builders, shareGd, shareNaira, lastShareNaira, lastByLevel, level: bank.levels ? levelFor(streak, days, c ? null : next.keep) : null, levelNaira, mine, pot: bank.potOn ? { amountGd: funds.potGd, builders: potBuilders } : null };
 }
 
 /** Rows owed from before the bank, still waiting for the wallet: paid first. */

@@ -116,14 +116,6 @@ export function levelWords(b: BankJson): { title: string; filled: number; note: 
   };
 }
 
-/** The new level someone reached with today's build, or null: every 7 days in a row is one (D264, D267). */
-export function newLevel(status: Pick<DailyStatusJson, "bank" | "doneToday">): number | null {
-  const l = status.bank?.level;
-  if (!l || !status.doneToday || status.bank!.mine === "none" || status.bank!.phase === "none") return null;
-  const days = l.days ?? l.streak;
-  return days > 0 && days / LEVEL_DAYS + 1 === l.level && days === l.streak ? l.level : null;
-}
-
 /** Every level side by side, so people see that staying longer pays more. Amounts are today's when they are known. */
 export function LevelLadder({ bank, className }: { bank: BankJson; className?: string }) {
   if (!bank.level || bank.phase === "none") return null;

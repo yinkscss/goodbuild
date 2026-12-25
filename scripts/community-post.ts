@@ -1,6 +1,6 @@
 // Post a text file to the community group as the helper bot. Without --send it only prints what would go out and where.
-//   pnpm exec tsx scripts/community-post.ts docs/posts/weekly-levels.txt
-//   COMMUNITY_BOT_TOKEN=… COMMUNITY_CHAT_IDS=… pnpm exec tsx scripts/community-post.ts docs/posts/weekly-levels.txt --send
+//   node --import tsx scripts/community-post.ts docs/posts/weekly-levels.txt
+//   COMMUNITY_BOT_TOKEN=… COMMUNITY_CHAT_IDS=… node --import tsx scripts/community-post.ts docs/posts/weekly-levels.txt --send
 // Send only a text the owner has approved word for word, and only once what it says is live.
 import { readFileSync } from "node:fs";
 

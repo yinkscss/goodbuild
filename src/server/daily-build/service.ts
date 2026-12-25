@@ -7,7 +7,7 @@ import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex 
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
 import { publishedAppsDomain } from "@/lib/published-host";
-import { POT_DAYS } from "@/lib/streak-levels";
+import { newLevelAt, POT_DAYS } from "@/lib/streak-levels";
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { checkpoint, loadFiles, recordUsage } from "@/server/agent/store";
@@ -138,6 +138,8 @@ export interface DailyStatus {
   daysDone: number;
   /** Today's build was the 28th day in a row, for the first time (D267): the page marks it. */
   reached28Today: boolean;
+  /** The level today's build brought them up to (D267), or null. */
+  newLevel: number | null;
   /** Today's quest (D253): its type and the plain line for the card. Null when today is done, finished, or not verified. */
   quest: { type: QuestType; label: string; line: string; target: number | null; productId: string; level: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
@@ -202,6 +204,11 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const owed = root ? await db.select({ naira: dailyRewards.naira, error: dailyRewards.error }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.kind, "day"), eq(dailyRewards.status, "skipped"), inArray(dailyRewards.error, OWED_REASONS))) : [];
   const win = rewardWindow(today, s);
   const bankToday = bankOn(await bankSettings(db), today);
+  const bank = await bankView(db, root, s, now, (day) => {
+    if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), days: nextLevelDays(last, reached28, day, grace), reached28, keep: null };
+    // The next day's bank (after midnight), with this day's build still to do: a live streak ends without it.
+    return streak > 0 ? { streak: streak + 2, days: levelDaysOf(last!) + 2, reached28, keep: streak } : { streak: 1, days: reached28 ? POT_DAYS : 1, reached28, keep: null };
+  });
   return {
     enabled: dailyBuildEnabled(env),
     verified: Boolean(root),
@@ -212,6 +219,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     position: draw.position,
     daysDone: draw.daysDone,
     reached28Today: last?.gdDay === today && levelDaysOf(last) === POT_DAYS && !rows.slice(1).some((r) => levelDaysOf(r) >= POT_DAYS),
+    newLevel: bank && last?.gdDay === today ? newLevelAt(last.streak, levelDaysOf(last), bank.pot !== null) : null,
     quest: draw.quest,
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today, grace), s),
@@ -231,11 +239,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     stipendNaira: s.stipendNaira,
     owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
     heldBefore: owed.filter((r) => r.error === "held_stipend").length,
-    bank: await bankView(db, root, s, now, (day) => {
-      if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), days: nextLevelDays(last, reached28, day, grace), reached28, keep: null };
-      // The next day's bank (after midnight), with this day's build still to do: a live streak ends without it.
-      return streak > 0 ? { streak: streak + 2, days: levelDaysOf(last!) + 2, reached28, keep: streak } : { streak: 1, days: reached28 ? POT_DAYS : 1, reached28, keep: null };
-    }),
+    bank,
     bankToday,
     followBonusOn: bonusOn("follow_x", env),
     completed: rows.map((r) => ({ day: r.day, projectId: r.projectId, gdDay: r.gdDay, deployed: r.deployed })),

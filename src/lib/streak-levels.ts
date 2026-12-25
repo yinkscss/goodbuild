@@ -26,5 +26,8 @@ export const daysToNextLevel = (days: number, pot = false) => (levelOf(days, pot
 /** The naira a day aims for from the pot, or null for a day that shares the bank. */
 export const potNairaOf = (days: number): number | null => (days >= POT_DAYS ? POT_NAIRA[levelOf(days, true) - POT_LEVEL] : null);
 
+/** The new level a build brings, or null: every 7 days in a row is one, up to the top. Coming back after a miss isn't one. */
+export const newLevelAt = (streak: number, days: number, pot = false): number | null => (days > 0 && days === streak && days / LEVEL_DAYS + 1 === levelOf(days, pot) ? levelOf(days, pot) : null);
+
 /** What each level gets, in words, Level 1 first. */
 export const LEVEL_WORDS = ["one share", "one and a half times a Level 1 share", "twice a Level 1 share", "two and a half times a Level 1 share", ...POT_NAIRA.map((n) => `up to ₦${n} a day`)];

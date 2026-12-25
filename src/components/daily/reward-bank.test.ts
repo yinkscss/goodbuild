@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { bankWords, levelWords, newLevel, type BankJson } from "./reward-bank";
+import { newLevelAt } from "@/lib/streak-levels";
+
+import { bankWords, levelWords, type BankJson } from "./reward-bank";
 import { rewardLine } from "./reward-window";
 
 const opensAt = "2027-01-10T12:00:00.000Z";
@@ -66,10 +68,10 @@ describe("the reward bank's words (D261)", () => {
     expect(back.filled).toBe(0);
   });
 
-  it("marks a new level every 7 days in a row, once built (D267)", () => {
-    const st = (streak: number, level: number, doneToday = true, days = streak) => ({ doneToday, bank: bank({ mine: doneToday ? "in" : "none", level: { level, streak, daysToNext: 7, days, back: 1 } }) });
-    expect([newLevel(st(7, 2)), newLevel(st(14, 3)), newLevel(st(28, 5)), newLevel(st(49, 8))]).toEqual([2, 3, 5, 8]);
-    expect([newLevel(st(8, 2)), newLevel(st(7, 2, false)), newLevel(st(28, 4)), newLevel(st(1, 5, true, 28))]).toEqual([null, null, null, null]);
+  it("marks a new level every 7 days in a row (D267)", () => {
+    expect([7, 14, 21, 28, 49].map((d) => newLevelAt(d, d, true))).toEqual([2, 3, 4, 5, 8]);
+    // Between levels, at the top, with no pot, and back after a missed day: nothing new.
+    expect([newLevelAt(8, 8, true), newLevelAt(56, 56, true), newLevelAt(28, 28), newLevelAt(1, 28, true)]).toEqual([null, null, null, null]);
   });
 
   it("only says 'at your level' about a bank that was shared by level (D264)", () => {

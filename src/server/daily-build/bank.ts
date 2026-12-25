@@ -21,6 +21,7 @@ import {
   bankWindow,
   expectedBuilders,
   gdWei,
+  evenOut,
   heldRows,
   inPot,
   levelDaysOf,
@@ -200,8 +201,9 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
     const potNeedGd = potPeople.reduce((sum, c) => sum + potAimGd(levelDaysOf(c), price, s), 0);
     // With levels (D264), `share` is a Level 1 share and each person's own is worked out from their streak that day.
     const halfParts = bank.levels ? totalHalfParts(sharing) : 0;
-    const share = bank.levels ? shareOf(bank.fundedGd, halfParts, price, s, LEVEL_HALF_PARTS[0]) : shareOf(bank.fundedGd, sharing.length, price, s);
-    const fixed = { ...bank, potNeedGd, halfParts, shareGd: share, shareNaira: Math.round(share * price), ngnPerGd: String(price) };
+    const funds = potNeedGd > 0 ? evenOut(bank.fundedGd, bank.potFundedGd, halfParts, potNeedGd, price, s) : { bankGd: bank.fundedGd, potGd: bank.potFundedGd };
+    const share = bank.levels ? shareOf(funds.bankGd, halfParts, price, s, LEVEL_HALF_PARTS[0]) : shareOf(bank.fundedGd, sharing.length, price, s);
+    const fixed = { ...bank, fundedGd: funds.bankGd, potFundedGd: funds.potGd, potNeedGd, halfParts, shareGd: share, shareNaira: Math.round(share * price), ngnPerGd: String(price) };
     let given = 0;
     for (const c of people) {
       const mine = bankShare(fixed, levelDaysOf(c), s);
@@ -215,11 +217,11 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
       else await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, status: "skipped", ...values });
     }
     // Only a real remainder rolls over (the ₦500 limit, or nobody built); the few G$ lost to rounding just stay in the wallet.
-    const left = bank.fundedGd - given;
+    const left = funds.bankGd - given;
     const rollover = left >= Math.max(1, sharing.length) ? left : 0;
     const [done] = await t
       .update(dailyBanks)
-      .set({ state: "split", builders: sharing.length, potBuilders: potPeople.length, potNeedGd, shareGd: fixed.shareGd, shareNaira: fixed.shareNaira, halfParts, ngnPerGd: fixed.ngnPerGd, rolloverGd: rollover, splitAt: new Date() })
+      .set({ state: "split", fundedGd: funds.bankGd, potFundedGd: funds.potGd, builders: sharing.length, potBuilders: potPeople.length, potNeedGd, shareGd: fixed.shareGd, shareNaira: fixed.shareNaira, halfParts, ngnPerGd: fixed.ngnPerGd, rolloverGd: rollover, splitAt: new Date() })
       .where(eq(dailyBanks.gdDay, gdDay))
       .returning();
     return done;

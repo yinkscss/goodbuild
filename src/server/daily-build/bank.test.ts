@@ -531,12 +531,45 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
       expect(bank.fundedGd + bank.potFundedGd).toBeLessThanOrEqual(NEED);
       const cs = [];
       for (const v of vets) cs.push(await build(v.p, at(DAY, "12:30:00"), DAY, v.days));
-      for (let i = 0; i < 10; i++) await build(await person());
+      for (let i = 0; i < 20; i++) await build(await person());
       for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${40 + i}:00`));
       const paid = await Promise.all(cs.map((c) => got(c.id)));
       paid.forEach((g, i) => expect(Math.abs(g - FULL[i] / 2)).toBeLessThanOrEqual(1));
       expect(sent.reduce((sum, x) => sum + x.gd, 0)).toBeLessThanOrEqual(NEED);
     }, 60_000);
+
+    it("never gives a higher level less than a lower one, however short the pot is", async () => {
+      const vets = await veterans();
+      // The pot is 1,000 G$ for people who need more than 16,000; the bank would give Level 4 far more than Level 5.
+      await startPot(30_000, 1_000);
+      gd = BigInt(31_000) * E18;
+      await tick(at(DAY, "12:00:30"));
+      const cs = [];
+      for (const days of [1, 7, 14, 21]) cs.push(await build(await person(), at(DAY, "12:30:00"), DAY, days));
+      for (let i = 0; i < 20; i++) await build(await person());
+      for (const v of vets) cs.push(await build(v.p, at(DAY, "12:30:00"), DAY, v.days));
+      const live = (await dailyStatus(db, vets[0].p.id, at(DAY, "12:40:00"), ENV)).bank!;
+      for (let i = 0; i < 5; i++) await tick(at(DAY, `13:${40 + i}:00`));
+      const [l1, l2, l3, l4, l5, l6, l7, l8] = await Promise.all(cs.map((c) => got(c.id)));
+      expect(l1 < l2 && l2 < l3 && l3 < l4 && l4 <= l5 && l5 < l6 && l6 < l7 && l7 < l8).toBe(true);
+      expect(live.shareGd).toBe(l5);
+      expect(sent).toHaveLength(28);
+      const total = sent.reduce((sum, x) => sum + x.gd, 0);
+      expect(total).toBeLessThanOrEqual(31_000);
+      expect(total).toBeGreaterThan(30_900);
+    }, 60_000);
+
+    it("says a miss goes back to Level 1 until the 28th day is built, and to Level 5 from then on", async () => {
+      const p = await person();
+      await build(p, at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+      await startPot(100_000, 50_000);
+      await tick(at(DAY, "12:00:30"));
+      expect((await dailyStatus(db, p.id, at(DAY, "12:20:00"), ENV)).bank).toMatchObject({ level: { level: 5, back: 1 } });
+      await build(p, at(DAY, "12:30:00"), DAY, 28);
+      expect(await dailyStatus(db, p.id, at(DAY, "12:40:00"), ENV)).toMatchObject({ newLevel: 5, reached28Today: true, bank: { level: { level: 5, back: 5 } } });
+      // Still marked after midnight, when the card already shows the next bank.
+      expect(await dailyStatus(db, p.id, at(DAY, "23:30:00"), ENV)).toMatchObject({ newLevel: 5 });
+    });
 
     it("grows both with a top-up and never shrinks either", async () => {
       await veterans();

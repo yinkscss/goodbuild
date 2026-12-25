@@ -13,7 +13,7 @@ import { BuiltToday, ChallengeCard, Countdown, DayGrid } from "./challenge";
 import { CashOutWeekCard } from "./cashout-nudge";
 import { GithubCard } from "./github-card";
 import { useNameGuard } from "./name-gate";
-import { LevelLadder, newLevel, RewardBankCard } from "./reward-bank";
+import { LevelLadder, RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
@@ -61,7 +61,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
 
 /** The day someone moves up a level (every 7 days in a row), and the day they finish their first 28 (D267). */
 function NewLevelCard({ status }: { status: DailyJson["status"] }) {
-  const level = newLevel(status);
+  const level = status.newLevel;
   if (!level && !status.reached28Today) return null;
   return (
     <section aria-label="New level" className="min-w-0 rounded-card bg-violet p-5 text-white shadow-card">
