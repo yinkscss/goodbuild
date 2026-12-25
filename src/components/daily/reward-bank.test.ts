@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { bankWords, levelWords, type BankJson } from "./reward-bank";
+import { bankWords, levelWords, newLevel, type BankJson } from "./reward-bank";
 import { rewardLine } from "./reward-window";
 
 const opensAt = "2027-01-10T12:00:00.000Z";
@@ -50,6 +50,26 @@ describe("the reward bank's words (D261)", () => {
     expect(w.title).toBe("Build before 1:00 p.m. today to keep your 5-day streak");
     expect(w.filled).toBe(5);
     expect(w.note).toBe("If you miss it, you start again at Level 1. Then build again between 1:00 and 2:30 p.m. for your share.");
+  });
+
+  it("says up to, never a promise, from Level 5 (D267)", () => {
+    const level = { level: 5, streak: 28, daysToNext: 7, days: 28, back: 5, aimNaira: 500 };
+    expect(bankWords(bank({ phase: "before", level }), NOW).big).toBe("Up to \u20a6500");
+    expect(bankWords(bank({ phase: "before", level, amountGd: 0 }), NOW).big).toBe("Filling up");
+    expect(bankWords(bank({ level, mine: "in", shareNaira: 420 }), NOW).big).toBe("About \u20a6420");
+    expect(bankWords(bank({ phase: "none", level, amountGd: 0 }), NOW).title).toBe("No reward bank today");
+    const up = levelWords(bank({ level, mine: "in" }))!;
+    expect(up.title).toBe("You reached Level 5");
+    expect(up.note).toBe("You get up to \u20a6500 a day. 7 more days in a row to Level 6, which gets up to \u20a6600 a day. Miss a day and you start again at Level 5.");
+    const back = levelWords(bank({ level: { ...level, streak: 1 }, mine: "none" }))!;
+    expect(back.title).toBe("Level 5, day 1 of your streak with your next build");
+    expect(back.filled).toBe(0);
+  });
+
+  it("marks a new level every 7 days in a row, once built (D267)", () => {
+    const st = (streak: number, level: number, doneToday = true, days = streak) => ({ doneToday, bank: bank({ mine: doneToday ? "in" : "none", level: { level, streak, daysToNext: 7, days, back: 1 } }) });
+    expect([newLevel(st(7, 2)), newLevel(st(14, 3)), newLevel(st(28, 5)), newLevel(st(49, 8))]).toEqual([2, 3, 5, 8]);
+    expect([newLevel(st(8, 2)), newLevel(st(7, 2, false)), newLevel(st(28, 4)), newLevel(st(1, 5, true, 28))]).toEqual([null, null, null, null]);
   });
 
   it("only says 'at your level' about a bank that was shared by level (D264)", () => {

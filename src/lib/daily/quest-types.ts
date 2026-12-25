@@ -7,9 +7,14 @@ export type QuestType = (typeof QUEST_CYCLE)[number] | "launch";
 
 export const LAUNCH_DAY = 28;
 
-/** The type for a person's day number (1 to 28). Seven types, so each column of the 28-day grid is one type. */
+/** The person's round of 28 days: 1 for days 1 to 28, 2 for days 29 to 56 (D267). */
+export const roundOf = (position: number) => Math.max(1, Math.ceil(position / LAUNCH_DAY));
+/** The last day of that round, never past the last app there is. */
+export const roundEnd = (position: number, apps = Infinity) => Math.min(roundOf(position) * LAUNCH_DAY, Math.max(LAUNCH_DAY, apps));
+
+/** The type for a person's day number. Seven types, so each column of the 28-day grid is one type, in every round. */
 export function questTypeFor(position: number): QuestType {
-  if (position >= LAUNCH_DAY) return "launch";
+  if (position >= LAUNCH_DAY && position % LAUNCH_DAY === 0) return "launch";
   return QUEST_CYCLE[(Math.max(1, Math.floor(position)) - 1) % QUEST_CYCLE.length];
 }
 

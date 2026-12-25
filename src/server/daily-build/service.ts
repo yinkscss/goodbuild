@@ -7,6 +7,7 @@ import { encodeDeployData, getAddress, keccak256, toHex, type Address, type Hex 
 
 import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
 import { publishedAppsDomain } from "@/lib/published-host";
+import { POT_DAYS } from "@/lib/streak-levels";
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { checkpoint, loadFiles, recordUsage } from "@/server/agent/store";
@@ -26,7 +27,7 @@ import { publications } from "@/server/db/publish-schema";
 import { messages, projects, users, versions } from "@/server/db/schema";
 import { syncContractModules, type DeployPlan } from "@/server/deploy/service";
 
-import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankFor, bankOn, bankSettings, bankShare, bankView, builtInTime, gdWei, setAside, TYPICAL_PAYOUT_GAS, type BankView, type PayClaim } from "./bank-store";
+import { BANK_CLOSED, BANK_EMPTY, BANK_LATE, BANK_PENDING, BANK_SHARE, bankFor, bankOn, bankSettings, bankShare, bankView, builtInTime, gdWei, levelDaysOf, setAside, TYPICAL_PAYOUT_GAS, type BankView, type PayClaim } from "./bank-store";
 import { NAME_SLOT } from "./names";
 import { chooseName } from "./naming";
 import { applyDeterministic, applyValue, type SlotOutcome } from "./edits";
@@ -40,7 +41,7 @@ import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
 import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
 import { growSettings, WAITING_FRIENDS, growGate } from "./grow";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
-import { bonusOn, chainDay, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
+import { bonusOn, chainDay, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextLevelDays, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
 
 /**
  * The 28-day build (D196, D197). The chain decides: a day counts only after the person's own `GoodBuildDaily.complete`
@@ -127,14 +128,16 @@ export interface DailyStatus {
   /** The streak is alive only because of a day GoodBuild failed (D245): show the apology card. */
   streakSaved: boolean;
   /**
-   * The product (1-28 in the catalog) today's quest builds, or null after the person's 28th day (D253). Not the
+   * The product (its catalog number) today's quest builds, or null once the person has built every app (D253, D267). Not the
    * person's own day number: that is `position`. While today is done, the next product isn't drawn yet, so this is 0.
    */
   nextDay: number | null;
-  /** The person's own day number (1-28) for the build shown now: today's, or the next one once today is done. Null when finished. */
+  /** The person's own day number (29 and up in their second 28 days) for the build shown now: today's, or the next one once today is done. Null when finished. */
   position: number | null;
   /** Days the person has built so far. */
   daysDone: number;
+  /** Today's build was the 28th day in a row, for the first time (D267): the page marks it. */
+  reached28Today: boolean;
   /** Today's quest (D253): its type and the plain line for the card. Null when today is done, finished, or not verified. */
   quest: { type: QuestType; label: string; line: string; target: number | null; productId: string; level: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
@@ -184,14 +187,15 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
   const last = rows[0] ?? null;
   const grace = graceDays(env);
   const streak = liveStreak(last, today, grace);
+  const reached28 = rows.some((r) => levelDaysOf(r) >= POT_DAYS);
   const draw = questsOn(env)
     ? await todaysQuest(db, { userId, root, today, rows, doneToday: last?.gdDay === today, now, env })
     : (() => {
         // The old order (D196): one product after another. Kept behind DAILY_QUESTS=off as the way back.
-        const nextDay = nextProductDay(rows.map((r) => r.day));
+        const nextDay = nextProductDay(rows.map((r) => r.day), DAILY_BUILDS.length);
         // Quest products are numbered past 28, so a person's own day is how many they have built, not the product's number.
         const daysDone = new Set(rows.map((r) => r.day)).size;
-        return { nextDay, position: daysDone >= 28 ? null : daysDone + 1, daysDone, quest: null };
+        return { nextDay, position: nextDay === null ? null : daysDone + 1, daysDone, quest: null };
       })();
   const paid = root ? await db.select({ wei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.root, root), eq(dailyRewards.status, "confirmed"), ne(dailyRewards.kind, "referral"))) : [];
   const earnedWei = paid.reduce((sum, r) => sum + BigInt(r.wei), BigInt(0));
@@ -207,6 +211,7 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     nextDay: draw.nextDay,
     position: draw.position,
     daysDone: draw.daysDone,
+    reached28Today: last?.gdDay === today && levelDaysOf(last) === POT_DAYS && !rows.slice(1).some((r) => levelDaysOf(r) >= POT_DAYS),
     quest: draw.quest,
     doneToday: last?.gdDay === today,
     todayNaira: nairaFor(nextStreak(last, today, grace), s),
@@ -227,9 +232,9 @@ export async function dailyStatus(db: Db, userId: string, now = new Date(), env:
     owedNaira: owed.reduce((sum, r) => sum + r.naira, 0),
     heldBefore: owed.filter((r) => r.error === "held_stipend").length,
     bank: await bankView(db, root, s, now, (day) => {
-      if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), keep: null };
+      if (day <= today || last?.gdDay === today) return { streak: nextStreak(last, day, grace), days: nextLevelDays(last, reached28, day, grace), reached28, keep: null };
       // The next day's bank (after midnight), with this day's build still to do: a live streak ends without it.
-      return streak > 0 ? { streak: streak + 2, keep: streak } : { streak: 1, keep: null };
+      return streak > 0 ? { streak: streak + 2, days: levelDaysOf(last!) + 2, reached28, keep: streak } : { streak: 1, days: reached28 ? POT_DAYS : 1, reached28, keep: null };
     }),
     bankToday,
     followBonusOn: bonusOn("follow_x", env),
@@ -267,7 +272,8 @@ const GROW_LINE = "Build today's app, then bring verified friends to your apps. 
 export async function todaysQuest(db: Db, input: { userId: string; root: string | null; today: string; rows: Array<{ day: number }>; doneToday: boolean; now?: Date; env?: Env }) {
   const doneDays = new Set(input.rows.map((r) => r.day));
   const daysDone = doneDays.size;
-  const finished = daysDone >= 28;
+  // Building goes on past day 28 (D267). It ends only when there is no app left the person hasn't built.
+  const finished = DAILY_BUILDS.every((b) => doneDays.has(b.day));
   const position = finished ? null : daysDone + 1;
   // Not verified yet: day 1's preview, nothing stored.
   if (!input.root) return { nextDay: 1, position: 1, daysDone: 0, quest: null };
@@ -361,7 +367,7 @@ export async function startDay(db: Db, user: { id: string; wallet: string }, inp
   void root;
   const status = await dailyStatus(db, user.id, now, env);
   if (status.doneToday) throw new DailyError("done_today", "You've built today. Come back tomorrow for the next one.");
-  if (status.nextDay === null) throw new DailyError("finished", "You've finished all 28 days.");
+  if (status.nextDay === null) throw new DailyError("finished", "You've built every app we have. More are coming.");
   if (input.day !== status.nextDay) throw new DailyError("wrong_day", "That isn't today's quest. Go back and open today's build.");
   const build = productForDay(input.day);
   if (!build) throw new DailyError("not_found", "That day isn't ready yet. Check back soon.");
@@ -639,9 +645,11 @@ export async function completeDay(db: Db, user: { id: string; wallet: string }, 
     const last = await lastCompletion(t, root);
     if (last?.gdDay === today) throw new DailyError("done_today", "You've built today. Come back tomorrow for the next one.");
     const streak = nextStreak(last, today, graceDays(env));
+    const [best] = await t.select({ days: sql<number>`coalesce(max(coalesce(${dailyCompletions.levelDays}, ${dailyCompletions.streak})), 0)::int` }).from(dailyCompletions).where(eq(dailyCompletions.root, root));
+    const levelDays = nextLevelDays(last, best.days >= POT_DAYS, today, graceDays(env));
     const [row] = await t
       .insert(dailyCompletions)
-      .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak, finishedAt: done.at })
+      .values({ userId: user.id, root, gdDay: today, day: build.day, projectId: project.id, wallet: user.wallet.toLowerCase(), txHash: input.txHash.toLowerCase(), deployed: done.deployed?.toLowerCase() ?? null, streak, levelDays, finishedAt: done.at })
       .returning();
     let deploymentId: string | null = null;
     if (tx.predicted && tx.plan && tx.contractName) {
@@ -935,7 +943,7 @@ async function payBankDay(db: Db, c: typeof dailyCompletions.$inferSelect, deps:
       const bank = await bankFor(t, c.gdDay);
       const split = bank?.state === "split" ? bank : null;
       const waits = (await growGate(t, c, env)).waits;
-      const share = split ? bankShare(split, c.streak, s) : null;
+      const share = split ? bankShare(split, levelDaysOf(c), s) : null;
       const fixed = share !== null && share.gd > 0;
       const error = !builtInTime(c, s) ? BANK_CLOSED : split && !fixed ? BANK_EMPTY : waits ? WAITING_FRIENDS : split ? BANK_LATE : BANK_PENDING;
       const owed = fixed && error !== BANK_CLOSED;

@@ -1,3 +1,5 @@
+import { POT_DAYS } from "@/lib/streak-levels";
+
 /**
  * The 28-day build's rules (D196, D197). Pure: no database, chain or clock of its own. Every number is a setting with a
  * default here, read from the environment so the owner changes it without a release.
@@ -147,12 +149,19 @@ export const FIRST_PRODUCTS = 28;
  */
 export const chainDay = (productDay: number): number => ((productDay - 1) % FIRST_PRODUCTS) + 1;
 
-/** The product for a person's next day in the old order: the first of the 28 they haven't built. */
-export function nextProductDay(done: Iterable<number>): number | null {
+/**
+ * The days that set today's level (D267). They follow the streak, except that someone who once reached day 28 starts
+ * again from day 28 after a miss, not from day 1.
+ */
+export function nextLevelDays(previous: { gdDay: string; streak: number; levelDays?: number | null } | null, reached28: boolean, today: string, grace: Set<string> = new Set()): number {
+  if (previous && (previous.gdDay === today || carries(previous.gdDay, today, grace))) return (previous.levelDays ?? previous.streak) + (previous.gdDay === today ? 0 : 1);
+  return reached28 ? POT_DAYS : 1;
+}
+
+/** The product for a person's next day in the old order: the first they haven't built, the first 28 before the quest apps. */
+export function nextProductDay(done: Iterable<number>, products = FIRST_PRODUCTS): number | null {
   const built = new Set(done);
-  // Quest apps count toward the 28 days too, so someone who built some still finishes on their 28th.
-  if (built.size >= FIRST_PRODUCTS) return null;
-  for (let day = 1; day <= FIRST_PRODUCTS; day++) if (!built.has(day)) return day;
+  for (let day = 1; day <= products; day++) if (!built.has(day)) return day;
   return null;
 }
 

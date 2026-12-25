@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRight, Check, Copy, Gamepad2, LayoutGrid, Loader2, Trop
 
 import { useAuth } from "@/lib/auth/context";
 import { CASH_OUT_EVENT } from "@/components/home/nav";
+import { roundEnd } from "@/lib/daily/quest-types";
 import { cn } from "@/lib/utils";
 import { ShareRow } from "./bonus-card";
 import { GithubAfterBuild, type GithubChallengeJson } from "./github-card";
@@ -97,7 +98,7 @@ function DayView({ product, data, recovering = false, onVerified, previewResult,
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
         <div className="rounded-card bg-surface p-6 shadow-card">
           <p className="eyebrow flex items-center gap-2">
-            {product.kind === "game" ? <Gamepad2 className="size-3.5" /> : <LayoutGrid className="size-3.5" />} {dayNumber ? `Day ${dayNumber} of 28 · ` : ""}{isToday && data.status.quest ? `${data.status.quest.label} quest` : product.kind === "game" ? "Game" : "App"}
+            {product.kind === "game" ? <Gamepad2 className="size-3.5" /> : <LayoutGrid className="size-3.5" />} {dayNumber ? `Day ${dayNumber} of ${roundEnd(dayNumber, data.products.length)} · ` : ""}{isToday && data.status.quest ? `${data.status.quest.label} quest` : product.kind === "game" ? "Game" : "App"}
           </p>
           <h2 className="display mt-2 text-[26px] leading-[.95] font-extrabold text-violet-ink sm:text-[30px]">{product.name}</h2>
           <p className="mt-2 text-sm text-grey-600">{product.tagline}</p>

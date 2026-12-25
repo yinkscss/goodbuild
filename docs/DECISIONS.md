@@ -3110,3 +3110,15 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **On chain:** the done tap uses the usual check-in contract, with the fee covered once per person (gas grant kind `github`), within the grant's usual limits. When it isn't covered, the tap stays unrecorded and the app still counts.
 - **Counts as of the check:** a repository made private later stays done.
 - **Needs:** `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Without them the card is hidden.
+
+### D267. Every week is a new level, and building goes on after day 28 (25 Dec 2026; extends D264, D261, D265)
+**Decided by:** owner ("when you finish your first 28-day streak, you now graduate to level 2 ... 500 naira daily and be growing from there"; then "every week is a new level. So every week your share or your money progresses ... the longer you stay, the more you make"). The steps to ₦800, the separate pot, the rule after a missed day and the numbers' limits are Claude's.
+- **Names:** Level 2 already meant day 7 (D264), so there is one ladder. Levels 1 to 4 are days 1 to 28, unchanged. Levels 5 to 8 start at day 28, 35, 42 and 49.
+- **Pay:** Levels 1 to 4 share the bank as before. Levels 5 to 8 aim for ₦500, 600, 700 and 800 a day, always said as "up to". ₦800 is about 5,150 G$ at ₦0.1553, under the 6,000 G$ payout maximum.
+- **The pot:** they are paid from a pot of their own, so people at the top don't shrink everyone else's share. The owner sets its daily G$ on `/hackathon/admin/reward-bank`. **It is 0, off, until the owner sets it;** then Level 4 stays the top. It takes only what the people near or past day 28 need, never the whole amount for nothing.
+- **When the wallet is short:** the bank and the pot are cut by the same part. When the pot can't cover its people, all of them get less by the same part. Pot and rules are fixed when a day's bank opens.
+- **Building goes on:** the draw no longer stops at 28. It runs until a person has built every app (78 today). Day 56 is a launch day like day 28.
+- **After a missed day:** the streak starts at 1 as always. Someone who reached day 28 in a row once starts again at Level 5, not Level 1. `daily_completions.level_days` keeps the days that set the level.
+- **Not a rule:** bringing friends to move up a level. Claude proposed it from the owner's words and the owner corrected it. The Grow quest (D259) is unchanged.
+- **Cost (Claude's estimate, ₦0.1553 per G$, 30 new people a day, keep rates of 4 to 24 December):** paying everyone at Level 5 and up in full needs about 92,000 G$ a day on 5 January, 199,000 on 14 January, 585,000 on 31 January. A pot of 150,000 G$ pays in full until about 12 January, then everyone's amount goes down.
+- **Known effect:** if the pot runs far short, a Level 5 person could get less than they would from the bank. The owner page shows what paying in full needs.

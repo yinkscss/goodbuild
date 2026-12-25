@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { chainDay, dailySettings, graceDays, liveStreak, nairaFor, nextProductDay, nextStreak, streakSavedByGrace, topUpGd } from "./rules";
+import { chainDay, dailySettings, graceDays, liveStreak, nairaFor, nextLevelDays, nextProductDay, nextStreak, streakSavedByGrace, topUpGd } from "./rules";
 
 const s = dailySettings({});
 
@@ -65,6 +65,9 @@ describe("daily build rules", () => {
     expect(nextProductDay([])).toBe(1);
     expect(nextProductDay(upTo(3))).toBe(4);
     expect(nextProductDay(upTo(28))).toBeNull();
+    // Past day 28 the quest apps follow (D267).
+    expect(nextProductDay(upTo(28), 78)).toBe(29);
+    expect(nextProductDay(upTo(78), 78)).toBeNull();
     // Someone who built quest apps (29 on) isn't told they have finished.
     expect(nextProductDay([1, 57])).toBe(2);
   });
@@ -75,5 +78,17 @@ describe("the number a product's transaction carries (D265)", () => {
     for (let day = 1; day <= 28; day++) expect(chainDay(day)).toBe(day);
     expect([29, 56, 57, 78].map(chainDay)).toEqual([1, 28, 1, 22]);
     for (let day = 1; day <= 400; day++) expect(chainDay(day) >= 1 && chainDay(day) <= 28).toBe(true);
+  });
+});
+
+describe("the days that set the level (D267)", () => {
+  const last = (gdDay: string, streak: number, levelDays: number | null = null) => ({ gdDay, streak, levelDays });
+  it("follow the streak, and after a miss start at 1, or at 28 for someone who got there once", () => {
+    expect(nextLevelDays(null, false, "2027-01-10")).toBe(1);
+    expect(nextLevelDays(last("2027-01-09", 6), false, "2027-01-10")).toBe(7);
+    expect(nextLevelDays(last("2027-01-05", 20), false, "2027-01-10")).toBe(1);
+    expect(nextLevelDays(last("2027-01-05", 40, 40), true, "2027-01-10")).toBe(28);
+    // Back for three days in a row: the level goes on from 28, not from the streak.
+    expect(nextLevelDays(last("2027-01-09", 3, 30), true, "2027-01-10")).toBe(31);
   });
 });

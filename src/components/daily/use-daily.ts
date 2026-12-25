@@ -11,11 +11,13 @@ export interface DailyStatusJson {
   streak: number;
   /** The streak is alive only because of a day GoodBuild failed (D245). */
   streakSaved?: boolean;
-  /** The catalog product today's quest builds (D253), 0 while today is done, null when all 28 days are built. */
+  /** The catalog product today's quest builds (D253), 0 while today is done, null when every app is built (D267). */
   nextDay: number | null;
-  /** The person's own day number (1-28) for the build shown now. Older servers don't send it. */
+  /** The person's own day number (29 and up in the second 28 days) for the build shown now. Older servers don't send it. */
   position?: number | null;
   daysDone?: number;
+  /** Today's build was the 28th day in a row, for the first time (D267). */
+  reached28Today?: boolean;
   /** Today's quest (D253). */
   quest?: { type: string; label: string; line: string; target: number | null; productId: string; level?: 1 | 2 | 3 | null } | null;
   doneToday: boolean;
@@ -51,9 +53,11 @@ export interface DailyStatusJson {
     shareNaira: number;
     lastShareNaira: number | null;
     /** Streak level (D264), counting that day's build. Null or missing on a bank shared equally. */
-    level?: { level: number; streak: number; daysToNext: number | null; keep?: number | null } | null;
+    level?: { level: number; streak: number; daysToNext: number | null; keep?: number | null; days?: number; back?: number; aimNaira?: number | null } | null;
     lastByLevel?: boolean;
     levelNaira?: number[] | null;
+    /** The pot for Level 5 and up (D267), or null without one. For someone in it, `amountGd` and `builders` are the pot's. */
+    pot?: { amountGd: number; builders: number } | null;
     mine: "none" | "in" | "sending" | "paid" | "outside" | "friends";
   } | null;
   /** Today's build is paid from the bank: the older amounts don't apply to it. */

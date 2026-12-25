@@ -15,7 +15,7 @@ import { isAdminWallet } from "@/server/settings/mainnet-access";
 
 export const metadata: Metadata = { title: "Reward bank · GoodBuild", robots: { index: false } };
 
-/** The owner's one number and one button (D261). Only wallets in ADMIN_WALLETS see it; everyone else gets a 404. */
+/** The owner's bank and Level 5 and up pot (D261, D267). Only wallets in ADMIN_WALLETS see it; everyone else gets a 404. */
 export default function RewardBankPage() {
   return (
     <AppShell active="settings" width="max-w-[560px]">
@@ -34,5 +34,5 @@ async function Bank() {
   const db = await getDb();
   const s = dailySettings();
   const [settings, funding, price, levelCounts] = await Promise.all([bankSettings(db), bankFunding(db, payDeps(), new Date()).catch(() => null), ngnPerGd(s), lastLevelCounts(db, s)]);
-  return <BankForm started={Boolean(settings?.startDay)} bankGd={settings?.bankGd ?? 100_000} funding={funding} price={price} capNaira={s.capNaira} levelCounts={levelCounts} />;
+  return <BankForm started={Boolean(settings?.startDay)} bankGd={settings?.bankGd ?? 100_000} potGd={settings?.potGd ?? 0} funding={funding} price={price} capNaira={s.capNaira} levelCounts={levelCounts} />;
 }

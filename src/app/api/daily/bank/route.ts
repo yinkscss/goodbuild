@@ -8,9 +8,9 @@ import { getDb } from "@/server/db/client";
 import { isAdminWallet } from "@/server/settings/mainnet-access";
 
 const headers = { "Cache-Control": "no-store" };
-const body = z.object({ bankGd: z.number().int().min(0).max(MAX_BANK_GD) });
+const body = z.object({ bankGd: z.number().int().min(0).max(MAX_BANK_GD), potGd: z.number().int().min(0).max(MAX_BANK_GD).optional() });
 
-/** Set how much G$ each day's reward bank holds, from the next one on (D261). Admin wallets only. */
+/** Set how much G$ each day's reward bank and the Level 5 and up pot hold, from the next one on (D261, D267). Admin wallets only. */
 export async function POST(request: Request) {
   try {
     const s = await requireSession();
@@ -18,8 +18,8 @@ export async function POST(request: Request) {
     const parsed = body.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "invalid_body", message: `Enter a whole number up to ${MAX_BANK_GD.toLocaleString("en-US")}.` }, { status: 400 });
     const db = await getDb();
-    const settings = await setBank(db, parsed.data.bankGd, s.user.wallet);
-    return NextResponse.json({ startDay: settings.startDay, bankGd: settings.bankGd, funding: await bankFunding(db, payDeps(), new Date()).catch(() => null) }, { headers });
+    const settings = await setBank(db, parsed.data.bankGd, s.user.wallet, new Date(), parsed.data.potGd);
+    return NextResponse.json({ startDay: settings.startDay, bankGd: settings.bankGd, potGd: settings.potGd, funding: await bankFunding(db, payDeps(), new Date()).catch(() => null) }, { headers });
   } catch (error) {
     return errorResponse(error);
   }

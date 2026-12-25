@@ -19,9 +19,20 @@ Every 7 days of streak moves you up a level, and a higher level gets more of the
 - Level 1, days 1 to 6: one share.
 - Level 2, days 7 to 13: one and a half times a Level 1 share.
 - Level 3, days 14 to 20: twice a Level 1 share.
-- Level 4, day 21 until you finish the 28 days: two and a half times a Level 1 share.
+- Level 4, day 21 and up: two and a half times a Level 1 share.
 
-The streak you already have counts. If you miss a day, your streak starts again and you go back to Level 1. A build outside 1:00 to 2:30 p.m. keeps your streak and level but has no share that day. The app shows your level and how many days are left to the next one. Nobody can promise an amount: when more people reach high levels, the same bank is split into more parts.
+The streak you already have counts. If you miss a day, your streak starts again and you go back to Level 1, unless you already reached Level 5 (see below). A build outside 1:00 to 2:30 p.m. keeps your streak and level but has no share that day. The app shows your level and how many days are left to the next one. Nobody can promise an amount: when more people reach high levels, the same bank is split into more parts.
+
+## What happens after day 28?
+You keep building. New apps open, your streak goes on, and the page shows days 29 to 56. Nobody gets the same app twice.
+
+There can be four more levels after day 28. The app shows them when they are on:
+- Level 5, from day 28 in a row: up to ₦500 a day.
+- Level 6, from day 35: up to ₦600 a day.
+- Level 7, from day 42: up to ₦700 a day.
+- Level 8, from day 49: up to ₦800 a day.
+
+These come from their own daily amount, not from the bank. It is always "up to": on a day when it can't cover everyone, everyone at these levels gets less by the same part. The same time counts, 1:00 to 2:30 p.m. Nigeria time. If you miss a day after reaching Level 5, you start again at Level 5, not Level 1. When Levels 5 to 8 are off, you stay at Level 4 and share the bank.
 
 ## When do I have to build to get a share?
 Finish your build between 1:00 and 2:30 p.m. Nigeria time. What counts is when your build lands on Celo, not when you start it, so start a few minutes early. A few minutes after 2:30 p.m. the shares are worked out and sent straight to people's wallets. You don't need to claim anything.
@@ -41,7 +52,7 @@ They are saved. People who built in time and were still waiting are paid first. 
 Days 6, 13, 20 and 27 of the 28-day build are Grow days. You still build that day and your streak still counts. That day's G$ is paid once enough verified friends have joined your apps: 3 friends for the first Grow day, then 5, 8 and 10, counted over the whole challenge. On the 28-day page, open "Grow your app", pick one of your apps and share its friend link (WhatsApp works best). A friend opens the link, verifies with GoodDollar, supports GoodBuild on FlowState and taps once with their own wallet; we cover the tiny fee if their wallet is short. Each person counts once for you, your own accounts don't count, and one person can help at most 3 builders. As soon as you reach the number, the waiting G$ is sent automatically. Build your Grow day between 1:00 and 2:30 p.m. too: your share of that day's bank is set aside for you and sent once your friends have joined. A Grow day built outside that time has no share.
 
 ## What happens if I miss a day?
-Your streak starts again from day 1. Do your build every GoodDollar day. The GoodDollar day runs from noon to noon UTC (1pm to 1pm Nigeria time).
+Your streak starts again from day 1, and so does your level. If you already built 28 days in a row and Level 5 is on, your level starts again at Level 5. Do your build every GoodDollar day. The GoodDollar day runs from noon to noon UTC (1pm to 1pm Nigeria time).
 
 ## Can I earn more?
 Yes:

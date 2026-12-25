@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getAddress, keccak256, type Address, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 
@@ -155,6 +155,27 @@ describe.each(testBackends())("daily build on $name", (backend) => {
     const s = await dailyStatus(db, u.id, day(0), ENV);
     expect(s).toMatchObject({ doneToday: true, streak: 1, verified: true });
   });
+
+  it("keeps going after 28 days in a row, and a miss after that goes back to day 28's level, not to day 1's (D267)", async () => {
+    const u = await newUser();
+    const root = u.root.toLowerCase();
+    await db.update(users).set({ goodidRoot: root }).where(eq(users.id, u.id));
+    const key = (n: number) => day(n).toISOString().slice(0, 10);
+    // Products 51 to 77, so what is left to draw still has the simple ones.
+    for (let i = 1; i <= 27; i++) await db.insert(dailyCompletions).values({ userId: u.id, root, gdDay: key(i - 28), day: 50 + i, wallet: u.wallet, txHash: hash(), streak: i, createdAt: day(i - 28) });
+    const next = async (n: number) => (await dailyStatus(db, u.id, day(n), ENV)).nextDay!;
+    const rowOn = async (n: number) => (await db.select().from(dailyCompletions).where(and(eq(dailyCompletions.root, root), eq(dailyCompletions.gdDay, key(n)))))[0];
+    await finishDay(u, await next(0), day(0));
+    expect(await dailyStatus(db, u.id, day(0), ENV)).toMatchObject({ streak: 28, position: 29, reached28Today: true });
+    const s = await dailyStatus(db, u.id, day(1), ENV);
+    expect(s).toMatchObject({ streak: 28, position: 29, doneToday: false, reached28Today: false });
+    await finishDay(u, s.nextDay!, day(1));
+    expect(await rowOn(1)).toMatchObject({ streak: 29, levelDays: 29 });
+    // Two days missed: the streak starts again, the level at day 28.
+    await finishDay(u, await next(4), day(4));
+    expect(await rowOn(4)).toMatchObject({ streak: 1, levelDays: 28 });
+    expect((await dailyStatus(db, u.id, day(4), ENV)).reached28Today).toBe(false);
+  }, 60_000);
 
   it("refuses a completion that deployed something other than this product's compiled contract", async () => {
     const u = await newUser();

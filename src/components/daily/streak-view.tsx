@@ -1,6 +1,7 @@
 "use client";
 
 import { GrowCard } from "@/components/grow/grow-card";
+import { LEVEL_WORDS } from "@/lib/streak-levels";
 import * as React from "react";
 import Link from "next/link";
 import { Dialog as D } from "radix-ui";
@@ -12,7 +13,7 @@ import { BuiltToday, ChallengeCard, Countdown, DayGrid } from "./challenge";
 import { CashOutWeekCard } from "./cashout-nudge";
 import { GithubCard } from "./github-card";
 import { useNameGuard } from "./name-gate";
-import { RewardBankCard } from "./reward-bank";
+import { LevelLadder, newLevel, RewardBankCard } from "./reward-bank";
 import { RewardRulesCard, RewardWindowLine } from "./reward-window";
 import { StreakSavedNote } from "./streak-saved";
 import { VerifyStep } from "./verify-step";
@@ -32,8 +33,10 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
   return (
     <div className="mx-auto grid w-full max-w-[560px] min-w-0 grid-cols-1 gap-3">
       {status.streakSaved && !status.doneToday && <StreakSavedNote streak={status.streak} className="bg-surface shadow-card" />}
+      <NewLevelCard status={status} />
       {status.bank ? <RewardBankCard status={status} onRefresh={onReload} /> : status.verified && <RewardRulesCard status={status} />}
       <TodayCard data={data} onVerified={onVerified ?? (() => {})} lastDone={lastDone} next={status.doneToday ? undefined : byDay(status.nextDay)} onStart={() => status.nextDay && onOpenDay(status.nextDay)} />
+      {status.verified && status.bank && <LevelLadder bank={status.bank} />}
       <Scoreboard data={data} onCashOut={onCashOut} />
       <CashOutWeekCard verified={status.verified} onCashOut={onCashOut} />
 
@@ -43,7 +46,7 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
       <BonusCards status={status} onClaimed={onReload} />
 
       <section aria-label="Your days" className="min-w-0 rounded-card bg-surface p-3 shadow-card">
-        <DayGrid status={status} />
+        <DayGrid status={status} apps={products.length} />
         <button type="button" onClick={() => setAll(true)} className="mt-1 min-h-11 px-1 text-sm font-semibold text-violet outline-none focus-visible:shadow-focus">
           See your days
         </button>
@@ -53,6 +56,23 @@ export function StreakView({ data, onOpenDay, onCashOut, onReload, onVerified }:
 
       <AllDays open={all} onOpenChange={setAll} data={data} today={today} onOpenDay={(d) => (setAll(false), onOpenDay(d))} />
     </div>
+  );
+}
+
+/** The day someone moves up a level (every 7 days in a row), and the day they finish their first 28 (D267). */
+function NewLevelCard({ status }: { status: DailyJson["status"] }) {
+  const level = newLevel(status);
+  if (!level && !status.reached28Today) return null;
+  return (
+    <section aria-label="New level" className="min-w-0 rounded-card bg-violet p-5 text-white shadow-card">
+      <p className="text-[13px] font-semibold text-pink">{status.streak} days in a row</p>
+      <h2 className="display mt-2 text-[30px] leading-[.95] font-extrabold">{level ? `You reached Level ${level}` : "You finished 28 days"}</h2>
+      <p className="mt-3 text-sm">
+        {status.reached28Today && level ? "You finished your first 28 days. " : ""}
+        {level ? `Now you get ${LEVEL_WORDS[level - 1]}. Keep going to earn more.` : ""}
+        {status.reached28Today ? `${level ? " " : ""}Your next 28 days start tomorrow, with new apps.` : ""}
+      </p>
+    </section>
   );
 }
 
@@ -86,7 +106,7 @@ function Scoreboard({ data, onCashOut }: { data: DailyJson; onCashOut: () => voi
       )}
       <div className="mt-4 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <div className="min-w-0">
-          <p className="min-w-0 text-sm text-grey-600">{status.nextDay !== null && (status.bankToday || (status.doneToday && status.bank)) ? (status.doneToday ? "Next reward: a share of the next bank" : "Today's reward: a share of the bank") : status.nextDay !== null ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}${status.owedNaira ? ` + ${naira(status.owedNaira)} owed` : ""}` : "All 28 days built"}</p>
+          <p className="min-w-0 text-sm text-grey-600">{status.nextDay !== null && (status.bankToday || (status.doneToday && status.bank)) ? `${status.doneToday ? "Next reward" : "Today's reward"}: ${status.bank?.level?.aimNaira ? `up to ${naira(status.bank.level.aimNaira)}` : status.doneToday ? "a share of the next bank" : "a share of the bank"}` : status.nextDay !== null ? `${status.doneToday ? "Next reward" : "Today's reward"} ${naira(status.todayNaira)}${status.owedNaira ? ` + ${naira(status.owedNaira)} owed` : ""}` : "You built every app"}</p>
           {status.nextDay !== null && <RewardWindowLine status={status} className="mt-0.5" />}
         </div>
         <button type="button" onClick={onCashOut} className="min-h-11 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus">
@@ -125,8 +145,8 @@ function TodayCard({ data, lastDone, next, onStart, onVerified }: { data: DailyJ
   if (status.nextDay === null)
     return (
       <section className="min-w-0 rounded-card bg-surface p-5 shadow-card">
-        <h2 className="display text-[26px] leading-[.95] font-extrabold text-violet-ink">You built all 28</h2>
-        <p className="mt-2 text-sm text-grey-600">Every day is live on Celo. Tap a day below to open it.</p>
+        <h2 className="display text-[26px] leading-[.95] font-extrabold text-violet-ink">You built every app</h2>
+        <p className="mt-2 text-sm text-grey-600">They are all live on Celo. Tap a day below to open one. More apps are coming.</p>
       </section>
     );
   if (status.doneToday)

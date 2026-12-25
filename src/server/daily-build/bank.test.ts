@@ -431,7 +431,7 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     const total = sent.reduce((sum, x) => sum + x.gd, 0);
     expect(total).toBeLessThanOrEqual(150_000);
     expect(total).toBeGreaterThan(149_800);
-    expect(await lastLevelCounts(db, dailySettings(ENV))).toEqual([43, 30, 34, 0]);
+    expect(await lastLevelCounts(db, dailySettings(ENV))).toEqual([43, 30, 34, 0, 0, 0, 0, 0]);
   }, 60_000);
 
   it("never changes the rules of a bank that was already open, and gives a late build its own level's share (D264)", async () => {
@@ -483,6 +483,95 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     expect((await dailyStatus(db, p.id, at(DAY, "12:37:00"), ENV)).bank).toMatchObject({ mine: "in", shareGd: open.shareGd, level: { level: 2, streak: 7 } });
     for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${40 + i}:00`));
     expect((await dailyStatus(db, p.id, at(DAY, "14:00:00"), ENV)).bank).toMatchObject({ mine: "paid", shareGd: open.shareGd });
+  });
+
+  describe("the pot for Level 5 and up (D267)", () => {
+    const startPot = (bankGd: number, potGd: number) => setBank(db, bankGd, "0xOwner", at("2027-01-09", "15:00:00"), potGd);
+    const got = async (id: string) => Number(BigInt((await row(id)).amountWei) / E18);
+    /** Four people who built yesterday and would be at days 28, 35, 42 and 49 today. */
+    async function veterans() {
+      const all = [];
+      for (const days of [28, 35, 42, 49]) {
+        const p = await person();
+        await build(p, at("2027-01-09", "12:30:00"), "2027-01-09", days - 1);
+        all.push({ p, days });
+      }
+      return all;
+    }
+    const FULL = [3209, 3850, 4492, 5134];
+    const NEED = FULL.reduce((a, b) => a + b, 0);
+
+    it("pays \u20a6500, 600, 700 and 800 from the pot, and leaves the bank to everyone else", async () => {
+      const vets = await veterans();
+      await startPot(100_000, 50_000);
+      gd = BigInt(150_000) * E18;
+      await tick(at(DAY, "12:00:30"));
+      // Only what these four need is taken, not the owner's whole pot.
+      expect(await bankFor(db, DAY)).toMatchObject({ potOn: true, potTargetGd: NEED, potFundedGd: NEED, fundedGd: 100_000 });
+      const cs = [];
+      for (const v of vets) cs.push(await build(v.p, at(DAY, "12:30:00"), DAY, v.days));
+      const others = [];
+      for (let i = 0; i < 40; i++) others.push(await build(await person()));
+      expect((await dailyStatus(db, vets[1].p.id, at(DAY, "12:40:00"), ENV)).bank).toMatchObject({ mine: "in", builders: 4, shareGd: 3850, shareNaira: 600, level: { level: 6, aimNaira: 600, back: 5 }, pot: { amountGd: NEED } });
+      for (let i = 0; i < 5; i++) await tick(at(DAY, `13:${40 + i}:00`));
+      expect(await Promise.all(cs.map((c) => got(c.id)))).toEqual(FULL);
+      expect(await got(others[0].id)).toBe(2500);
+      expect(await bankFor(db, DAY)).toMatchObject({ state: "split", builders: 40, potBuilders: 4, potNeedGd: NEED, shareGd: 2500 });
+      expect((await row(cs[3].id)).status).toBe("confirmed");
+      expect(await lastLevelCounts(db, dailySettings(ENV))).toEqual([40, 0, 0, 0, 1, 1, 1, 1]);
+    }, 60_000);
+
+    it("cuts the bank and the pot by the same part when the wallet is short, and never pays more than it holds", async () => {
+      const vets = await veterans();
+      await startPot(NEED, 50_000);
+      gd = BigInt(NEED) * E18;
+      await tick(at(DAY, "12:00:30"));
+      const bank = (await bankFor(db, DAY))!;
+      expect(Math.abs(bank.fundedGd - bank.potFundedGd)).toBeLessThanOrEqual(1);
+      expect(bank.fundedGd + bank.potFundedGd).toBeLessThanOrEqual(NEED);
+      const cs = [];
+      for (const v of vets) cs.push(await build(v.p, at(DAY, "12:30:00"), DAY, v.days));
+      for (let i = 0; i < 10; i++) await build(await person());
+      for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${40 + i}:00`));
+      const paid = await Promise.all(cs.map((c) => got(c.id)));
+      paid.forEach((g, i) => expect(Math.abs(g - FULL[i] / 2)).toBeLessThanOrEqual(1));
+      expect(sent.reduce((sum, x) => sum + x.gd, 0)).toBeLessThanOrEqual(NEED);
+    }, 60_000);
+
+    it("grows both with a top-up and never shrinks either", async () => {
+      await veterans();
+      await startPot(NEED, 50_000);
+      gd = BigInt(NEED) * E18;
+      await tick(at(DAY, "12:00:30"));
+      const first = (await bankFor(db, DAY))!;
+      gd = BigInt(NEED * 2) * E18;
+      await tick(at(DAY, "12:10:00"));
+      expect(await bankFor(db, DAY)).toMatchObject({ fundedGd: NEED, potFundedGd: NEED });
+      expect(first.fundedGd).toBeLessThan(NEED);
+      // Nothing else may spend today's bank and pot, nor tomorrow's.
+      expect(await setAside(db, "other", at(DAY, "12:11:00"))).toMatchObject({ gdWei: BigInt(NEED * 4) * E18 });
+    });
+
+    it("without a pot, day 28 and up stays Level 4 and shares the bank", async () => {
+      const [v] = await veterans();
+      await start();
+      await tick(at(DAY, "12:00:30"));
+      const c = await build(v.p, at(DAY, "12:30:00"), DAY, 28);
+      for (let i = 0; i < 40; i++) await build(await person());
+      expect((await dailyStatus(db, v.p.id, at(DAY, "12:40:00"), ENV)).bank).toMatchObject({ level: { level: 4, aimNaira: null }, pot: null });
+      for (let i = 0; i < 4; i++) await tick(at(DAY, `13:${40 + i}:00`));
+      // 40 x 2 + 5 half parts: 100,000 x 5 / 85, held to \u20a6500.
+      expect(await got(c.id)).toBe(3209);
+    }, 60_000);
+
+    it("changing the pot never changes a bank that is open", async () => {
+      await veterans();
+      await start();
+      await tick(at(DAY, "12:00:30"));
+      await setBank(db, 100_000, "0xOwner", at(DAY, "12:20:00"), 50_000);
+      await tick(at(DAY, "12:21:00"));
+      expect(await bankFor(db, DAY)).toMatchObject({ potOn: false, potFundedGd: 0 });
+    });
   });
 
   it("keeps the settings to one row", async () => {
