@@ -8,7 +8,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Page:** new-level card and the row of levels in `streak-view.tsx` and `reward-bank.tsx`, days 29 to 56 in `challenge.tsx`. Preview: `/dev/preview?daily=level-up|day-28|day-28-no-pot|round-two|round-two-back|bank-admin`.
 - **Telegram post:** `docs/posts/weekly-levels.txt`, sent with `scripts/community-post.ts` (a dry run unless `--send`). Not sent. It names Levels 5 to 8, so set the pot first, and get the owner's yes on the exact words.
 - **Timing:** the first people reach day 28 on 1 January 2027. Without this release they can't build on 2 January and lose their streak.
-- **To switch on:** the owner sets the G$ for Level 5 and up to 150,000 (decided 25 Dec 2026) on the reward bank page. 0 keeps it off.
+- **To switch on:** on the reward bank page, the owner enters 150,000 G$ for Level 5 and up (amount decided 25 Dec 2026). 0 keeps it off.
 - **Not verified:** a real pot on mainnet, and a real phone.
 
 ## 50 quest apps, a daily feel and the GitHub challenge (24 Dec 2026, D265 and D266, branch `claude/daily-fifty`)
