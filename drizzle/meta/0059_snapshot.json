@@ -1,5 +1,5 @@
 {
-  "id": "30c7667f-0534-4fb3-8a7f-a9b22a8f67c1",
+  "id": "2fd5c2d0-e531-4f21-a855-2c2201725235",
   "prevId": "72472829-b144-4d27-8ccd-345d7e9b58b6",
   "version": "7",
   "dialect": "postgresql",
@@ -5118,7 +5118,7 @@
       "checkConstraints": {
         "checkin_events_kind_known": {
           "name": "checkin_events_kind_known",
-          "value": "\"checkin_events\".\"kind\" in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve', 'vote', 'friend', 'github')"
+          "value": "\"checkin_events\".\"kind\" in ('refill', 'welcome', 'verified', 'deploy', 'hello', 'approve', 'vote', 'friend')"
         },
         "checkin_events_outcome_known": {
           "name": "checkin_events_outcome_known",
@@ -6765,6 +6765,20 @@
           "notNull": true,
           "default": 0
         },
+        "levels": {
+          "name": "levels",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "half_parts": {
+          "name": "half_parts",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "ngn_per_gd": {
           "name": "ngn_per_gd",
           "type": "text",
@@ -7200,99 +7214,6 @@
         "daily_follow_claims_user_id_users_id_fk": {
           "name": "daily_follow_claims_user_id_users_id_fk",
           "tableFrom": "daily_follow_claims",
-          "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.daily_github": {
-      "name": "daily_github",
-      "schema": "",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "full_name": {
-          "name": "full_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "github_id": {
-          "name": "github_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "commit_sha": {
-          "name": "commit_sha",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "daily_github_user": {
-          "name": "daily_github_user",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "daily_github_project_id_projects_id_fk": {
-          "name": "daily_github_project_id_projects_id_fk",
-          "tableFrom": "daily_github",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "daily_github_user_id_users_id_fk": {
-          "name": "daily_github_user_id_users_id_fk",
-          "tableFrom": "daily_github",
           "tableTo": "users",
           "columnsFrom": [
             "user_id"

@@ -39,12 +39,12 @@ export function rewardLine(status: WindowStatus, now: number): string {
   const phase = windowPhase(status, now);
   // D259: once Grow is on, a Grow day's reward also waits for the builder's verified friends (the quest then has a target).
   const grow = status.quest?.type === "grow" && status.quest.target !== null ? ", paid once your friends join" : "";
-  // D261: on a bank day there is no fixed amount and no ₦100 later: an equal share, or the streak alone.
+  // D261: on a bank day there is no fixed amount and no ₦100 later: a share, or the streak alone.
   if (status.bankToday && phase !== "off") {
     if (status.bank?.phase === "none") return "Builds your streak. No reward bank today";
     if (status.bank?.phase === "shared") return "Builds your streak. Today's reward bank is already shared";
-    if (phase === "open") return `Reward bank open, ${minutesLeft(status.window!.closesAt, now)}m left: finish now for an equal share${grow}`;
-    if (phase === "before") return `Finish between ${windowWords(status.window!).replace(" to ", " and ")} for an equal share of the reward bank${grow}`;
+    if (phase === "open") return `Reward bank open, ${minutesLeft(status.window!.closesAt, now)}m left: finish now for your share${grow}`;
+    if (phase === "before") return `Finish between ${windowWords(status.window!).replace(" to ", " and ")} for your share of the reward bank${grow}`;
     return "Builds your streak. Today's reward bank has closed";
   }
   if (phase === "off") return `Worth about ${naira(status.todayNaira)} in G$${grow}`;

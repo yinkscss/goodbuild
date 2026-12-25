@@ -3075,7 +3075,16 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Kept:** one payment per friend ever, 10 friends an inviter a day, and an open bank or unsent shares are never touched. It does go before a bank that hasn't opened (the owner sent the money for this), so the next bank may need a top-up. The automatic pay-back still leaves the next bank alone. A short wallet stops the run; pressing again carries on.
 - **Side effect:** these payments count toward the day's 20,000 G$ of older rewards, so the ₦100s wait until the next day.
 
-### D265. Fifty quest apps join the daily draw, and the challenge gets a day (24 Dec 2026; extends D253, D254; D264 is the open streak-levels PR)
+### D264. Streak levels: a longer streak gets a bigger part of the reward bank (24 Dec 2026; decided by the owner; changes D261's equal shares)
+**Decided by:** owner ("people that have been participating for the streaks longer will get a bigger cut", every 7 days; then "Gentle", with a bank of 150,000 G$). The weights and wording are Claude's, approved from a plan page.
+- **What:** Level 1 is days 1 to 6 (1 part), Level 2 days 7 to 13 (1.5), Level 3 days 14 to 20 (2), Level 4 day 21 and up (2.5). The day's streak, counting that day's build, decides. Missing a day goes back to Level 1, as the streak does; days GoodBuild was down still don't break it (D245).
+- **Same as before:** one bank, 1:00 to 2:30 p.m. Lagos, at most ₦500 each, the remainder rolls over, Grow-day shares wait for friends (D259), and a build counted late gets the share of its own level.
+- **Never mid-bank:** `daily_banks.levels` is set when a bank opens, so a bank opened before this went live is still shared equally.
+- **With 23 Dec's 107 builders (43, 30, 34 and 0 by level) at ₦0.1553 per G$:** 100,000 G$ gives ₦100, ₦149, ₦199; 150,000 G$ gives ₦149, ₦224, ₦299. Equal shares gave ₦145 and ₦218.
+- **Known effect:** the bank doesn't grow with levels, so as people move up each part is worth less. If the same people all kept going for a week, a new builder would get about ₦111 from 150,000 G$.
+- **Bank size:** the owner sets it on `/hackathon/admin/reward-bank`, which now shows what each level would get.
+
+### D265. Fifty quest apps join the daily draw, and the challenge gets a day (24 Dec 2026; extends D253, D254)
 **Decided by:** owner ("build me 50 real apps we can input into goodbuild daily challenge. more sophisticated stuff. then make it feel like a daily challenge"). The choice of apps, the retirement below and the design are Claude's.
 - **What:** products 29 to 78, seven for each type (Ship, Own, Play, Move, Connect, Grow, Show) and one for launch day. Each is a whole app: its own contract, screens, rules and G$ handling. `src/server/agent/daily-builds/studio/`.
 - **The draw:** today's type first takes a quest app made for it, then one of the first 28 of the right kind, then anything unused. Play mixes the arcade games with the new G$ board games. Launch day's app is kept for day 28. Nobody gets the same app twice.

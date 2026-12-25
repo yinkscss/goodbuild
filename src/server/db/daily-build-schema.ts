@@ -1,4 +1,4 @@
-import { customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
 
@@ -348,6 +348,10 @@ export const dailyBanks = pgTable("daily_banks", {
   builders: integer("builders").notNull().default(0),
   shareGd: integer("share_gd").notNull().default(0),
   shareNaira: integer("share_naira").notNull().default(0),
+  /** Shared by streak level (D264)? Fixed when the bank opens. If so `share_gd` is a Level 1 share. */
+  levels: boolean("levels").notNull().default(false),
+  /** The split's total weight, in half parts, on a bank with levels. */
+  halfParts: integer("half_parts").notNull().default(0),
   ngnPerGd: text("ngn_per_gd"),
   /** G$ left by the ₦500 limit or a day with no builders, added to the next bank. */
   rolloverGd: integer("rollover_gd").notNull().default(0),

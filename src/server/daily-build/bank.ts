@@ -3,6 +3,7 @@ import "server-only";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { owed as owedFriends, payReferral, REFERRAL_KIND, referralPaySettings } from "@/server/ambassador/pay";
+import { LEVEL_HALF_PARTS } from "@/lib/streak-levels";
 import { gdDayKey } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { dailyBanks, dailyBankSettings, dailyRewards, type DailyBank, type DailyBankSettings } from "@/server/db/daily-build-schema";
@@ -16,6 +17,7 @@ import {
   bankFor,
   bankOn,
   bankSettings,
+  bankShare,
   bankWindow,
   expectedBuilders,
   gdWei,
@@ -23,6 +25,7 @@ import {
   onTimeBuilders,
   rolloverGd,
   shareOf,
+  totalHalfParts,
   TYPICAL_PAYOUT_GAS,
   unsentShares,
   upcomingBankDay,
@@ -36,7 +39,7 @@ import { justSentWei, OWED_REASONS, payDay, unminedPayouts, type PayDeps } from 
 
 /**
  * The daily reward bank (D261). The owner sets how much G$ goes in; everyone who builds from 1:00 to 2:30 p.m. Lagos
- * shares it equally. One tick a minute, in the only process with the rewards key:
+ * shares it by streak level (D264). One tick a minute, in the only process with the rewards key:
  *   1. opens the day's bank with what the wallet really holds, and lets it grow (never shrink) until 2:30;
  *   2. a few minutes after 2:30, splits it once and fixes every share;
  *   3. sends the shares, then days held from before the bank, then a little of the older debts each day.
@@ -151,7 +154,7 @@ async function openOrGrow(db: Db, settings: DailyBankSettings, today: string, de
     if (bank?.state === "split") return bank;
     if (!bank) {
       const target = settings.bankGd + (await rolloverGd(t));
-      const [row] = await t.insert(dailyBanks).values({ gdDay: today, targetGd: target, fundedGd: Math.min(target, f.readyGd) }).returning();
+      const [row] = await t.insert(dailyBanks).values({ gdDay: today, targetGd: target, fundedGd: Math.min(target, f.readyGd), levels: true }).returning();
       return row;
     }
     const target = Math.max(bank.targetGd, settings.bankGd);
@@ -162,8 +165,8 @@ async function openOrGrow(db: Db, settings: DailyBankSettings, today: string, de
 }
 
 /**
- * Split a closed bank, once. In one transaction under the payouts' lock: everyone who built in time gets a row with the
- * same fixed G$, and the bank is marked split. A Grow day still waiting for friends keeps its share aside (D259).
+ * Split a closed bank, once. In one transaction under the payouts' lock: everyone who built in time gets a row with their
+ * own fixed G$, by streak level (D264), and the bank is marked split. A Grow day still waiting for friends keeps its share aside (D259).
  */
 export async function splitBank(db: Db, gdDay: string, price: number, s: DailySettings, env: Record<string, string | undefined>): Promise<DailyBank | null> {
   return db.transaction(async (raw) => {
@@ -172,23 +175,28 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
     const bank = await bankFor(t, gdDay);
     if (!bank || bank.state === "split") return bank;
     const people = await onTimeBuilders(t, gdDay, s);
-    const share = shareOf(bank.fundedGd, people.length, price, s);
-    const naira = Math.round(share * price);
+    // With levels (D264), `share` is a Level 1 share and each person's own is worked out from their streak that day.
+    const halfParts = bank.levels ? totalHalfParts(people) : 0;
+    const share = bank.levels ? shareOf(bank.fundedGd, halfParts, price, s, LEVEL_HALF_PARTS[0]) : shareOf(bank.fundedGd, people.length, price, s);
+    const fixed = { ...bank, halfParts, shareGd: share, shareNaira: Math.round(share * price), ngnPerGd: String(price) };
+    let given = 0;
     for (const c of people) {
+      const mine = bankShare(fixed, c.streak, s);
+      given += mine.gd;
       const key = `daily-reward:${c.root}:${c.gdDay}`;
       const [row] = await t.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey, key)).limit(1);
       if (row && !(row.status === "skipped" && (row.error === BANK_PENDING || row.error === WAITING_FRIENDS))) continue;
-      const error = share <= 0 ? BANK_EMPTY : (await growGate(t, c, env)).waits ? WAITING_FRIENDS : BANK_SHARE;
-      const values = { naira, amountWei: gdWei(share).toString(), ngnPerGd: String(price), error };
+      const error = mine.gd <= 0 ? BANK_EMPTY : (await growGate(t, c, env)).waits ? WAITING_FRIENDS : BANK_SHARE;
+      const values = { naira: mine.naira, amountWei: gdWei(mine.gd).toString(), ngnPerGd: String(price), error };
       if (row) await t.update(dailyRewards).set(values).where(eq(dailyRewards.id, row.id));
       else await t.insert(dailyRewards).values({ idempotencyKey: key, completionId: c.id, userId: c.userId, root: c.root, gdDay: c.gdDay, wallet: c.wallet, status: "skipped", ...values });
     }
     // Only a real remainder rolls over (the ₦500 limit, or nobody built); the few G$ lost to rounding just stay in the wallet.
-    const left = bank.fundedGd - share * people.length;
+    const left = bank.fundedGd - given;
     const rollover = left >= Math.max(1, people.length) ? left : 0;
     const [done] = await t
       .update(dailyBanks)
-      .set({ state: "split", builders: people.length, shareGd: share, shareNaira: naira, ngnPerGd: String(price), rolloverGd: rollover, splitAt: new Date() })
+      .set({ state: "split", builders: people.length, shareGd: fixed.shareGd, shareNaira: fixed.shareNaira, halfParts, ngnPerGd: fixed.ngnPerGd, rolloverGd: rollover, splitAt: new Date() })
       .where(eq(dailyBanks.gdDay, gdDay))
       .returning();
     return done;
