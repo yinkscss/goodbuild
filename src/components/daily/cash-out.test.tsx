@@ -11,6 +11,14 @@ const summary: PaycrestSummary = { open: true, account, balanceGd: 52_000, balan
 const noop = () => {};
 const H: CashOutHandlers = { onAddBank: noop, onConfirmName: noop, onChangeBank: noop, onAmount: noop, onAmountG: noop, onToggleEdit: noop, onCashOut: noop, onRetry: noop, onClose: noop, onAirtime: noop };
 
+it("explains the shortfall when fees and rounding leave less than the minimum (D268)", () => {
+  // ₦850 is over ₦780, but only ₦700 of it can go out.
+  render(<CashOutView state={{ kind: "ready", summary: { ...summary, balanceNaira: 850, cashable: 700, minNaira: 780 }, amount: 700, editing: false }} h={H} airtime />);
+  expect(screen.getByText("Cash out opens at ₦889")).toBeInTheDocument();
+  expect(screen.getByText(/About ₦39 to go/)).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Cash out ₦/ })).toBeNull();
+});
+
 describe("the airtime entry in the cash-out sheet", () => {
   it("shows when airtime is on, opens the airtime step, and never names the provider", async () => {
     const onAirtime = vi.fn();

@@ -15,6 +15,8 @@ describe("streak cash out helpers (D210)", () => {
   });
 
   it("the minimum is the higher of GoodCash's and the streak's naira floor at today's price", () => {
+    // 26 Dec 2026's live numbers (D268): GoodCash's own minimum decides, not our floor.
+    expect(minimumGFor(5_190, 780, 0.154381)).toBe(5_190);
     expect(minimumGFor(5_050, 1_000, 0.15)).toBe(6_667);
     expect(minimumGFor(5_050, 1_000, 0.5)).toBe(5_050);
     expect(minimumGFor(5_050, 1_000, null)).toBe(5_050);

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { cashoutContract } from "@/lib/cashout/contract";
 import { errorResponse, requireSession } from "@/server/auth/http";
-import { cashableNaira } from "@/server/cashout/amounts";
+import { cashableNaira } from "@/lib/cashout/amounts";
 import { summary as goodCashSummary } from "@/server/cashout/goodcash";
 import { cashOutProvider } from "@/server/cashout/provider";
 import { savedAccount, viemCashoutReader } from "@/server/cashout/one-tap";

@@ -8,3 +8,8 @@ export function cashableNaira(balanceNaira: number): number {
   if (!(balanceNaira > 0)) return 0;
   return Math.floor((balanceNaira * CASHOUT_MARGIN) / 100) * 100;
 }
+
+/** The smallest G$ balance, in whole naira, whose cashable amount reaches `minNaira`. */
+export function balanceNeededNaira(minNaira: number): number {
+  return Math.ceil((Math.ceil(minNaira / 100) * 100) / CASHOUT_MARGIN);
+}

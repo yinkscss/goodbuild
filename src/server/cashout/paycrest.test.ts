@@ -40,7 +40,7 @@ describe.each(testBackends())("Paycrest cash out on $name", (backend) => {
     await database?.close();
   });
 
-  it("is off without the API key, and refuses under ₦1,000 or a bad account number", async () => {
+  it("is off without the API key, and refuses under ₦780 or a bad account number", async () => {
     await expect(createCashOut(db, userId, order, { env: {} })).rejects.toMatchObject({ code: "off" });
     await expect(createCashOut(db, userId, { ...order, amountNaira: 500 }, { env: { PAYCREST_API_KEY: "k" } })).rejects.toMatchObject({ code: "too_small" });
     await expect(createCashOut(db, userId, { ...order, accountIdentifier: "12345" }, { env: { PAYCREST_API_KEY: "k" } })).rejects.toMatchObject({ code: "bad_account" });

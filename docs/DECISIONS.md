@@ -3124,3 +3124,12 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Cost (Claude's estimate, ₦0.1553 per G$, 30 new people a day, keep rates of 4 to 24 December):** paying everyone at Level 5 and up in full needs about 92,000 G$ a day on 5 January, 199,000 on 14 January, 585,000 on 31 January. A pot of 150,000 G$ pays in full until about 12 January, then everyone's amount goes down.
 - **A higher level never gets less than a lower one:** if the pot is so short that Level 5 would get less than Level 4, bank and pot are put together and divided again at the split, with Level 5 counting the same as Level 4 and Levels 6 to 8 more. Levels 1 to 4 then get a bit less that day. The owner page shows what paying in full needs.
 - **Grow days** go on past day 28 (days 34, 41, 48, 55) and ask for 10 friends in total, once `DAILY_GROW_FROM` is set.
+
+### D268. Rewards stay in each builder's own wallet, and cash out opens at GoodCash's minimum (26 Dec 2026; changes D210's minimum, settles D261's open point)
+**Decided by:** owner, for the wallet ("Builder's wallet", after first picking "GoodCash holds" on 25 Dec 2026). GoodCash's engineer and Claude both recommended it. The lower minimum was Claude's proposal.
+- **Rewards:** nothing changes in how they are paid. GoodCash's planned "rewards straight to the bank" (batch payouts, with GoodCash holding small amounts) is not used for now. Builders keep the choice, nobody else holds their money, and G$ that stays G$ has no exit contribution.
+- **Fees on every payout to a bank (GoodCash, 26 Dec 2026):** 10% to GoodDollar, 1% to GoodCash and about ₦30 to the bank, all from the builder's amount.
+- **Minimum:** `DAILY_CASHOUT_MIN_NAIRA` defaults to 780, was 1,000. GoodCash's minimum is ₦780 in the bank after fees, and it was 5,190 G$ on 26 Dec 2026. Our floor was about 6,500 G$, so people waited for no reason. The larger of the two still applies, so which one decides depends on the G$ price and GoodCash's live minimum. On 26 Dec 2026 it was GoodCash's.
+- **Effect:** at the lowest share of 25 Dec 2026 (1,067 G$) a new builder reaches it in 5 days, not 7.
+- **Checked:** a live GoodCash quote at exactly 5,190 G$ on 26 Dec 2026 was accepted (`enough: true`) and gives about ₦800 in the bank.
+- **Not verified:** a real cash out near the new minimum.

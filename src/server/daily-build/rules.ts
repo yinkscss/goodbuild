@@ -47,7 +47,7 @@ export function dailySettings(env: Env = process.env): DailySettings {
     capNaira: num(env.DAILY_CAP_NAIRA, 500),
     ubiGd: num(env.DAILY_UBI_GD, 126),
     payoutMaxGd: num(env.DAILY_PAYOUT_MAX_GD, 6_000),
-    cashOutMinNaira: num(env.DAILY_CASHOUT_MIN_NAIRA, 1_000),
+    cashOutMinNaira: num(env.DAILY_CASHOUT_MIN_NAIRA, 780),
     minNgnPerGd: num(env.DAILY_MIN_NGN_PER_GD, 0.01),
     maxNgnPerGd: num(env.DAILY_MAX_NGN_PER_GD, 2),
     fallbackNgnPerGd: num(env.DAILY_FALLBACK_NGN_PER_GD, 0),
