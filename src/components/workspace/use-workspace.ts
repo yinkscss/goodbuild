@@ -46,6 +46,10 @@ export interface UseWorkspace {
   pendingSend: boolean;
   sendPending: () => void;
   clearNeedsCredits: () => void;
+  /** D269: the last send or retry was refused because other builds hold this person's credit. It isn't "out of credits". */
+  creditsHeld: boolean;
+  /** The message waiting for that credit, sent by itself once it's free. Null for a retry. */
+  heldPrompt: string | null;
   /** Upload a logo, image or design reference to the project. */
   upload: (file: File, kind: AssetKind) => Promise<void>;
   removeAsset: (id: string) => Promise<void>;
@@ -124,6 +128,8 @@ export async function visualCheckFailure(res: Response): Promise<string> {
 type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean };
 
 const THINK_KEY = "gb:think";
+/** How often to look whether credit held by other builds is free again (D269). */
+export const HELD_CHECK_MS = 20_000;
 
 /** Workspace state, streamed turns, a follow-up queue, and recovery after reloads. */
 export function useWorkspace(initial: WorkspaceState): UseWorkspace {
@@ -133,6 +139,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [needsCredits, setNeedsCredits] = React.useState(false);
   /** D184: the message a send was refused for credits on, sent again once credits land. */
   const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
+  const [creditsHeld, setCreditsHeld] = React.useState(false);
   const [previewError, setPreviewErrorState] = React.useState<PreviewError | null>(null);
   // The crash as it is now, for a retry to remember which one its note carried (D164).
   const previewErrorRef = React.useRef<PreviewError | null>(null);
@@ -186,13 +193,17 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
         });
         if (res.ok) {
           setNeedsCredits(false);
+          setCreditsHeld(false);
           setPendingSend(null);
         }
         if (!res.ok) {
           const failure = await res.json().then((b: { error?: string; message?: string }) => b).catch(() => null);
           // D184: out of credits shows the one card, and the message waits to send once credits land. No error text.
+          // D269: credit that other builds have set aside isn't missing, so never ask for more.
           if (res.status === 402 && failure?.error !== "one_build_at_a_time") {
-            setNeedsCredits(true);
+            const held = failure?.error === "credit_held";
+            setCreditsHeld(held);
+            setNeedsCredits(!held);
             setPendingSend(body);
           } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : res.status === 402 && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
@@ -221,10 +232,17 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
         }
         if (!res.ok) {
           // A build running in another project isn't about credits: say so, and keep the preview's crash for the next try.
-          if (res.status === 402 && body.error !== "one_build_at_a_time") setNeedsCredits(true);
+          if (res.status === 402 && body.error === "credit_held") {
+            setNeedsCredits(false);
+            setCreditsHeld(true);
+          } else if (res.status === 402 && body.error !== "one_build_at_a_time") {
+            setCreditsHeld(false);
+            setNeedsCredits(true);
+          }
           else setError(body.message ?? "Couldn't pick up this build. Reload and try again.");
         } else {
           setNeedsCredits(false);
+          setCreditsHeld(false);
           // The builder has the crash now; a newer one reported meanwhile stays.
           if (carried) setPreviewError((current) => (current === carried ? null : current));
         }
@@ -402,6 +420,22 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     [projectId, refresh, setPreviewError],
   );
 
+  // D269: while other builds hold the credit, look again now and then. Once it's free, the waiting message goes.
+  React.useEffect(() => {
+    if (!creditsHeld) return;
+    const timer = setInterval(() => {
+      void refresh()
+        .then((next) => {
+          if (!next || next.creditsHeld) return;
+          setCreditsHeld(false);
+          setPendingSend(null);
+          if (pendingSend) void enqueue(pendingSend);
+        })
+        .catch(() => undefined);
+    }, HELD_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [creditsHeld, pendingSend, refresh, enqueue]);
+
   const [uploading, setUploading] = React.useState(0);
   const upload = React.useCallback(
     async (file: File, kind: AssetKind) => {
@@ -518,6 +552,8 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     think,
     setThink,
     clearNeedsCredits: () => setNeedsCredits(false),
+    creditsHeld,
+    heldPrompt: creditsHeld ? (pendingSend?.prompt ?? null) : null,
     pendingSend: pendingSend !== null,
     sendPending: () => {
       const body = pendingSend;

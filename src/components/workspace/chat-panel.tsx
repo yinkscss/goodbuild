@@ -7,6 +7,7 @@ import { formatCredits, formatCreditsShort } from "@/lib/credits-math";
 import { isDeployableSource } from "@/lib/deploy/test-file";
 import type { AssetInfo, AssetKind } from "@/server/agent/assets";
 import { DRAFT_PLAN_TEXT, nextQuestion, PLAN_OTHER_MAX, planBuildPrompt, START_BUILDING_TEXT } from "@/lib/plan";
+import { CreditsHeldCard } from "./credits-held";
 import { OutOfCreditsCard } from "./out-of-credits";
 import { START_BUILD_MICRO } from "@/lib/credits-math";
 import { CONTINUE_PROMPT, FIX_PROMPT, previewFixPrompt } from "@/lib/preview-errors";
@@ -255,6 +256,7 @@ export function ChatPanel({
         {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
           <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.nextPartMicro ?? state.estimate.buildMicro)}.</p>
         )}
+        {ws.creditsHeld && !running && <CreditsHeldCard held={state.creditsHeld ?? null} prompt={ws.heldPrompt} />}
         {/* D184: one card, one button, wherever credits ran out. Paying carries on by itself. */}
         {ws.needsCredits && !running && (
           <OutOfCreditsCard
@@ -266,7 +268,7 @@ export function ChatPanel({
             onRefresh={ws.refresh}
           />
         )}
-        {waitingNext && !ws.needsCredits && (
+        {waitingNext && !ws.needsCredits && !ws.creditsHeld && (
           <OutOfCreditsCard
             line={`${lastRecord?.waitingFor ?? "The next part"} starts by itself once you add credits.`}
             suggestedMicro={shortfall}
