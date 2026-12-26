@@ -228,8 +228,10 @@ async function freeAllowance(db: Db, input: AllowanceInput, env: Record<string, 
  * everyone, gets the free-limit message they get now.
  */
 async function creditRefusal(db: Db, userId: string, free: CapRefusal, balance: { balanceMicro: number }, needMicro: number): Promise<CapRefusal> {
+  // D269: credit set aside for other builds, bought or free (free grants are in the balance too, D123).
+  if (balance.balanceMicro >= needMicro) return { allowed: false, reason: "credit_held", message: CREDIT_HELD_MESSAGE };
   if (!(await hasPaid(db, userId))) return free;
-  return balance.balanceMicro >= needMicro ? { allowed: false, reason: "credit_held", message: CREDIT_HELD_MESSAGE } : { allowed: false, reason: "out_of_credits", message: OUT_OF_CREDITS_MESSAGE };
+  return { allowed: false, reason: "out_of_credits", message: OUT_OF_CREDITS_MESSAGE };
 }
 
 /**
