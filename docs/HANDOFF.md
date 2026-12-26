@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Contracts that can lose people's money are refused (26 Dec 2026, D270, branch `claude/contract-safety-checks-a732b4`)
+- `src/server/agent/money-checks.ts` (`moneyIssues`, `otherChains`), called from `checkContracts` (`report.money`, errors for a mainnet project), `exploitGate` (`unsafe`), `recordDeployment` (`moneyProblems`) and `publishApp` (`deployedMoneyProblems`). Error code `money_at_risk` in deploy and publish, card in `deploy-modal.tsx`. Money rules for the builder in `CONTRACT_RULES` (`prompt.ts`). No migration.
+- Tests: `money-checks.test.ts` (each mistake written several ways, each next to a sound contract), `money-gate.test.ts` (gate, record, publish). To add a rule, add both kinds of fixture. A hit on a sound contract or on a GoodBuild product blocks people with no way past it.
+- **Not verified:** the new builder rules on a real AI build, and the refusal card in a real browser session.
+
 ## Held credits get their own card (26 Dec 2026, D269, branch `claude/credits-held-card`)
 - `creditsHeld` in `src/server/credits/holds.ts` (which apps hold the credit, and whether our AI account is why), `creditsHeld` on the workspace state, `use-workspace.ts` (checks every 20 seconds, then sends the waiting message), `src/components/workspace/credits-held.tsx`. Free credits count too (`creditRefusal` in `cap.ts`). Preview: `/dev/preview?credits=held|held-running`. No migration.
 - **Not verified:** on a real phone, and with a real held message in production.

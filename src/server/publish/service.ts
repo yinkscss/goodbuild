@@ -2,8 +2,9 @@ import "server-only";
 
 import { randomBytes } from "node:crypto";
 
-import { and, eq, ne } from "drizzle-orm";
+import { and, desc, eq, ne } from "drizzle-orm";
 import type { PublicClient } from "viem";
+import { celo } from "viem/chains";
 
 import { DATA_RULES_PATH, parseDataRules, parseSignIn } from "@/lib/app-data";
 import { isStarterApp, withCurrentDataHelpers, withCurrentWalletHelpers } from "@/server/agent/template";
@@ -12,16 +13,18 @@ import { dbAssetStore } from "@/server/agent/asset-store";
 import { loadFiles } from "@/server/agent/store";
 import { enqueueForProject } from "@/server/registry/outbox";
 import type { Db } from "@/server/db/client";
+import { deployments } from "@/server/db/deploy-schema";
 import { publicationFiles, publications, type Publication } from "@/server/db/publish-schema";
 import { users, type Project } from "@/server/db/schema";
 import { withCurrentAddresses } from "@/server/deploy/addresses";
 import { contractState } from "@/server/deploy/contract-state";
+import { moneyProblems } from "@/server/deploy/exploit-gate";
 import { publicClientFor } from "@/server/deploy/service";
 import { hasChangeableContracts } from "@/server/deploy/upgradeable";
 import { buildPublishedApp, PublishBuildError, type PublishedFile } from "./build";
 import { matchesShippedSource } from "@/server/daily-build/shipped";
 
-export type PublishErrorCode = "invalid_slug" | "reserved_slug" | "slug_taken" | "slug_locked" | "busy" | "disabled" | "build_failed" | "not_published";
+export type PublishErrorCode = "invalid_slug" | "reserved_slug" | "slug_taken" | "slug_locked" | "busy" | "disabled" | "build_failed" | "not_published" | "money_at_risk";
 
 export class PublishError extends Error {
   constructor(
@@ -55,6 +58,35 @@ export async function slugAvailable(db: Db, slug: string, projectId: string): Pr
 export async function undeployedContracts(db: Db, project: Pick<Project, "id" | "chainId">, files: Record<string, string>): Promise<string[]> {
   const { names, live } = await contractState(db, project, files);
   return names.filter((n) => !live.includes(n));
+}
+
+/**
+ * Ways the contracts this app uses on Celo mainnet can lose or trap people's money (D270), read from the source that was
+ * deployed, not from the project's current files. The deploy gate refuses these now, so what is found here was deployed
+ * before it did. A deployment with no stored source is let through with a log line, since there is nothing to read.
+ */
+export async function deployedMoneyProblems(db: Db, project: Pick<Project, "id" | "chainId">, files: Record<string, string>, check = moneyProblems): Promise<string[]> {
+  if (project.chainId !== celo.id || (await matchesShippedSource(db, project.id, files))) return [];
+  const { names } = await contractState(db, project, files);
+  if (!names.length) return [];
+  const rows = await db
+    .select({ name: deployments.contractName, master: deployments.master, sourceHash: deployments.sourceHash, input: deployments.stdJsonInput })
+    .from(deployments)
+    .where(and(eq(deployments.projectId, project.id), eq(deployments.chainId, celo.id)))
+    .orderBy(desc(deployments.createdAt));
+  const problems = new Set<string>();
+  const read = new Set<string>();
+  for (const name of names) {
+    const row = rows.find((r) => r.name === name);
+    // A pointer to one of GoodBuild's own shared contracts has no code of its own to read.
+    if (!row || row.master || read.has(row.sourceHash)) continue;
+    read.add(row.sourceHash);
+    const sources = Object.entries((row.input as { sources?: Record<string, { content?: string }> } | null)?.sources ?? {});
+    const own = Object.fromEntries(sources.filter(([f]) => f.startsWith("contracts/")).map(([f, s]) => [f, s.content ?? ""]));
+    if (!Object.keys(own).length) console.warn("[publish] no stored source, so its contract wasn't checked:", project.id, name);
+    else for (const p of await check(own)) problems.add(p);
+  }
+  return [...problems];
 }
 
 export interface PublishStatus {
@@ -110,7 +142,7 @@ function reportUrl(slug: string): string | undefined {
 }
 
 /** Build the saved version and swap it in. The old files stay live if anything fails. */
-export async function publishApp(db: Db, project: Project, slug: string, deps: { build?: typeof buildPublishedApp; client?: Pick<PublicClient, "readContract"> } = {}): Promise<PublishStatus> {
+export async function publishApp(db: Db, project: Project, slug: string, deps: { build?: typeof buildPublishedApp; client?: Pick<PublicClient, "readContract">; moneyProblems?: typeof moneyProblems } = {}): Promise<PublishStatus> {
   assertSlug(slug);
   if (project.turnStartedAt) throw new PublishError("busy", "Wait for the build to finish, then publish.");
   const existing = await publicationOf(db, project.id);
@@ -127,6 +159,11 @@ export async function publishApp(db: Db, project: Project, slug: string, deps: {
   const { rules: dataRules } = parsedRules;
   const ruleIssues = [...parsedRules.issues, ...signIn.issues];
   if (ruleIssues.length) throw new PublishError("build_failed", "The app's data rules aren't valid.", ruleIssues);
+  // D270: don't send more people to a contract that can lose their money. What is already live stays as it is.
+  const atRisk = await deployedMoneyProblems(db, project, saved, deps.moneyProblems);
+  if (atRisk.length) {
+    throw new PublishError("money_at_risk", "This app's contract on Celo could lose people's money or lock it in for good. Ask the builder to fix the contract, deploy it again, then publish.", atRisk);
+  }
   // Public (docs/APP_DATA.md). Keeps its value across republishing, so a built page never goes stale.
   const clientId = existing?.clientId ?? `gbc_${randomBytes(16).toString("hex")}`;
   const undeployed = await undeployedContracts(db, project, saved);

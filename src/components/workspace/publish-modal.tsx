@@ -276,10 +276,14 @@ function PublishBody({
                       disabled={projectBusy}
                       onClick={() => {
                         onOpenChange(false);
-                        onFix(`Publishing the app failed with these build errors. Fix them.\n\n${failed.details.join("\n")}`);
+                        const lead =
+                          failed.code === "money_at_risk"
+                            ? "The app can't be published because its contract on Celo could lose people's money or lock it in for good. Fix the contract so none of these can happen, and tell me when to deploy it to Celo again."
+                            : "Publishing the app failed with these build errors. Fix them.";
+                        onFix(`${lead}\n\n${failed.details.join("\n")}`);
                       }}
                     >
-                      <Wrench /> Try fix
+                      <Wrench /> {failed.code === "money_at_risk" ? "Ask the builder to fix it" : "Try fix"}
                     </Button>
                   )}
                 </div>

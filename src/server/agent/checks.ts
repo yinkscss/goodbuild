@@ -15,6 +15,7 @@ import { isTestFile } from "@/lib/deploy/test-file";
 
 import { assetRefs } from "./assets";
 import { custodyOf, custodyText, type CustodyReason } from "./custody";
+import { moneyIssues, otherChains, type MoneyIssue } from "./money-checks";
 import { exploitTestIssues, rolesOf } from "./kits/dao-vault";
 import { KIT_MARKER, kitForPackage, kitReplacing, kitsOf, type Kit } from "./kits/registry";
 import { ALLOWED_DEPENDENCIES, COMPANION_PACKAGES, PLATFORM_DIR, V2_PACKAGES, WALLET_DIR, dependenciesOf, isStarterApp } from "./template";
@@ -55,6 +56,10 @@ export interface CheckReport {
   ok: boolean;
   /** Where the project's own contracts take in other people's money (GB-02). Set after a compile. */
   custody?: CustodyReason[];
+  /** Ways the project's own contracts can lose or trap that money (D270). The mainnet gate refuses on any of them. */
+  money?: MoneyIssue[];
+  /** Other blockchains a contract names: it can't reach them, so the owner is told before a mainnet deploy (D270). */
+  otherChains?: string[];
   errors: CheckIssue[];
   warnings: CheckIssue[];
   contracts: CompiledContract[];
@@ -142,7 +147,7 @@ export function namingProblem(p: string): string | null {
 type Json = Record<string, unknown>;
 
 interface SolcOutput {
-  errors?: Array<{ severity: string; message: string; formattedMessage?: string; sourceLocation?: { file: string; start: number } }>;
+  errors?: Array<{ severity: string; errorCode?: string; message: string; formattedMessage?: string; sourceLocation?: { file: string; start: number } }>;
   contracts?: Record<string, Record<string, { abi: unknown[]; evm: { bytecode: { object: string }; deployedBytecode?: { object: string } } }>>;
   sources?: Record<string, { ast: Json; id: number }>;
 }
@@ -567,6 +572,12 @@ export async function checkContracts(files: Record<string, string>, options: Con
     const where = ` (${custodyText(custody[0])}.)`;
     errors.push(...exploitTestIssues(files, { custody: true }).map((i) => ({ ...i, message: `${i.message}${where} The deploy to Celo checks these tests ran and passed, so write them now.` })));
   }
+  // D270: fixed rules for the mistakes that lose or trap money. Always read, so the deploy gate can refuse on them;
+  // in the build they are errors for a mainnet project, so the builder fixes them in its own loop.
+  const compiled = !errors.some((e) => e.source === "solc");
+  const missing = (output.errors ?? []).map((e) => ({ code: e.errorCode, file: e.sourceLocation?.file ?? "", line: lineAt(files[e.sourceLocation?.file ?? ""], e.sourceLocation?.start ?? -1) }));
+  const money = compiled ? moneyIssues(projectAsts, others, missing) : [];
+  if (options.mainnet) errors.push(...money.map((m) => ({ file: m.file, line: m.line, message: m.message, source: "guardrail" as const })));
   const contracts: CompiledContract[] = [];
   const tests: CompiledTest[] = [];
   const abis: unknown[][] = [];
@@ -607,7 +618,7 @@ export async function checkContracts(files: Record<string, string>, options: Con
   }
   // Only worth running on code that compiled and follows the rules: the agent fixes those first.
   if (options.upgradeChecks && !errors.length && contracts.length) errors.push(...(await options.upgradeChecks(files)));
-  return { ok: errors.length === 0, errors, warnings, contracts, tests, abis, compilerVersion: result.version, custody };
+  return { ok: errors.length === 0, errors, warnings, contracts, tests, abis, compilerVersion: result.version, custody, money, otherChains: custody.length ? otherChains(projectAsts) : [] };
 }
 
 /**
