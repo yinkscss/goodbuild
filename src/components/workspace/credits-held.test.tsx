@@ -1,7 +1,8 @@
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { WorkspaceState } from "@/server/workspace-state";
+import { ChatPanel } from "./chat-panel";
 import { CreditsHeldCard } from "./credits-held";
 import { HELD_CHECK_MS, useWorkspace } from "./use-workspace";
 
@@ -13,7 +14,11 @@ const initial = {
 const held = { projects: ["TideGuard"], paused: true };
 const posts = (f: ReturnType<typeof vi.fn>) => f.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "POST");
 
-beforeEach(() => vi.useFakeTimers({ shouldAdvanceTime: true }));
+beforeEach(() => {
+  // jsdom has no scrollIntoView, which the chat uses to follow the newest message.
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+});
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -59,6 +64,25 @@ describe("credits set aside for other builds (D269)", () => {
     act(() => result.current.send("Hi", "build"));
     await waitFor(() => expect(result.current.needsCredits).toBe(true));
     expect(result.current.creditsHeld).toBe(false);
+  });
+
+  it("the chat shows the card even while this app's own build waits, so the message never just disappears", async () => {
+    const queued = { ...initial, creditsHeld: held, jobs: [{ id: "j", status: "queued" as const, userMessageId: "m", assistantMessageId: null, mode: "build" }] };
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => (url.endsWith("/turns") ? Response.json({ error: "credit_held" }, { status: 402 }) : url.includes("/events") ? new Promise<Response>(() => undefined) : url === "/api/projects/project" ? Response.json(queued) : new Response(null, { status: 404 }))));
+    function Chat() {
+      const ws = useWorkspace(queued);
+      return (
+        <>
+          <button onClick={() => ws.send("Third message", "build")}>send it</button>
+          <ChatPanel ws={ws} />
+        </>
+      );
+    }
+    render(<Chat />);
+    fireEvent.click(screen.getByText("send it"));
+    expect(await screen.findByText("Your credits are safe")).toBeInTheDocument();
+    expect(screen.getByText(/Third message/)).toBeInTheDocument();
+    expect(screen.queryByText("Out of credits")).toBeNull();
   });
 
   it("the card names the app, says the pause is ours, and has no button", () => {

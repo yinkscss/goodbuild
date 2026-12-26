@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import { CreditsHeldCard } from "@/components/workspace/credits-held";
 import { FreeCreditsCard } from "@/components/credits/free-credits-card";
 import type { SessionUser } from "@/lib/auth/types";
 import { PreviewAuth } from "./header-preview";
@@ -26,7 +27,7 @@ function status(verified: boolean) {
   };
 }
 
-/** D231: Home's "Get your free credits". ?credits=unverified | vote. Example data, no network. */
+/** D231: Home's "Get your free credits". ?credits=unverified | vote. ?credits=held | held-running: D269's chat card. Example data, no network. */
 export function CreditsPreview({ state }: { state: string }) {
   const verified = state === "vote";
   // Installed during the first render, before the card's mount effect asks for its status.
@@ -41,6 +42,16 @@ export function CreditsPreview({ state }: { state: string }) {
     };
     return true;
   });
+  if (state.startsWith("held")) {
+    return (
+      <main className="mx-auto w-full max-w-[420px] px-4 py-8">
+        <p className="mb-4 text-[11px] text-grey-400">Example data for design review.</p>
+        <div className="rounded-card bg-surface p-3 shadow-card sm:p-5">
+          <CreditsHeldCard held={{ projects: ["Weekly Savings Circle"], paused: state === "held" }} prompt="Let members vote to skip a week, and show who voted" />
+        </div>
+      </main>
+    );
+  }
   return (
     <PreviewAuth start={{ user: { ...user, verified }, wallet: { ...wallet, chainId: 42220 } }}>
       <main className="mx-auto w-full max-w-[1100px] px-4 py-8 sm:px-6">

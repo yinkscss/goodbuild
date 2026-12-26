@@ -256,7 +256,8 @@ export function ChatPanel({
         {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
           <p className="px-4 text-xs text-grey-600">Next: {milestoneName(state.delivery.milestones[state.delivery.completed].id, state.delivery.milestones[state.delivery.completed].title)}. It&apos;s a separate build, about {formatCredits(state.estimate.nextPartMicro ?? state.estimate.buildMicro)}.</p>
         )}
-        {ws.creditsHeld && !running && <CreditsHeldCard held={state.creditsHeld ?? null} prompt={ws.heldPrompt} />}
+        {/* D269: also while this app's own build waits or runs, or a refused message would vanish without a word. */}
+        {ws.creditsHeld && <CreditsHeldCard held={state.creditsHeld ?? null} prompt={ws.heldPrompt} />}
         {/* D184: one card, one button, wherever credits ran out. Paying carries on by itself. */}
         {ws.needsCredits && !running && (
           <OutOfCreditsCard

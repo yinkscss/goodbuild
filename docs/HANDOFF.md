@@ -3,7 +3,7 @@
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
 ## Held credits get their own card (26 Dec 2026, D269, branch `claude/credits-held-card`)
-- `creditsHeld` in `src/server/credits/holds.ts` (which apps hold the credit, and whether our AI account is why), `creditsHeld` on the workspace state, `use-workspace.ts` (checks every 20 seconds, then sends the waiting message), `src/components/workspace/credits-held.tsx`. No migration.
+- `creditsHeld` in `src/server/credits/holds.ts` (which apps hold the credit, and whether our AI account is why), `creditsHeld` on the workspace state, `use-workspace.ts` (checks every 20 seconds, then sends the waiting message), `src/components/workspace/credits-held.tsx`. Free credits count too (`creditRefusal` in `cap.ts`). Preview: `/dev/preview?credits=held|held-running`. No migration.
 - **Not verified:** on a real phone, and with a real held message in production.
 
 ## Cash out opens sooner (26 Dec 2026, D268, branch `claude/cashout-minimum`)

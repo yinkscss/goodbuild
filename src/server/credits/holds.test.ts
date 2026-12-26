@@ -240,6 +240,16 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       expect(refusal(await start(a.userId, await project(a.userId)))).toEqual({ allowed: false, reason: "credit_held", message: CREDIT_HELD_MESSAGE });
     });
 
+    it("free credits that are all set aside say so too, to someone who never bought any (D269)", async () => {
+      const a = await newUser();
+      await postLedgerEntry(db, { userId: a.userId, kind: "adjust", amountMicro: PAID_MIN_START_MICRO, idempotencyKey: `welcome:${randomUUID()}` });
+      const env = { FREE_POLICY: "verified" };
+      queued(await start(a.userId, a.projectId, env));
+      expect(refusal(await start(a.userId, await project(a.userId), env)).reason).toBe("credit_held");
+      const b = await newUser();
+      expect(refusal(await start(b.userId, b.projectId, env)).reason).toBe("needs_verification");
+    });
+
     it("says which app holds the credit, and whether GoodBuild's own AI account is why it waits (D269)", async () => {
       const a = await payer(PAID_HOLD_MICRO);
       expect(await creditsHeld(db, a.userId, LEGACY)).toBeNull();
