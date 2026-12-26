@@ -777,11 +777,12 @@ function turnsStrangersAway(c: Contract, t: Trace): boolean {
 
 /**
  * A subscription: each payer saved their own amount and receiver, and anyone may trigger the payment when it is due.
- * True only if both come from the payer's own record, only the payer can write that record, and a date is checked.
+ * True only if both come from the payer's own record, only the payer can write that record, and it can't be charged twice:
+ * a date in the record is compared with now, and the same date is moved on.
  */
 function payersOwnPlan(c: Contract, fn: Json, pull: Pull): boolean {
   const payer = ref(core(list(pull.node.arguments).find((a) => params(fn).some((p) => Number(p.id) === ref(core(a))))));
-  if (!Number.isFinite(payer) || !some(fn.body, (n) => n.nodeType === "MemberAccess" && n.memberName === "timestamp")) return false;
+  if (!Number.isFinite(payer)) return false;
   /** The mapping behind `plans[payer]`, or behind a local that points at it. */
   const recordOf = (e: Json): number | null => {
     if (e.nodeType === "IndexAccess") {
@@ -803,6 +804,30 @@ function payersOwnPlan(c: Contract, fn: Json, pull: Pull): boolean {
   if (!amount?.record || (pull.to !== "this" && to?.record !== amount.record)) return false;
   const fixed = [amount.name, pull.to === "this" ? "" : to!.name];
   if (some(fn.body, (n) => n.nodeType === "Assignment" && (bare(n.leftHandSide as Json).nodeType === "IndexAccess" || fixed.includes(String(bare(n.leftHandSide as Json).memberName))))) return false;
+  const mine = (e: Json) => (field(e)?.record === amount.record ? field(e)!.name : null);
+  const now = (e: unknown) => some(e, (n) => n.nodeType === "MemberAccess" && n.memberName === "timestamp");
+  /** Dates in the record that a refusal compares with the time now. */
+  const dates = new Set<string>();
+  eachNode(fn.body, (n) => {
+    const stops = (s: Json | undefined): boolean => Boolean(s) && (isRevertCall(s!) || (s!.nodeType === "Block" && list(s!.statements).some(isRevertCall)));
+    const cond = n.nodeType === "IfStatement" && stops(n.trueBody as Json) ? n.condition : calls(n, "require") ? list(n.arguments)[0] : null;
+    if (cond) {
+      eachNode(cond, (x) => {
+        if (x.nodeType !== "BinaryOperation" || !["<", "<=", ">", ">="].includes(String(x.operator)) || !now(x)) return;
+        eachNode(x, (y) => {
+          const name = mine(y);
+          if (name) dates.add(name);
+        });
+      });
+    }
+  });
+  const moved = some(fn.body, (n) => {
+    if (n.nodeType !== "Assignment") return false;
+    const name = mine(n.leftHandSide as Json);
+    if (!name || !dates.has(name)) return false;
+    return n.operator === "+=" || now(n.rightHandSide) || some(n.rightHandSide, (x) => x.nodeType === "BinaryOperation" && x.operator === "+" && some(x, (y) => mine(y) === name));
+  });
+  if (!moved) return false;
   return c.bases.every((b) =>
     list(b.nodes).every((f) => f === fn || !f.body || ["view", "pure"].includes(String(f.stateMutability)) || !some(f.body, (n) => n.nodeType === "IndexAccess" && ref(bare(n.baseExpression as Json)) === amount.record && c.whose(n.indexExpression as Json, new Map()) !== "sender")),
   );
