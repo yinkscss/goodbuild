@@ -4,7 +4,7 @@ import { parseUnits } from "viem";
 
 vi.mock("server-only", () => ({}));
 
-import { cashableNaira } from "./amounts";
+import { balanceNeededNaira, cashableNaira } from "@/lib/cashout/amounts";
 import { nairaPerUsdc, quoteCashOut, stepFor, verifyAccount, type ChainReader } from "./one-tap";
 import { CashOutError } from "./paycrest";
 
@@ -23,6 +23,12 @@ describe("one-tap cash out (D201)", () => {
     expect(cashableNaira(7_980)).toBe(7_100);
     expect(cashableNaira(1_050)).toBe(900);
     expect(cashableNaira(0)).toBe(0);
+    // The least balance that can cash out the minimum, and one naira less that can't.
+    for (const min of [780, 1_000]) {
+      expect(cashableNaira(balanceNeededNaira(min))).toBeGreaterThanOrEqual(min);
+      expect(cashableNaira(balanceNeededNaira(min) - 1)).toBeLessThan(min);
+    }
+    expect(balanceNeededNaira(780)).toBe(889);
   });
 
   it("shows three plain steps from Paycrest's statuses", () => {

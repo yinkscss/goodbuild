@@ -3,7 +3,7 @@
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
 ## Cash out opens sooner (26 Dec 2026, D268, branch `claude/cashout-minimum`)
-- `DAILY_CASHOUT_MIN_NAIRA` defaults to 780 (was 1,000) in `src/server/daily-build/rules.ts`, so GoodCash's own minimum decides. Help note `docs/kb/06` and the helper bot's live facts say the same. No migration.
+- `DAILY_CASHOUT_MIN_NAIRA` defaults to 780 (was 1,000) in `src/server/daily-build/rules.ts`, and the higher of that floor and GoodCash's live minimum applies. Which one is higher depends on the G$ price: on 26 Dec 2026 it was GoodCash's 5,190 G$. Help note `docs/kb/06` and the helper bot's live facts say the same. No migration.
 - Rewards stay in each builder's own wallet; GoodCash's batch payouts to banks are not used.
 - **Not verified:** a real cash out near the new minimum.
 

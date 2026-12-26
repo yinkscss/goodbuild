@@ -9,6 +9,7 @@ import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "luc
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
+import { balanceNeededNaira } from "@/lib/cashout/amounts";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
 import { endedText, type QuoteView, type StreakStep } from "@/lib/cashout/streak-goodcash";
 import { cashOutWeekOn, GOODCASH_URL, NUDGE, walletLacksCelo } from "@/lib/cashout/cashout-week";
@@ -186,7 +187,9 @@ function AddBank({ banks, checking, error, onAdd }: { banks: Array<{ code: strin
 function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashOutHandlers }) {
   const { summary, amount } = s;
   const account = summary.account!;
-  const short = summary.balanceNaira !== null && summary.balanceNaira < summary.minNaira;
+  // The margin and the ₦100 steps come off first, so a balance a little over the minimum may still not be enough.
+  const short = summary.balanceNaira !== null && summary.cashable < summary.minNaira;
+  const needed = balanceNeededNaira(summary.minNaira);
   const ok = !short && amount >= summary.minNaira && amount <= summary.cashable;
   return (
     <>
@@ -205,8 +208,8 @@ function Ready({ s, h }: { s: Extract<CashOutState, { kind: "ready" }>; h: CashO
 
       {short ? (
         <div className={CARD}>
-          <p className="font-semibold">Cash out opens at {naira(summary.minNaira)}</p>
-          <p className="mt-1 text-sm text-grey-600">About {naira(summary.minNaira - (summary.balanceNaira ?? 0))} to go. Keep your streak and you&apos;ll get there.</p>
+          <p className="font-semibold">Cash out opens at {naira(needed)}</p>
+          <p className="mt-1 text-sm text-grey-600">About {naira(Math.max(1, Math.ceil(needed - (summary.balanceNaira ?? 0))))} to go. Keep your streak and you&apos;ll get there.</p>
         </div>
       ) : (
         <>
