@@ -7,6 +7,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Tests: `money-checks.test.ts` (each mistake written several ways, each next to a sound contract), `money-gate.test.ts` (gate, record, publish). To add a rule, add both kinds of fixture. A hit on a sound contract or on a GoodBuild product blocks people with no way past it.
 - **Not verified:** the new builder rules on a real AI build, and the refusal card in a real browser session.
 
+## Held credits get their own card (26 Dec 2026, D269, branch `claude/credits-held-card`)
+- `creditsHeld` in `src/server/credits/holds.ts` (which apps hold the credit, and whether our AI account is why), `creditsHeld` on the workspace state, `use-workspace.ts` (checks every 20 seconds, then sends the waiting message), `src/components/workspace/credits-held.tsx`. Free credits count too (`creditRefusal` in `cap.ts`). Preview: `/dev/preview?credits=held|held-running`. No migration.
+- **Not verified:** on a real phone, and with a real held message in production.
+
 ## Cash out opens sooner (26 Dec 2026, D268, branch `claude/cashout-minimum`)
 - `DAILY_CASHOUT_MIN_NAIRA` defaults to 780 (was 1,000) in `src/server/daily-build/rules.ts`, and the higher of that floor and GoodCash's live minimum applies. Which one is higher depends on the G$ price: on 26 Dec 2026 it was GoodCash's 5,190 G$. Help note `docs/kb/06` and the helper bot's live facts say the same. No migration.
 - Rewards stay in each builder's own wallet; GoodCash's batch payouts to banks are not used.

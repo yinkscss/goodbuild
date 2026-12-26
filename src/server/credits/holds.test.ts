@@ -6,6 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 
 import type { Db } from "@/server/db/client";
 import { buildDeliveries, buildDrafts, balances, ledgerEntries, messages, projects, turnJobCalls, turnJobs, usageEvents, users, versions, type TurnJob } from "@/server/db/schema";
+import { providerStatus } from "@/server/db/provider-schema";
 import { scriptedModel, type ScriptedReply } from "@/server/agent/fake-model";
 import { MODEL_IDS, type ModelClient } from "@/server/agent/model";
 import { nameProject } from "@/server/agent/project-name";
@@ -26,6 +27,7 @@ import {
   PAID_HOLD_MICRO,
   PAID_MIN_DIRECT_MICRO,
   PAID_MIN_START_MICRO,
+  creditsHeld,
   ensureHold,
   ensureHoldKeepGoing,
   headroomMicro,
@@ -236,6 +238,32 @@ describe.each(testBackends())("holds and charging on $name", (backend) => {
       const a = await payer(PAID_HOLD_MICRO + PAID_MIN_START_MICRO - 1);
       queued(await start(a.userId, a.projectId));
       expect(refusal(await start(a.userId, await project(a.userId)))).toEqual({ allowed: false, reason: "credit_held", message: CREDIT_HELD_MESSAGE });
+    });
+
+    it("free credits that are all set aside say so too, to someone who never bought any (D269)", async () => {
+      const a = await newUser();
+      await postLedgerEntry(db, { userId: a.userId, kind: "adjust", amountMicro: PAID_MIN_START_MICRO, idempotencyKey: `welcome:${randomUUID()}` });
+      const env = { FREE_POLICY: "verified" };
+      queued(await start(a.userId, a.projectId, env));
+      expect(refusal(await start(a.userId, await project(a.userId), env)).reason).toBe("credit_held");
+      const b = await newUser();
+      expect(refusal(await start(b.userId, b.projectId, env)).reason).toBe("needs_verification");
+    });
+
+    it("says which app holds the credit, and whether GoodBuild's own AI account is why it waits (D269)", async () => {
+      const a = await payer(PAID_HOLD_MICRO);
+      expect(await creditsHeld(db, a.userId, LEGACY)).toBeNull();
+      const job = queued(await start(a.userId, a.projectId));
+      const [{ name }] = await db.select({ name: projects.name }).from(projects).where(eq(projects.id, a.projectId));
+      expect(await creditsHeld(db, a.userId, LEGACY)).toEqual({ projects: [name], paused: false });
+      await db.insert(providerStatus).values({ provider: "deepseek", pausedAt: new Date() }).onConflictDoUpdate({ target: providerStatus.provider, set: { pausedAt: new Date() } });
+      try {
+        expect(await creditsHeld(db, a.userId, LEGACY)).toEqual({ projects: [name], paused: true });
+      } finally {
+        await db.update(providerStatus).set({ pausedAt: null });
+      }
+      await db.update(turnJobs).set({ status: "cancelled" }).where(eq(turnJobs.id, job.id));
+      expect(await creditsHeld(db, a.userId, LEGACY)).toBeNull();
     });
 
     it("a negative balance can't start a build", async () => {

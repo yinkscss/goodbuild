@@ -20,6 +20,7 @@ import { shouldOfferVerification } from "@/server/credits/cap";
 import { freePolicy } from "@/server/credits/free-grants";
 import { availableMicro } from "@/server/credits/available";
 import { getCredits } from "@/server/credits";
+import { creditsHeld, type CreditsHeld } from "@/server/credits/holds";
 import { contractState } from "@/server/deploy/contract-state";
 import { getOwnedProject } from "@/server/projects";
 import { originalShareCode } from "@/server/share";
@@ -74,6 +75,8 @@ export interface WorkspaceState {
   jobs: Array<{ id: string; status: "queued" | "running"; userMessageId: string; assistantMessageId: string | null; mode: string }>;
   /** D177: a queued request of this project waits for GoodBuild's empty AI account, and starts on its own when it works. */
   aiPaused?: boolean;
+  /** D269: this person has credit, but builds waiting or running in their apps have it set aside. */
+  creditsHeld?: CreditsHeld | null;
   /** What GoodBuild remembers about this app (D164): the memory's decisions, which the person can remove. */
   remembered?: string[];
 }
@@ -140,6 +143,7 @@ export async function workspaceState(db: Db, projectId: string, ownerId: string)
       return { ...a, ...(origin ? { url: publicAssetUrl(origin, projectId, a.id) } : {}), pending: pending.has(a.id) };
     }),
     aiPaused: await projectWaiting(db, projectId),
+    creditsHeld: await creditsHeld(db, ownerId),
     jobs: (await activeJobs(db, projectId)).map((j) => ({
       id: j.id,
       status: j.status as "queued" | "running",

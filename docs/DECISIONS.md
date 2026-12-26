@@ -3134,6 +3134,13 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Checked:** a live GoodCash quote at exactly 5,190 G$ on 26 Dec 2026 was accepted (`enough: true`) and gives about ₦800 in the bank.
 - **Not verified:** a real cash out near the new minimum.
 
+### D269. Credits held by another build are never called "Out of credits" (26 Dec 2026; extends D49, D177, D184)
+**Decided by:** Claude, fixing a report from the owner: a person with 112 credits saw "Out of credits" and "Add credits".
+- **What happened:** GoodBuild's DeepSeek account was empty from 25 Dec 2026 06:28 UTC, so builds waited in the queue (D177). A queued build sets credit aside (up to $1, D49), and two waiting builds in one app held all of this person's credit. A message in another app was then refused with `credit_held`, and the chat showed every refusal except one as "Out of credits".
+- **Now:** `credit_held` has its own card. It names the app the credits are saved for, says when the pause is on our side, and has no button to buy more. The message waits and sends by itself once the credit is free, while the page is open. A retry that is refused shows the same card.
+- **Not changed:** how much a build sets aside (D49), and that a build waiting on our empty account keeps its credit set aside.
+- **Open, for the owner:** whether a build waiting on our own pause should hold credit at all.
+
 ### D270. Contracts that can lose or trap people's money can't go to Celo (26 Dec 2026; extends D76, D107, D110)
 **Asked for by:** owner ("fix GoodBuild so it stops happening"), after AI-written contracts on Celo were found that could lose or lock people's money. **Design:** Claude.
 - **Why the old checks let them through:** the gate only asked whether tests with the right names ran and passed. The model that wrote the contract also wrote its tests, and none of the required attacks was one of these mistakes. A contract with a function like `deposit` and one like `withdraw` counted as a known vault, so it skipped the owner's review too. Compiler warnings were collected and never used. Publishing had no contract check. The builder's rules didn't mention most of these mistakes.

@@ -8,6 +8,7 @@ import type { Db } from "@/server/db/client";
 import { balances, ledgerEntries, turnJobs } from "@/server/db/schema";
 import { MARKUP_BPS } from "@/config/model-pricing";
 import { chargedMicro, priceFor } from "@/lib/pricing";
+import { JOB_WAITS } from "@/server/agent/provider-status";
 import { postLedgerEntry } from "./ledger";
 
 /**
@@ -112,6 +113,27 @@ export async function readBalance(db: Db, userId: string): Promise<LockedBalance
   const balanceMicro = row?.balanceMicro ?? 0;
   const reservedMicro = row?.reservedMicro ?? 0;
   return { balanceMicro, reservedMicro, availableMicro: balanceMicro - reservedMicro };
+}
+
+/** Why this person can't start a build though they have credit: other builds have it set aside (D269). */
+export interface CreditsHeld {
+  /** The apps whose waiting or running builds hold it, oldest first. */
+  projects: string[];
+  /** At least one of those builds waits for GoodBuild's own empty AI account (D177), so it isn't their doing. */
+  paused: boolean;
+}
+
+/** Null when nothing is held, or when enough is left to start another build. Reads only. */
+export async function creditsHeld(db: Db, userId: string, env: Record<string, string | undefined> = process.env): Promise<CreditsHeld | null> {
+  const balance = await readBalance(db, userId);
+  if (balance.reservedMicro <= 0 || balance.availableMicro >= minStartMicro(env)) return null;
+  const result = await db.execute(sql`
+    SELECT p.name, bool_or(j.status = 'queued' AND ${JOB_WAITS}) AS paused
+    FROM turn_jobs j JOIN projects p ON p.id = j.project_id
+    WHERE j.user_id = ${userId} AND j.status IN ('queued', 'running') AND j.hold_micro > 0
+    GROUP BY p.id, p.name ORDER BY min(j.created_at)`);
+  const rows = (Array.isArray(result) ? result : ((result as { rows?: unknown[] }).rows ?? [])) as Array<{ name: string; paused: boolean }>;
+  return rows.length ? { projects: rows.map((r) => r.name), paused: rows.some((r) => r.paused) } : null;
 }
 
 /** Has this user ever bought credit? Then refusals say they're out of credits, not out of free AI. */
