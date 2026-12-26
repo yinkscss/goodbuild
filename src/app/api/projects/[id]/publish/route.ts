@@ -21,6 +21,7 @@ const STATUS: Record<PublishError["code"], number> = {
   busy: 409,
   disabled: 403,
   build_failed: 422,
+  money_at_risk: 422,
   not_published: 409,
 };
 

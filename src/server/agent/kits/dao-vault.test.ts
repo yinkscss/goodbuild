@@ -159,7 +159,7 @@ describe("the DAOs and vaults kit", { timeout: 180_000 }, () => {
   });
 
   it("treats a payable tip jar as taking in other people's money (GB-02): it needs the general exploit tests", async () => {
-    const tip = await exploitGate({ ...starterFiles(), "contracts/Tip.sol": "contract Tip { function tip() external payable {} }" });
+    const tip = await exploitGate({ ...starterFiles(), "contracts/Tip.sol": "contract Tip { address payable immutable owner = payable(msg.sender); function tip() external payable {} function collect() external { owner.transfer(address(this).balance); } }" });
     expect(tip.custody.map((c) => `${c.contract}.${c.fn}`)).toEqual(["Tip.tip"]);
     expect(tip.knownShape).toBe(false);
     expect(tip.problems.join("\n")).toMatch(/testExploitUnauthorizedCall[\s\S]*testExploitReentrancy/);

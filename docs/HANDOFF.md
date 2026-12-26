@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Contracts that can lose people's money are refused (26 Dec 2026, D270, branch `claude/contract-safety-checks-a732b4`)
+- `src/server/agent/money-checks.ts` (`moneyIssues`, `otherChains`), called from `checkContracts` (`report.money`, errors for a mainnet project), `exploitGate` (`unsafe`), `recordDeployment` (`moneyProblems`) and `publishApp` (`deployedMoneyProblems`). Error code `money_at_risk` in deploy and publish, card in `deploy-modal.tsx`. Money rules for the builder in `CONTRACT_RULES` (`prompt.ts`). No migration.
+- Tests: `money-checks.test.ts` (each mistake written several ways, each next to a sound contract), `money-gate.test.ts` (gate, record, publish). To add a rule, add both kinds of fixture. A hit on a sound contract or on a GoodBuild product blocks people with no way past it.
+- **Not verified:** the new builder rules on a real AI build, and the refusal card in a real browser session.
+
 ## Cash out opens sooner (26 Dec 2026, D268, branch `claude/cashout-minimum`)
 - `DAILY_CASHOUT_MIN_NAIRA` defaults to 780 (was 1,000) in `src/server/daily-build/rules.ts`, and the higher of that floor and GoodCash's live minimum applies. Which one is higher depends on the G$ price: on 26 Dec 2026 it was GoodCash's 5,190 G$. Help note `docs/kb/06` and the helper bot's live facts say the same. No migration.
 - Rewards stay in each builder's own wallet; GoodCash's batch payouts to banks are not used.

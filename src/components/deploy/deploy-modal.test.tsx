@@ -219,6 +219,16 @@ describe("DeployModal, upgradeable trial (D33)", () => {
     expect(onFix.mock.calls[0][0]).toMatch(/testExploitReentrancy/);
   });
 
+  it("sends a contract that could lose people's money back to the builder, with no way to deploy it anyway (D270)", async () => {
+    const user = userEvent.setup();
+    const onFix = vi.fn();
+    renderModal(state({ stage: "error", plan: null, steps: [], error: { kind: "unknown", message: "GoodBuild found a way this contract could lose people's money.", at: "prepare", logs: ["contracts/Shop.sol:12: Shop.pay: compare the amount"], opcodes: [], code: "money_at_risk" } }), {}, onFix);
+    expect(screen.getByText("People could lose money with this")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Try again|Continue/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ask the builder to fix it" }));
+    expect(onFix.mock.calls[0][0]).toMatch(/Shop\.pay: compare the amount/);
+  });
+
   it("a deploy Celo hasn't confirmed waits, checks again, and deploys again only after a warning (GB-03)", async () => {
     const user = userEvent.setup();
     const tx = `0x${"0a".repeat(32)}`;

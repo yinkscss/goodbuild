@@ -22,7 +22,7 @@ import { compileForDeploy, type DeployCompile, type EvmVersion } from "./compile
 import { DeployError } from "./deploy-error";
 import { enqueueDeployment } from "@/server/registry/outbox";
 import { matchesShippedSource } from "@/server/daily-build/shipped";
-import { exploitGate, type GateResult } from "./exploit-gate";
+import { exploitGate, moneyProblems, type GateResult } from "./exploit-gate";
 import {
   adoptUnchanged,
   assertUpgradeableChain,
@@ -142,6 +142,7 @@ export async function prepareDeploy(
   let review: { exploitTests: GateResult["exploitTests"]; custody: string[]; ownerReviewed: boolean } | null = null;
   if (input.chainId === celo.id) {
     const gate = await (deps.exploitGate ?? exploitGate)(files);
+    if (gate.unsafe) throw new DeployError("money_at_risk", MONEY_AT_RISK, gate.problems);
     if (gate.problems.length) throw new DeployError("exploit_tests_failed", "This contract holds other people's money, and its exploit tests haven't all run and passed yet. Ask the builder to fix them before it goes to Celo. Passing them still isn't an audit.", gate.problems);
     // GB-02: money-holding code outside the vault/DAO shapes the named attack tests were written for.
     // Its two general exploit tests passed, but nobody has checked its design, so the owner must say they reviewed it.
@@ -149,8 +150,11 @@ export async function prepareDeploy(
     // what the server shipped for this project. The compile, guardrails, manifest and exploit tests still run.
     const unknownShape = gate.custody.length > 0 && !gate.knownShape;
     const shipped = unknownShape ? await matchesShippedSource(db, input.projectId, files) : false;
-    const needsReview = unknownShape && !shipped;
-    if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", OWNER_REVIEW, gate.custody.map(custodyText).slice(0, 12));
+    // D270: a contract that names another blockchain can't keep that promise by itself, whatever its functions are called.
+    const chains = gate.otherChains ?? [];
+    const promises = chains.length > 0 && !(await matchesShippedSource(db, input.projectId, files));
+    const needsReview = (unknownShape && !shipped) || promises;
+    if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", promises ? otherChainReview(chains) : OWNER_REVIEW, gate.custody.map(custodyText).slice(0, 12));
     review = { exploitTests: gate.exploitTests, custody: gate.custody.map(custodyText), ownerReviewed: needsReview };
   }
   const [project] = await db.select({ version: projects.currentVersion }).from(projects).where(eq(projects.id, input.projectId)).limit(1);
@@ -251,6 +255,11 @@ export async function prepareDeploy(
 
 const OWNER_REVIEW =
   "This contract takes in other people's money in a way GoodBuild's vault and DAO tests weren't written for. Its general exploit tests passed, but that isn't an audit: nobody has checked its design. Review where the money goes in and out before you put it on Celo.";
+/** D270. Shown to the owner, so plain words: the technical part is in the details, for the builder. */
+const MONEY_AT_RISK =
+  "GoodBuild found a way this contract could lose people's money or lock it in for good, so it can't go to Celo yet. Nothing was spent. Ask the builder to fix it, then deploy again.";
+const otherChainReview = (chains: string[]) =>
+  `This contract mentions ${chains.join(" and ")}. A contract on Celo can't see or move money on another blockchain, so that part only happens if you do it yourself, every time. People will be trusting you, not the contract. Say so clearly in your app, and only continue if you can do it.`;
 const NOT_READY = "These contracts aren't ready to be upgradeable yet. Ask the builder to convert them, or turn upgrades off for this project.";
 
 /**
@@ -342,7 +351,7 @@ export interface RecordInput {
 export async function recordDeployment(
   db: Db,
   input: RecordInput,
-  deps: { client?: PublicClient; compile?: typeof compileForDeploy; wait?: ChainWait; exploitGate?: typeof exploitGate } = {},
+  deps: { client?: PublicClient; compile?: typeof compileForDeploy; wait?: ChainWait; exploitGate?: typeof exploitGate; moneyProblems?: typeof moneyProblems } = {},
 ): Promise<Deployment> {
   assertChain(input.chainId);
   const client = deps.client ?? publicClientFor(input.chainId);
@@ -390,12 +399,18 @@ export async function recordDeployment(
       .from(deployReviews)
       .where(and(eq(deployReviews.projectId, input.projectId), eq(deployReviews.chainId, input.chainId), eq(deployReviews.sourceHash, compiled.sourceHash)))
       .limit(1);
+    // D270: a row from before these rules says nothing about them, so they are read again here.
+    if (reviewed && !(await matchesShippedSource(db, input.projectId, files))) {
+      const problems = await (deps.moneyProblems ?? moneyProblems)(files);
+      if (problems.length) throw new DeployError("money_at_risk", MONEY_AT_RISK, problems);
+    }
     if (!reviewed) {
       // No passed prepare for this code (prepared before GB-02 shipped, or deployed around GoodBuild):
       // run the gate now. It records only if the gate passes and nothing needs the owner's review.
       const gate = await (deps.exploitGate ?? exploitGate)(files);
       const unknownShape = gate.custody.length > 0 && !gate.knownShape;
-      if (gate.problems.length || (unknownShape && !(await matchesShippedSource(db, input.projectId, files)))) {
+      const needsReview = unknownShape || (gate.otherChains ?? []).length > 0;
+      if (gate.problems.length || (needsReview && !(await matchesShippedSource(db, input.projectId, files)))) {
         throw new DeployError("not_reviewed", "This code didn't go through GoodBuild's checks for Celo, so GoodBuild won't record it. Start the deploy again from GoodBuild.", gate.problems);
       }
       await db

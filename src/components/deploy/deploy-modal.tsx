@@ -232,6 +232,7 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
   const notReady = error.code === "upgradeable_not_ready";
   const review = error.code === "needs_owner_review";
   const exploitTests = error.code === "exploit_tests_failed";
+  const atRisk = error.code === "money_at_risk";
   // Waiting on the network, not a failure: nothing was lost, and Try again is the whole fix.
   const waiting = error.kind === "not_saved" || error.kind === "timeout";
   if (review) return <OwnerReview deploy={deploy} />;
@@ -240,6 +241,8 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
     ? "We can't upgrade this safely"
     : notReady
       ? "Not ready to be upgradeable"
+      : atRisk
+        ? "People could lose money with this"
       : opcode
         ? "Celo can't run this contract yet"
         : error.kind === "not_saved"
@@ -308,6 +311,15 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
                 </Button>
               </>
             )}
+            {atRisk && (
+              <Button
+                variant="chipSelected"
+                size="chip"
+                onClick={() => onFix(`${DEPLOY_STOPPED_LEAD} because the contract can lose or lock people's money:\n${error.logs.join("\n")}\nFix the contract itself, not only its tests, and add a test for each problem that fails on the old code.`)}
+              >
+                Ask the builder to fix it
+              </Button>
+            )}
             {exploitTests && (
               <Button
                 variant="chipSelected"
@@ -317,7 +329,7 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
                 Ask the builder to fix them
               </Button>
             )}
-            {!opcode && !fromBuilder && !refused && !notReady && !exploitTests && (
+            {!opcode && !fromBuilder && !refused && !notReady && !exploitTests && !atRisk && (
               <Button variant="chipSelected" size="chip" onClick={() => (error.at === "prepare" ? void deploy.prepare(state.evmVersion) : deploy.retry())}>
                 Try again
               </Button>

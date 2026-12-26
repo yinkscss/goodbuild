@@ -18,11 +18,13 @@ export interface PublishInfo {
 export interface PublishFailure {
   message: string;
   details: string[];
+  /** The server's reason, e.g. "money_at_risk" (D270). */
+  code?: string;
 }
 
 async function failure(res: Response): Promise<PublishFailure> {
-  const body = (await res.json().catch(() => ({}))) as { message?: string; details?: string[] };
-  return { message: body.message ?? "Something went wrong. Try again.", details: body.details ?? [] };
+  const body = (await res.json().catch(() => ({}))) as { error?: string; message?: string; details?: string[] };
+  return { message: body.message ?? "Something went wrong. Try again.", details: body.details ?? [], code: body.error };
 }
 
 /**
