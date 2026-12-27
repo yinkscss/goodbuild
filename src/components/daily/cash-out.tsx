@@ -8,6 +8,7 @@ import { ArrowRight, Check, Landmark, Loader2, RotateCcw, Smartphone } from "luc
 
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { useAuth } from "@/lib/auth/context";
+import { AlreadySentError } from "@/lib/auth/already-sent";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { balanceNeededNaira } from "@/lib/cashout/amounts";
 import { CASHOUT_ABI, GD_PERMIT_DOMAIN, PERMIT_TYPES, ZERO_PERMIT } from "@/lib/cashout/contract";
@@ -548,7 +549,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       setState({ kind: "progress", step: "converting", amount, account, txHash: hash });
       await follow(c.id, amount, account, hash);
     } catch (e) {
-      const text = e instanceof Plain ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
+      const text = e instanceof Plain || e instanceof AlreadySentError ? e.message : /user rejected|denied|cancel/i.test((e as Error).message ?? "") ? "You cancelled it in your wallet. Nothing was sent." : "We couldn't finish it. Nothing left your wallet.";
       const sum = summaryRef.current;
       if (sum && sum.provider !== "goodcash") setState({ kind: "ready", summary: sum, amount, editing: false, error: text });
     }
@@ -601,6 +602,12 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       setState({ kind: "progress", step: "sending", amount: naira$, account, waitingForWallet: true });
       hash = await writeWalletContract(client, owner, { account: owner.address as Address, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [GOODCASH_ROUTER, check.amountWei, check.data] });
     } catch (e) {
+      if (id && e instanceof AlreadySentError) {
+        // D272: it was sent, only its hash is missing. The status check finds it by wallet and amount, so follow it like any other.
+        attemptRef.current = null;
+        setState({ kind: "progress", step: "converting", amount: naira$, account });
+        return follow(id, naira$, account);
+      }
       if (!hash) {
         attemptRef.current = null;
         // D227: no CELO for the network fee, from our server (fee not covered) or from a CELO-paying wallet. MiniPay pays

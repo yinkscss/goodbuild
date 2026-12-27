@@ -1,3 +1,5 @@
+import { AlreadySentError } from "@/lib/auth/already-sent";
+
 /** What went wrong in a simulation or a wallet request, in terms the deploy modal can act on. */
 /** "uncertain": a transaction was sent and Celo hasn't confirmed it; it may still go through (GB-03). */
 export type DeployErrorKind = "opcode" | "user_rejected" | "insufficient_funds" | "wrong_chain" | "revert" | "timeout" | "not_saved" | "uncertain" | "unknown";
@@ -34,6 +36,8 @@ export function errorDetail(error: unknown, limit = 800): string {
 }
 
 export function classifyDeployError(error: unknown): ClassifiedError {
+  // D272: not "uncertain", whose card promises a retry sends nothing new. Without a hash that can't be promised.
+  if (error instanceof AlreadySentError) return { kind: "unknown", message: error.message };
   const text = textOf(error);
   const code = (error as { code?: number | string } | null)?.code;
   if (code === 4001 || /user rejected|user denied|rejected the request|cancelled|canceled/i.test(text)) {

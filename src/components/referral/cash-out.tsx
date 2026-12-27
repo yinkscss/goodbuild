@@ -4,6 +4,7 @@ import { celo } from "viem/chains";
 import { parseUnits, type Address, type Hex } from "viem";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
+import { AlreadySentError } from "@/lib/auth/already-sent";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { SUPPORT_TELEGRAM_URL } from "@/config/site-links";
@@ -102,7 +103,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
       let hash: Hex;
       try {
         hash = await writeWalletContract(client, wallet, { account, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [started.order.router as Address, check.amountWei, check.data] });
-      } catch { throw new ApiError("Nothing was sent. When you're ready, tap Cash out again."); }
+      } catch (e) { throw new ApiError(e instanceof AlreadySentError ? e.message : "Nothing was sent. When you're ready, tap Cash out again."); }
       setBusy("Sending to your bank…");
       for (let i = 0; i < 10; i++) {
         try { await api(`/api/ambassador/cashout/${started.cashOut.id}`, { txHash: hash }); break; }

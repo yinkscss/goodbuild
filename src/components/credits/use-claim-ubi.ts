@@ -4,6 +4,7 @@ import { createPublicClient, http } from "viem";
 import { celo } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
+import { AlreadySentError } from "@/lib/auth/already-sent";
 import { walletTransactionError, writeWalletContract } from "@/lib/auth/wallet-transactions";
 
 /** GoodDollar's UBI contract on Celo mainnet (same as GOODDOLLAR_UBI in server/goodid.ts). */
@@ -47,6 +48,7 @@ export function useClaimUbi() {
       // D214: MiniPay pays fees in dollar coins, so its wording replaces the CELO one.
       const miniPay = walletTransactionError(error, auth.wallet?.externalId);
       if (miniPay) throw new UbiClaimError(miniPay, /MP-FEE/.test(miniPay));
+      if (error instanceof AlreadySentError) throw new UbiClaimError(error.message);
       if (/gas required exceeds|insufficient funds/i.test(text)) throw new UbiClaimError("You need a little CELO on Celo for the network fee to claim G$.", true);
       if (/user rejected|denied|rejected the request/i.test(text)) throw new UbiClaimError("You cancelled it in your wallet. Nothing was claimed.");
       if (/not whitelisted/i.test(text)) throw new UbiClaimError("GoodDollar doesn't see this wallet as verified yet.");

@@ -6,6 +6,7 @@ import { createPublicClient, custom, encodeAbiParameters } from "viem";
 import { celo, celoSepolia } from "viem/chains";
 
 import { useAuth } from "@/lib/auth/context";
+import { AlreadySentError, isRawWalletError } from "@/lib/auth/already-sent";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import { forgetPending, redeemTx, retryPending, savePending } from "./pending-payments";
 
@@ -141,8 +142,9 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
           try {
             hash = await writeWalletContract(client, connectedWallet, { account, chain, address: info.contract, abi: BUY_ABI, functionName: "buy", args: [quote, signed.signature] });
           } catch (e) {
-            // A refusal stops here. Any other failure of `buy` (the quote is still unused) goes through the one-signature path.
-            if (/user rejected|denied|rejected the request/i.test((e as Error).message ?? "")) throw e;
+            // A refusal stops here, and so does a payment that may already be on its way (D272). Any other failure of `buy`
+            // (the quote is still unused) goes through the one-signature path.
+            if (e instanceof AlreadySentError || /user rejected|denied|rejected the request/i.test((e as Error).message ?? "")) throw e;
             hash = await viaToken();
           }
         } else {
@@ -183,7 +185,7 @@ export function useBuyCredits(info: ChainInfo | null | undefined) {
         const noGd = NO_GD_PATTERN.test(text);
         const refused = /user rejected|denied|rejected the request/i.test(text);
         const noGas = /gas required exceeds|insufficient funds for gas/i.test(text);
-        setPhase({ name: "error", needsGd: noGd && !noGas, needsCelo: noGas, message: noGas ? "You need a little CELO for the network fee." : noGd ? "You don't have enough G$ for that." : refused ? "You cancelled it in your wallet. Nothing was charged." : text.slice(0, 200) || "Something went wrong. Nothing was charged." });
+        setPhase({ name: "error", needsGd: noGd && !noGas, needsCelo: noGas, message: noGas ? "You need a little CELO for the network fee." : noGd ? "You don't have enough G$ for that." : refused ? "You cancelled it in your wallet. Nothing was charged." : isRawWalletError(error) ? "Your wallet couldn't send this payment. Check your wallet, then try again." : text.slice(0, 200) || "Something went wrong. Nothing was charged." });
         return false;
       }
     },

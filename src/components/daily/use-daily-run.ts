@@ -6,6 +6,7 @@ import { celo } from "viem/chains";
 
 import { useClaimUbi } from "@/components/credits/use-claim-ubi";
 import { useAuth } from "@/lib/auth/context";
+import { AlreadySentError, isRawWalletError } from "@/lib/auth/already-sent";
 import { sendWalletTransaction, walletErrorDetail, walletTransactionError } from "@/lib/auth/wallet-transactions";
 import { rewardNote } from "./reward-note";
 import { CountError, STILL_CONFIRMING, countDay, recoverDailyBeforeRetry, settleStart, type CountOutcome, type CountedDay, type DailyVotePlan, type Post } from "./count-day";
@@ -71,6 +72,8 @@ const post: Post = async (url, body) => {
 };
 /** Shown when the server gives no reason. Nothing was sent from the wallet, and the same project is picked up again (D206). */
 const DEPLOY_RETRY = "We couldn't put today's build on Celo just now. Nothing was sent from your wallet and you haven't been charged. Tap Try again.";
+/** A wallet's own error is never shown: it is English for developers with the whole transaction in it (D272). */
+const WALLET_RETRY = "Your wallet couldn't finish this step. Tap Try again: we check Celo for your build first.";
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const slugFor = (name: string) => `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "build"}-${Math.random().toString(36).slice(2, 6)}`;
 
@@ -243,18 +246,26 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
               walletExternalId = connectedWallet.externalId;
               walletSendStarted = true;
               const client = await auth.getWalletClient();
-              hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: plan.to, data: plan.data, ...(plan.feeCurrency ? { feeCurrency: plan.feeCurrency } : {}) });
+              hash = await sendWalletTransaction(client, connectedWallet, { account: wallet, chain: celo, to: plan.to, data: plan.data, ...(plan.feeCurrency ? { feeCurrency: plan.feeCurrency } : {}) }).catch((e: unknown) => {
+                if (e instanceof AlreadySentError) return null;
+                throw e;
+              });
               walletSendStarted = false;
-              // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
-              save(wallet, projectId, hash);
-              await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
+              if (hash) {
+                // Saved the moment it is sent, before anything can fail: a reload from here on counts this one.
+                save(wallet, projectId, hash);
+                await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash, timeout: 180_000 }).catch((e) => console.warn("[daily] waiting for the receipt:", (e as Error).message));
+              }
             }
             if (ubiRetry) void claimUbi().catch(() => undefined);
             mark("live", "ok");
 
             // 4. The server counts it (once it is a few blocks deep) and pays. The same transaction is asked about until it counts.
             mark("pay", "run");
-            outcome = await countDay({ post, wait, projectId, hash, ...(auth.wallet?.externalId === "minipay" ? { wallet: "minipay" as const } : {}) });
+            // D272: sent, but this phone couldn't find it yet. The server looks for it from the wallet; nothing is sent again.
+            outcome = hash
+              ? await countDay({ post, wait, projectId, hash, ...(auth.wallet?.externalId === "minipay" ? { wallet: "minipay" as const } : {}) })
+              : await settleStart({ post, wait, first: { ok: false, status: 409, json: { error: "pending" } } });
           }
         }
         if (!outcome) throw new Error("We couldn't count today's build.");
@@ -299,7 +310,9 @@ export function useDailyRun({ onCounted }: { onCounted?: () => void } = {}) {
           setError(`${safeWalletError} Reference: ${reference}.`);
           void post("/api/daily/diagnostic", { reference, code, stage: "send", chainId: celo.id, detail: walletErrorDetail(e) }).catch(() => undefined);
         } else {
-          setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : text || "Something went wrong. Try again.");
+          const raw = isRawWalletError(e);
+          if (raw) console.warn("[daily] wallet error:", walletErrorDetail(e));
+          setError(/user rejected|denied|rejected the request/i.test(text) ? "You cancelled it in your wallet. Nothing was sent." : /insufficient funds|gas required/i.test(text) ? "You need a little CELO on Celo for the network fee." : raw ? WALLET_RETRY : text || "Something went wrong. Try again.");
         }
         setSteps((s) => s.map((x) => (x.state === "run" ? { ...x, state: "failed" } : x)));
       } finally {

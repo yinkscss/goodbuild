@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
+import { isRawWalletError } from "@/lib/auth/already-sent";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import {
   FLOWSTATE_ABI,
@@ -117,7 +118,7 @@ export function FlowstateVote({
     try {
       await action();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Please try again.");
+      setError(isRawWalletError(e) ? "Your wallet couldn’t send the vote. Check your wallet, then try again." : e instanceof Error ? e.message : "Please try again.");
       if (e instanceof RequestError) setHelpLink(e.telegram);
     } finally {
       setBusy("");

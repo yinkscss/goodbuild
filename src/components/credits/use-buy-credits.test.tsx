@@ -8,6 +8,7 @@ vi.mock("./pending-payments", () => ({ redeemTx: mocks.redeem, savePending: mock
 const wallet = "0x0000000000000000000000000000000000000001";
 const auth = { user: { wallet }, wallet: { address: wallet, chainId: 42220 }, getWalletClient: async () => ({ transport: {}, writeContract: mocks.write }) };
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => auth }));
+import { AlreadySentError } from "@/lib/auth/already-sent";
 import { useBuyCredits } from "./use-buy-credits";
 const info = { chainId: 42220, live: true, contract: wallet as `0x${string}`, goodDollar: wallet as `0x${string}` };
 beforeEach(() => {
@@ -77,4 +78,17 @@ it("falls back to transferAndCall when buy fails for a reason other than a refus
   const { result } = renderHook(() => useBuyCredits(info));
   await act(async () => { await result.current.buy(1_000_000); });
   expect(mocks.write.mock.calls.map((c) => c[0].functionName)).toEqual(["buy", "transferAndCall"]);
+});
+it("never pays a second way when the first payment may already be on its way (D272)", async () => {
+  mocks.write.mockRejectedValueOnce(new AlreadySentError(new Error("already known")));
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(mocks.write).toHaveBeenCalledTimes(1);
+  expect(result.current.phase).toMatchObject({ name: "error", message: expect.stringContaining("already sent this") });
+});
+it("never shows a wallet's raw error", async () => {
+  mocks.write.mockRejectedValue(Object.assign(new Error("Boom. Request Arguments: data: 0xd0c93376"), { shortMessage: "Boom." }));
+  const { result } = renderHook(() => useBuyCredits(info));
+  await act(async () => { await result.current.buy(1_000_000); });
+  expect(JSON.stringify(result.current.phase)).not.toContain("0xd0c93376");
 });
