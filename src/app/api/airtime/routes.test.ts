@@ -10,7 +10,7 @@ const PAY = "0xc454fB9fe5Cb627b7970a93E8BDE58A5461CB378";
 const REF = orderRefOf("pa_1");
 const RAW = "Provider X rejected the bill: balance too low for SECRET-RAW-TEXT";
 
-const mocks = vi.hoisted(() => ({ quote: vi.fn(), confirm: vi.fn(), status: vi.fn(), balance: vi.fn(), price: vi.fn(), sponsor: vi.fn() }));
+const mocks = vi.hoisted(() => ({ quote: vi.fn(), confirm: vi.fn(), status: vi.fn(), balance: vi.fn(), price: vi.fn(), sponsor: vi.fn(), record: vi.fn() }));
 let session: { user: { id: string; wallet: string } } | null;
 
 vi.mock("server-only", () => ({}));
@@ -34,6 +34,7 @@ vi.mock("@/server/partners/jara", async (original) => ({
 vi.mock("@/server/cashout/one-tap", () => ({ viemCashoutReader: () => ({ gdBalance: mocks.balance }) }));
 vi.mock("@/server/daily-build/price", () => ({ ngnPerGd: mocks.price }));
 vi.mock("@/server/db/client", () => ({ getDb: async () => ({}) }));
+vi.mock("@/server/partners/airtime-orders", () => ({ recordAirtimeOrder: mocks.record }));
 vi.mock("@/server/gas-grant/payment-grant", () => ({ PaymentFeeError: class PaymentFeeError extends Error {}, sponsorPaymentFee: mocks.sponsor }));
 
 import { orderRefOf } from "@/lib/airtime";
@@ -86,6 +87,19 @@ describe("POST /api/airtime/quote", () => {
       const res = await quoteRoute(post("quote", { phone: "08031234567", amountNgn: 500 }));
       expect(res.status).toBe(502);
     }
+    expect(mocks.sponsor).not.toHaveBeenCalled();
+  });
+
+  it("saves the order before the wallet can pay, and stops with nothing paid when it can't be saved (D271)", async () => {
+    mocks.quote.mockResolvedValue(order());
+    expect((await quoteRoute(post("quote", { phone: "08031234567", amountNgn: 500 }))).status).toBe(201);
+    expect(mocks.record).toHaveBeenCalledWith(expect.anything(), "u1", expect.objectContaining({ id: "pa_1" }));
+    mocks.sponsor.mockClear();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.record.mockRejectedValueOnce(new Error("db down"));
+    const res = await quoteRoute(post("quote", { phone: "08031234567", amountNgn: 500 }));
+    expect(res.status).toBe(500);
+    expect((await json(res)).quote).toBeUndefined();
     expect(mocks.sponsor).not.toHaveBeenCalled();
   });
 
@@ -174,6 +188,16 @@ describe("POST /api/airtime/confirm", () => {
     const body = await json(res);
     expect(body.order).toEqual({ id: "pa_1", status: "paid", network: "mtn", phone: "0803•••567", amountNgn: 500, gd: "3260", txHash: TX });
     expect(JSON.stringify(body)).not.toContain("SECRET-RAW-TEXT");
+  });
+
+  it("saves what Jara says, and a database problem never blocks a payment already made (D271)", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    mocks.record.mockRejectedValue(new Error("db down"));
+    mocks.status.mockResolvedValue(order());
+    mocks.confirm.mockResolvedValue(order({ status: "paid", txHash: TX }));
+    expect((await confirmRoute(post("confirm", { id: "pa_1", txHash: TX }))).status).toBe(200);
+    expect(mocks.record.mock.calls.map((c) => (c[2] as JaraOrder).status)).toEqual(["quoted", "paid"]);
+    expect((await statusRoute(get("pa_1"))).status).toBe(200);
   });
 
   it("won't touch someone else's order", async () => {

@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
@@ -127,6 +128,45 @@ export const cashOuts = pgTable(
   },
   (t) => [uniqueIndex("cash_outs_paycrest").on(t.paycrestId), index("cash_outs_user").on(t.userId)],
 );
+
+/**
+ * `airtime_orders` (D271): every airtime order Jara priced for us, saved before the wallet is asked to pay, so an order
+ * can be found by wallet and followed by the worker when the person closes the page. GoodBuild never holds the G$.
+ * `closed_at` is set when Jara delivered or refunded it, or when it was never paid. Only Jara's masked number is kept.
+ */
+export const airtimeOrders = pgTable(
+  "airtime_orders",
+  {
+    /** Jara's order id (`pa_...`). */
+    id: text("id").primaryKey(),
+    /** keccak256 of the id: the order as JaraPartnerPay emits it. */
+    orderRef: text("order_ref").notNull(),
+    userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    /** Lowercased wallet that pays, and gets any refund. */
+    wallet: text("wallet").notNull(),
+    network: text("network").notNull(),
+    phoneMasked: text("phone_masked").notNull(),
+    naira: integer("naira").notNull(),
+    gdWei: text("gd_wei").notNull(),
+    /** Jara's status, as it last told us. */
+    status: text("status").notNull(),
+    txHash: text("tx_hash"),
+    refundHash: text("refund_hash"),
+    /** Why the last check didn't move it on. For the owner only, never shown to a person. */
+    note: text("note"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    /** When we first saw the G$ reach Jara. */
+    paidAt: timestamp("paid_at", { withTimezone: true }),
+    nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull(),
+    /** When the owner was told it is stuck. */
+    alertedAt: timestamp("alerted_at", { withTimezone: true }),
+    closedAt: timestamp("closed_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("airtime_orders_ref").on(t.orderRef), index("airtime_orders_wallet").on(t.wallet, t.createdAt), index("airtime_orders_open").on(t.nextCheckAt).where(sql`${t.closedAt} is null`)],
+);
+export type AirtimeOrderRow = typeof airtimeOrders.$inferSelect;
 
 /**
  * `cashout_accounts` (D201): the bank a person cashes out to, saved once after Paycrest confirms the account name, so

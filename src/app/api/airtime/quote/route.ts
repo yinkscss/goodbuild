@@ -7,6 +7,7 @@ import { errorResponse, requireSession } from "@/server/auth/http";
 import { viemCashoutReader } from "@/server/cashout/one-tap";
 import { ngnPerGd } from "@/server/daily-build/price";
 import { dailySettings } from "@/server/daily-build/rules";
+import { recordAirtimeOrder } from "@/server/partners/airtime-orders";
 import { jaraPayContract, quoteAirtime } from "@/server/partners/jara";
 import { getDb } from "@/server/db/client";
 import { sponsorPaymentFee, PaymentFeeError } from "@/server/gas-grant/payment-grant";
@@ -68,12 +69,16 @@ export async function POST(request: Request) {
         return plain("not_enough_gd", `You need about ${gdText(gd)} for this airtime; you have ${gdText(have)}.`, 422, { needGd: gd, haveGd: have, missingGd: Math.max(0, gd - have) });
       }
 
+      // Saved before the wallet is asked to pay (D271): if this fails the order stops here, with no G$ moved.
+      const db = await getDb();
+      await recordAirtimeOrder(db, session.user.id, order);
+
       // Both calls the wallet will sign. `pay` can't be estimated before the approve is mined, so its gas is fixed.
       const calls = [
         { to: CELO.gd as Address, data: encodeFunctionData({ abi: ERC20_ABI, functionName: "approve", args: [payContract as Address, gdWei] }) },
         { to: payContract as Address, data: encodeFunctionData({ abi: JARA_PAY_ABI, functionName: "pay", args: [orderRef, gdWei] }), gas: JARA_PAY_GAS },
       ];
-      await sponsorPaymentFee(await getDb(), { id: session.user.id, wallet }, "airtime", order.id, calls);
+      await sponsorPaymentFee(db, { id: session.user.id, wallet }, "airtime", order.id, calls);
 
       const quote: AirtimeQuote = { id: order.id, network: order.network as AirtimeNetwork, phone: order.phone, amountNgn: order.amountNgn, gd: order.gd, gdWei: order.gdWei, payContract, orderRef, expiresAt: order.expiresAt };
       return NextResponse.json({ quote }, { status: 201, headers: { "Cache-Control": "no-store" } });

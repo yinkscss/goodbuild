@@ -1,4 +1,4 @@
-import { keccak256, parseAbi, toBytes } from "viem";
+import { encodeAbiParameters, keccak256, parseAbi, parseAbiItem, toBytes, type Address, type Hex } from "viem";
 
 /**
  * Airtime for G$ (D198, D203, D215). Shared by the cash-out sheet and the API routes: the networks, how a Nigerian number is
@@ -62,6 +62,13 @@ export const JARA_PAY_CONTRACT = "0xc454fB9fe5Cb627b7970a93E8BDE58A5461CB378" as
 export const JARA_PAY_ABI = parseAbi(["function pay(bytes32 orderId, uint256 amount)", "function paid(bytes32 key) view returns (bool)"]);
 /** The order id as JaraPartnerPay sees it: keccak256 of the id's bytes (Jara's `orderRefOf`). */
 export const orderRefOf = (id: string): `0x${string}` => keccak256(toBytes(id));
+/**
+ * The key JaraPartnerPay's `paid` is read with: keccak256(abi.encode(orderRef, payer)). Checked on Celo 15 Dec 2026
+ * against three real `Paid` events: `paid(orderRef)` alone reads false for all of them, this key reads true.
+ */
+export const paidKeyOf = (orderId: string, payer: string): Hex => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [orderRefOf(orderId), payer.toLowerCase() as Address]));
+/** What JaraPartnerPay emits when an order is paid. Its transaction is the one Jara's confirm wants. */
+export const JARA_PAID_EVENT = parseAbiItem("event Paid(bytes32 indexed orderId, address indexed payer, uint256 amount)");
 /** Gas for `pay`, which can't be estimated until the approve is mined (transferFrom has no allowance yet). Generous. */
 export const JARA_PAY_GAS = BigInt(250_000);
 

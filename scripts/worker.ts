@@ -12,6 +12,7 @@ import { sweepUnverified } from "../src/server/deploy/verify-sweep";
 import { refreshAppActivity } from "../src/server/stats/app-activity";
 import { payoutFailureAlert, resendStuckPayouts } from "../src/server/daily-build/resend";
 import { viemRewardChain } from "../src/server/daily-build/payout";
+import { startAirtimeSweep } from "../src/server/partners/airtime-orders";
 import { sendTelegram } from "../src/server/support/ticket";
 
 if (!process.env.DATABASE_URL) {
@@ -65,6 +66,10 @@ const sweepPayouts = () =>
     .catch((e) => console.warn(`[worker] payout re-send: ${(e as Error).message}`));
 setInterval(sweepPayouts, 2 * 60 * 1000).unref();
 sweepPayouts();
+
+// Every minute: follow airtime orders until Jara delivers or refunds them, so closing the page never strands a payment
+// (D271). Needs JARA_PARTNER_KEY; it keeps running when JARA_PARTNER=off, because people may already have paid.
+startAirtimeSweep(getDb, (text) => sendTelegram(text, process.env, fetch));
 
 // Every 30 minutes: count transactions to the apps' mainnet contracts from Celoscan, for /stats (D213). Needs ETHERSCAN_API_KEY.
 const sweepActivity = () => void getDb().then((db) => refreshAppActivity(db)).catch((e) => console.warn(`[worker] app activity: ${(e as Error).message}`));

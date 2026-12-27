@@ -22,6 +22,7 @@
     "deploy:test-gd": "node scripts/deploy-test-gd.mjs",
     "funnel": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/funnel-report.ts",
     "margin": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/margin-report.ts",
+    "airtime:orders": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/airtime-orders.ts",
     "s5:uncounted": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/s5-uncounted.ts",
     "repair:daily-modules": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/repair-daily-contract-modules.ts",
     "daily:masters": "tsx --require ./scripts/worker-preload.cjs --env-file-if-exists=.env.local scripts/daily-masters.ts",
