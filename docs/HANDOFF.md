@@ -8,7 +8,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Not verified:** a live email-wallet send that gets "already known", why Magic sends twice, and the new branch in the two cash outs (no test drives a wallet failure there).
 
 ## Airtime orders are saved and followed (27 Dec 2026, D271, branch `claude/airtime-order-records`)
-- `src/server/partners/airtime-orders.ts` (save, sweep, alert, lookup), table `airtime_orders` in `daily-build-schema.ts`, `startAirtimeSweep` in `scripts/worker.ts`, `remember` in `src/app/api/airtime/_shared.ts`. Look up a complaint with `pnpm airtime:orders 0xWALLET`. Migration `0065_airtime_orders.sql` (one new table).
+- `src/server/partners/airtime-orders.ts` (save, sweep, alert, lookup), table `airtime_orders` in `daily-build-schema.ts`, `startAirtimeSweep` in `scripts/worker.ts`, `remember` in `src/app/api/airtime/_shared.ts`. Look up a complaint with `pnpm airtime:orders 0xWALLET`. Migrations `0065_airtime_orders.sql` (one new table) and `0066_airtime_alert_claim.sql` (one new column).
 - Checked read-only on Celo: the payment lookup finds a real payment's transaction, and `paid` reads true for it.
 - **Not verified:** the worker confirming a real order with Jara, a real refund being recorded, and the Telegram alert in production.
 

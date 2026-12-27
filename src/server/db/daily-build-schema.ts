@@ -158,7 +158,9 @@ export const airtimeOrders = pgTable(
     /** When we first saw the G$ reach Jara. */
     paidAt: timestamp("paid_at", { withTimezone: true }),
     nextCheckAt: timestamp("next_check_at", { withTimezone: true }).notNull(),
-    /** When the owner was told it is stuck. */
+    /** When a worker took the order to tell the owner about it. Runs out, so a worker that stops mid-send loses nothing. */
+    alertClaimedAt: timestamp("alert_claimed_at", { withTimezone: true }),
+    /** When Telegram accepted the message telling the owner it is stuck. */
     alertedAt: timestamp("alerted_at", { withTimezone: true }),
     closedAt: timestamp("closed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
