@@ -53,12 +53,14 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   const [error, setError] = React.useState<Error | null>(null);
   const [verifying, setVerifying] = React.useState(false);
   const [faceVerified, setFaceVerified] = React.useState(false);
+  /** The wallet sent it but we have no hash (D272): the order still says "waiting for you", which would be wrong. */
+  const [unsure, setUnsure] = React.useState("");
   const [final, setFinal] = React.useState<CashOutSummary | null>(null);
   const attempt = React.useRef("");
 
   async function begin() {
     setOpen(true); setError(null); setFinal(null); setVerified(null); setInfo(null);
-    setVerifying(false); setFaceVerified(false);
+    setVerifying(false); setFaceVerified(false); setUnsure("");
     attempt.current = crypto.randomUUID().replaceAll("-", "");
     try {
       const i = await api<Info>(`/api/ambassador/cashout?payoutId=${payoutId}`);
@@ -87,7 +89,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
   }
   async function confirm() {
     if (!info || !name) return;
-    setError(null); setFaceVerified(false); setBusy("Getting your cash out ready…");
+    setError(null); setFaceVerified(false); setUnsure(""); setBusy("Getting your cash out ready…");
     try {
       const started = await api<Started>("/api/ambassador/cashout", { action: "start", payoutId, bankCode: bank, accountNumber: number, feePercentShown: info.quote.feePercent, attemptKey: attempt.current });
       const amountWei = parseUnits(String(amountG), 18);
@@ -100,12 +102,15 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
       await auth.switchChain(celo.id);
       const client = await auth.getWalletClient();
       const account = wallet.address;
-      let hash: Hex;
+      let hash: Hex | null = null;
       try {
         hash = await writeWalletContract(client, wallet, { account, chain: celo, address: GOODDOLLAR_MAINNET, abi: TRANSFER_AND_CALL_ABI, functionName: "transferAndCall", args: [started.order.router as Address, check.amountWei, check.data] });
-      } catch (e) { throw new ApiError(e instanceof AlreadySentError ? e.message : "Nothing was sent. When you're ready, tap Cash out again."); }
+      } catch (e) {
+        if (!(e instanceof AlreadySentError)) throw new ApiError("Nothing was sent. When you're ready, tap Cash out again.");
+        setUnsure(e.message);
+      }
       setBusy("Sending to your bank…");
-      for (let i = 0; i < 10; i++) {
+      for (let i = 0; hash && i < 10; i++) {
         try { await api(`/api/ambassador/cashout/${started.cashOut.id}`, { txHash: hash }); break; }
         catch (e) { if (i === 9) throw e; await new Promise(r => setTimeout(r, 3000)); }
       }
@@ -131,7 +136,7 @@ export function CashOutButton({ payoutId, amountG, onChanged, label = "Cash out 
             <CashOutVerification wallet={info.wallet} onBack={() => setVerifying(false)} onVerified={() => { setVerifying(false); setError(null); setFaceVerified(true); }} />
           ) : final?.status === "paid" ? <p role="status" className="rounded-block bg-success/10 p-4 text-sm text-success">Done. {formatNaira(final.naira)} is in your {final.bankName} account.</p>
             : final && isFinalStatus(final.status) ? <p role="alert" className="rounded-block bg-danger/10 p-4 text-sm text-danger">{cashOutStatusText(final.status)}. Your G$ is safe in your wallet. Try again, or <a className="underline" href={SUPPORT_TELEGRAM_URL} target="_blank" rel="noreferrer">message us on Telegram</a>.</p>
-            : final && !busy ? <p role="status" className="rounded-block bg-tint p-4 text-sm">{cashOutStatusText(final.status)}. This usually takes a few minutes. You can close this and come back.</p>
+            : final && (!busy || unsure) ? <p role="status" className="rounded-block bg-tint p-4 text-sm">{unsure && final.status === "awaiting_signature" ? unsure : <>{cashOutStatusText(final.status)}. This usually takes a few minutes. You can close this and come back.</>}</p>
             : !info ? (error ? null : <div className="skeleton h-40 rounded-card motion-reduce:animate-none" />)
             : <div className="space-y-4">
               <div className="rounded-block bg-tint p-4">

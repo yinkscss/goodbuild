@@ -135,6 +135,16 @@ export async function withCeloFees<T extends { chain: Chain }>(request: T): Prom
   }
 }
 
+/** The nonce the wallet is about to use, so a transaction found later can be told apart from the same call sent before it. */
+async function nextNonce(request: { chain: Chain; account: Address; nonce?: unknown }): Promise<number | undefined> {
+  if (typeof request.nonce === "number") return request.nonce;
+  try {
+    return await createPublicClient({ chain: request.chain, transport: http(undefined, { retryCount: 0, timeout: 4_000 }) }).getTransactionCount({ address: request.account, blockTag: "pending" });
+  } catch {
+    return undefined;
+  }
+}
+
 const readerFor = (chain: Chain) => createPublicClient({ chain, transport: http() }) as unknown as SentTxReader;
 
 /** Send a contract write with the connected wallet's safe transaction format. */
@@ -145,11 +155,14 @@ export async function writeWalletContract(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  const ready = wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : await withCeloFees(withoutFeeHint(request));
+  const [ready, nonce] = await Promise.all([
+    wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),
+    nextNonce(request),
+  ]);
   return sendOrFindSent(
     () => client.writeContract(ready as never),
     () => readerFor(request.chain),
-    () => ({ from: request.account, to: request.address, data: encodeFunctionData({ abi: request.abi as Abi, functionName: request.functionName, args: request.args }), value: request.value }),
+    () => ({ from: request.account, to: request.address, data: encodeFunctionData({ abi: request.abi as Abi, functionName: request.functionName, args: request.args }), value: request.value, nonce }),
   );
 }
 
@@ -161,10 +174,13 @@ export async function sendWalletTransaction(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  const ready = wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : await withCeloFees(withoutFeeHint(request));
+  const [ready, nonce] = await Promise.all([
+    wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),
+    nextNonce(request),
+  ]);
   return sendOrFindSent(
     () => client.sendTransaction(ready as never),
     () => readerFor(request.chain),
-    () => ({ from: request.account, to: request.to, data: request.data, value: request.value }),
+    () => ({ from: request.account, to: request.to, data: request.data, value: request.value, nonce }),
   );
 }

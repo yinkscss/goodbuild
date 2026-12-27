@@ -71,7 +71,7 @@ export type CashOutState =
   | { kind: "confirm-name"; account: Account }
   | { kind: "ready"; summary: PaycrestSummary; amount: number; editing: boolean; error?: string }
   | { kind: "ready-gc"; summary: GoodCashSummary; amountG: number; quote: QuoteView | null; quoting: boolean; editing: boolean; error?: string; errorCode?: string }
-  | { kind: "progress"; step: Step; amount: number; account: Account; txHash?: string; waitingForWallet?: boolean };
+  | { kind: "progress"; step: Step; amount: number; account: Account; txHash?: string; waitingForWallet?: boolean; /** We stopped asking before it finished. */ stopped?: boolean };
 
 export interface CashOutHandlers {
   onAddBank: (institution: string, institutionName: string, accountIdentifier: string) => void;
@@ -83,6 +83,8 @@ export interface CashOutHandlers {
   onToggleEdit: () => void;
   onCashOut: () => void;
   onRetry: () => void;
+  /** Ask about the same cash out again. Never sends anything. */
+  onCheckAgain?: () => void;
   onClose: () => void;
   onAirtime: () => void;
 }
@@ -384,7 +386,7 @@ function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h:
           return (
             <li key={step.key} className="flex gap-3 py-2.5 [&+&]:border-t [&+&]:border-hairline">
               <span className={cn("mt-0.5 grid size-6 shrink-0 place-items-center rounded-full", state === "ok" ? "bg-success text-white" : state === "now" ? "bg-tint text-violet" : "bg-canvas text-grey-400")}>
-                {state === "ok" ? <Check className="size-3.5" /> : state === "now" ? <Loader2 className="size-3.5 animate-spin" /> : <span className="size-1.5 rounded-full bg-current" />}
+                {state === "ok" ? <Check className="size-3.5" /> : state === "now" ? <Loader2 className={cn("size-3.5", !s.stopped && "animate-spin")} /> : <span className="size-1.5 rounded-full bg-current" />}
               </span>
               <span className={cn(state === "next" && "opacity-50")}>
                 <b className="block text-sm font-semibold">{step.label}</b>
@@ -394,6 +396,14 @@ function Progress({ s, h }: { s: Extract<CashOutState, { kind: "progress" }>; h:
           );
         })}
       </ol>
+      {s.stopped && !done && (
+        <div className="mt-3" role="status">
+          <p className="text-sm text-grey-600">We couldn&apos;t confirm this yet. Your G$ may already be on its way, so check your wallet and don&apos;t cash out again.</p>
+          <button type="button" onClick={h.onCheckAgain} className={cn(BTN, "mt-3")}>
+            Check again <span className="grid size-9 place-items-center rounded-full bg-pink text-violet-ink"><RotateCcw className="size-4" /></span>
+          </button>
+        </div>
+      )}
       {done && (
         <div className="mt-3 rounded-[14px] bg-canvas p-3 text-xs text-grey-600">
           {naira(s.amount)} paid to {s.account.accountName}, {bankLabel(s.account)}.
@@ -632,7 +642,10 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     await follow(id, naira$, account, hash);
   }
 
+  /** The cash out being followed, so "Check again" asks about this one and never starts another. */
+  const followed = React.useRef<Parameters<typeof follow> | null>(null);
   async function follow(id: string, amount: number, account: Account, txHash?: Hex) {
+    followed.current = [id, amount, account, txHash];
     for (let i = 0; i < 150; i++) {
       await new Promise((r) => setTimeout(r, 4000));
       const res = await fetch(`/api/cashout/status?id=${encodeURIComponent(id)}`, { credentials: "same-origin" }).catch(() => null);
@@ -641,6 +654,12 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
       setState({ kind: "progress", step: j.step, amount: j.naira ?? amount, account, txHash: txHash ?? (j.txHash as Hex | undefined) ?? undefined });
       if (j.step === "paid" || j.step === "refunded" || j.step === "failed" || j.step === "expired") return;
     }
+    setState((s) => (s.kind === "progress" ? { ...s, stopped: true } : s));
+  }
+  function checkAgain() {
+    if (!followed.current) return;
+    setState((s) => (s.kind === "progress" ? { ...s, stopped: false } : s));
+    void follow(...followed.current);
   }
 
   const h: CashOutHandlers = {
@@ -655,6 +674,7 @@ export function CashOutSheet({ open, onOpenChange, minNaira }: { open: boolean; 
     onToggleEdit: () => setState((s) => (s.kind === "ready" || s.kind === "ready-gc" ? { ...s, editing: !s.editing } : s)),
     onCashOut: () => void (state.kind === "ready-gc" ? cashOutGoodCash() : cashOut()),
     onRetry: () => void load(),
+    onCheckAgain: checkAgain,
     onClose: () => onOpenChange(false),
     onAirtime: air.open,
   };

@@ -3,6 +3,7 @@ import { celo } from "viem/chains";
 import { describe, expect, it, vi } from "vitest";
 
 import { classifyDeployError } from "@/lib/deploy/errors";
+import { withdrawErrorMessage } from "@/lib/deploy/withdraw";
 import { AlreadySentError, findSentTx, isRawWalletError, sendOrFindSent, sentBefore, type SentTxReader } from "./already-sent";
 import { walletTransactionError } from "./wallet-transactions";
 
@@ -30,7 +31,7 @@ function refusing(message: string) {
   return { client, sent };
 }
 
-type Tx = { hash: Hex; from: string; to: string | null; input: string; value: bigint };
+type Tx = { hash: Hex; from: string; to: string | null; input: string; value: bigint; nonce: number };
 /** A chain whose wallet had nonce 7 before `txs`, each in its own block. */
 function chain(txs: Array<{ block: number; tx: Tx }>, head: number | (() => number) = 1000) {
   const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({ transactions: txs.filter((t) => BigInt(t.block) === blockNumber).map((t) => t.tx) }));
@@ -41,9 +42,9 @@ function chain(txs: Array<{ block: number; tx: Tx }>, head: number | (() => numb
   };
   return { reader, getBlock };
 }
-const mine = (over: Partial<Tx> = {}): Tx => ({ hash: HASH, from: me, to: target.toLowerCase(), input: "0x1234", value: BigInt(0), ...over });
-const request = { from: me, to: target, data: "0x1234" as Hex };
-const quick = { waitMs: 0, pollMs: 0 };
+const mine = (over: Partial<Tx> = {}): Tx => ({ hash: HASH, from: me, to: target.toLowerCase(), input: "0x1234", value: BigInt(0), nonce: 7, ...over });
+const request = { from: me, to: target, data: "0x1234" as Hex, nonce: 7 };
+const quick = { waitMs: 150, pollMs: 5 };
 
 async function failure(message: string) {
   const { client } = refusing(message);
@@ -85,8 +86,8 @@ describe("a transaction the wallet had already sent (D272)", () => {
   });
 
   it("skips the wallet's other transactions in the same window", async () => {
-    const { reader } = chain([{ block: 996, tx: mine({ hash: OTHER, input: "0x4e71d92d" }) }, { block: 998, tx: mine() }]);
-    expect((await findSentTx(reader, request, { startedAt: Date.now(), ...quick })).hash).toBe(HASH);
+    const { reader } = chain([{ block: 996, tx: mine({ hash: OTHER, input: "0x4e71d92d" }) }, { block: 998, tx: mine({ nonce: 8 }) }]);
+    expect((await findSentTx(reader, { ...request, nonce: 8 }, { startedAt: Date.now(), ...quick })).hash).toBe(HASH);
   });
 
   it.each([
@@ -95,12 +96,12 @@ describe("a transaction the wallet had already sent (D272)", () => {
     ["another amount", { value: BigInt(1) }],
   ])("never takes a transaction with %s for this one", async (_name, over) => {
     const { reader } = chain([{ block: 998, tx: mine(over) }]);
-    expect(await findSentTx(reader, request, { startedAt: Date.now(), ...quick })).toEqual({ hash: null, looked: true });
+    expect(await findSentTx(reader, request, { startedAt: Date.now(), ...quick })).toEqual({ hash: null, looked: true, twin: false });
   });
 
   it("ignores the same call made before this send began", async () => {
     const { reader } = chain([{ block: 900, tx: mine() }]);
-    expect(await findSentTx(reader, request, { startedAt: Date.now(), ...quick })).toEqual({ hash: null, looked: true });
+    expect(await findSentTx(reader, request, { startedAt: Date.now(), ...quick })).toEqual({ hash: null, looked: true, twin: false });
   });
 
   it("says it was sent, with no calldata, when it can't be found", async () => {
@@ -126,5 +127,38 @@ describe("a transaction the wallet had already sent (D272)", () => {
     const low = await failure("nonce too low");
     const down: SentTxReader = { ...chain([]).reader, getBlockNumber: async () => { throw new Error("fetch failed"); } };
     await expect(sendOrFindSent(() => Promise.reject(low), () => down, () => request, quick)).rejects.toBeInstanceOf(AlreadySentError);
+  });
+
+  it("doesn't read 'unknown transaction type' as 'known transaction'", async () => {
+    expect(sentBefore(await failure("unknown transaction type"))).toBeNull();
+    expect(sentBefore(await failure("known transaction: abc"))).toBe("known");
+  });
+
+  it.each([
+    ["mined just before this send", 997, 1000],
+    ["still waiting when this send began", 1003, 1000],
+  ])("never takes the same call under another nonce, %s, for this one", async (_name, block, start) => {
+    let head = start;
+    const { reader } = chain([{ block, tx: mine({ nonce: 7 }) }], () => head++);
+    const error = await sendOrFindSent(() => Promise.reject(new Error("nonce too low")), () => reader, () => ({ ...request, nonce: 8 }), quick).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AlreadySentError);
+  });
+
+  it("can't call anything this send without knowing its nonce", async () => {
+    const { reader } = chain([{ block: 998, tx: mine() }]);
+    expect(await findSentTx(reader, { ...request, nonce: undefined }, { startedAt: Date.now(), ...quick })).toEqual({ hash: null, looked: true, twin: true });
+  });
+
+  it("gives up on time when a read never answers", async () => {
+    const stuck: SentTxReader = { ...chain([]).reader, getTransactionCount: () => new Promise(() => undefined) };
+    const began = Date.now();
+    await expect(sendOrFindSent(() => Promise.reject(new Error("already known")), () => stuck, () => request, quick)).rejects.toBeInstanceOf(AlreadySentError);
+    expect(Date.now() - began).toBeLessThan(2_000);
+  });
+
+  it("treats Magic's own errors as raw, and says a withdrawal may be on its way", () => {
+    expect(isRawWalletError(new Error("Magic RPC Error: [-32603] nope"))).toBe(true);
+    expect(isRawWalletError(new Error("Switch back to the wallet you signed in with."))).toBe(false);
+    expect(withdrawErrorMessage(new AlreadySentError(null))).not.toMatch(/nothing moved/i);
   });
 });

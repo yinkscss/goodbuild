@@ -12,10 +12,13 @@ export class AlreadySentError extends Error {
   }
 }
 
-/** viem's errors put the whole request, calldata included, in `message`. Those are never shown to a person. */
-export const isRawWalletError = (error: unknown) => typeof (error as { shortMessage?: unknown } | null)?.shortMessage === "string";
+/** viem's errors put the whole request, calldata included, in `message`, and Magic's are for developers. Never shown to a person. */
+export function isRawWalletError(error: unknown): boolean {
+  const e = error as { shortMessage?: unknown; message?: unknown } | null | undefined;
+  return typeof e?.shortMessage === "string" || (typeof e?.message === "string" && /^Magic (RPC|SDK|Extension)\b/.test(e.message));
+}
 
-const KNOWN = /already known|known transaction|already imported/i;
+const KNOWN = /\balready known\b|\bknown transaction\b|\balready imported\b/i;
 const NONCE_LOW = /nonce too low/i;
 
 /**
@@ -45,6 +48,8 @@ export interface SentTx {
   to?: Address | null;
   data?: Hex;
   value?: bigint;
+  /** The nonce this send was to use, read before it began. Without it nothing can be called this send. */
+  nonce?: number;
 }
 
 const ONE = BigInt(1);
@@ -54,22 +59,32 @@ const MARGIN_BLOCKS = 5;
 /**
  * The hash of the transaction the wallet sent since `startedAt`, once it is in a block. Nodes can't be asked for a
  * transaction by its sender, so this finds the block where the wallet's nonce moved (a binary search, a few small
- * reads) and downloads only that block. It must match the request exactly: same sender, target, data and value.
+ * reads) and downloads only that block. It must match the request exactly: same sender, target, data, value and nonce.
+ * The same call sent a moment earlier has another nonce: that is `twin`, which proves nothing about this send.
  * Celo makes a block a second. `hash` is null when nothing matching was mined in the time allowed.
  * `looked` is false when Celo never answered in full, so "not found" proves nothing.
  */
-export async function findSentTx(reader: SentTxReader, tx: SentTx, o: { startedAt: number; waitMs: number; pollMs?: number; now?: () => number; sleep?: (ms: number) => Promise<unknown> }): Promise<{ hash: Hex | null; looked: boolean }> {
+export async function findSentTx(reader: SentTxReader, tx: SentTx, o: { startedAt: number; waitMs: number; pollMs?: number; now?: () => number; sleep?: (ms: number) => Promise<unknown> }): Promise<{ hash: Hex | null; looked: boolean; twin: boolean }> {
   const now = o.now ?? Date.now;
   const sleep = o.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const same = (a?: string | null, b?: string | null) => (a ?? "").toLowerCase() === (b ?? "").toLowerCase();
-  const count = (blockNumber: bigint) => reader.getTransactionCount({ address: tx.from, blockNumber });
   const deadline = now() + o.waitMs;
+  /** One read, given up on when the time is up. Throwing also stops the reads that would have followed. */
+  const within = async <T>(read: () => Promise<T>): Promise<T> => {
+    const left = deadline - now();
+    if (left <= 0) throw new Error("out of time");
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("out of time")), left); });
+    return Promise.race([read(), late]).finally(() => clearTimeout(timer));
+  };
+  const count = (blockNumber: bigint) => within(() => reader.getTransactionCount({ address: tx.from, blockNumber }));
   /** The last block checked, and the wallet's nonce there. */
   let from: { block: bigint; nonce: number } | null = null;
   let looked = false;
+  let twin = false;
   for (;;) {
     try {
-      const head = await reader.getBlockNumber({ cacheTime: 0 });
+      const head = await within(() => reader.getBlockNumber({ cacheTime: 0 }));
       if (!from) {
         const back = BigInt(Math.ceil(Math.max(0, now() - o.startedAt) / 1000) + MARGIN_BLOCKS);
         const block: bigint = head > back ? head - back : BigInt(0);
@@ -85,9 +100,12 @@ export async function findSentTx(reader: SentTxReader, tx: SentTx, o: { startedA
           if ((await count(mid)) > from.nonce) high = mid;
           else low = mid;
         }
-        const { transactions } = await reader.getBlock({ blockNumber: high, includeTransactions: true });
-        for (const t of transactions as ReadonlyArray<{ hash: Hex; from: string; to?: string | null; input: string; value: bigint }>) {
-          if (same(t.from, tx.from) && same(t.to, tx.to) && same(t.input, tx.data ?? "0x") && t.value === (tx.value ?? BigInt(0))) return { hash: t.hash, looked: true };
+        const { transactions } = await within(() => reader.getBlock({ blockNumber: high, includeTransactions: true }));
+        for (const t of transactions as ReadonlyArray<{ hash: Hex; from: string; to?: string | null; input: string; value: bigint; nonce: number }>) {
+          if (same(t.from, tx.from) && same(t.to, tx.to) && same(t.input, tx.data ?? "0x") && t.value === (tx.value ?? BigInt(0))) {
+            if (t.nonce === tx.nonce) return { hash: t.hash, looked: true, twin };
+            twin = true;
+          }
         }
         from = { block: high, nonce: await count(high) };
       }
@@ -95,13 +113,13 @@ export async function findSentTx(reader: SentTxReader, tx: SentTx, o: { startedA
     } catch {
       // A node that failed or is a block behind: ask again until the time is up.
     }
-    if (now() >= deadline) return { hash: null, looked };
-    await sleep(o.pollMs ?? 2000);
+    if (now() >= deadline) return { hash: null, looked, twin };
+    await sleep(Math.min(o.pollMs ?? 2000, Math.max(0, deadline - now())));
   }
 }
 
 /** A transaction the node already holds is normally mined within seconds. One refused for its nonce is mined already. */
-const WAIT_MS = { known: 45_000, nonce_low: 6_000 } as const;
+const WAIT_MS = { known: 45_000, nonce_low: 15_000 } as const;
 
 /**
  * Runs one wallet send. When the node answers that it already has this transaction, the send worked: the wallet
@@ -115,10 +133,11 @@ export async function sendOrFindSent(send: () => Promise<Hex>, reader: () => Sen
   } catch (error) {
     const why = sentBefore(error);
     if (!why) throw error;
-    const { hash, looked } = await findSentTx(reader(), tx(), { startedAt, waitMs: o.waitMs ?? WAIT_MS[why], pollMs: o.pollMs }).catch(() => ({ hash: null, looked: false }));
+    const { hash, looked, twin } = await findSentTx(reader(), tx(), { startedAt, waitMs: o.waitMs ?? WAIT_MS[why], pollMs: o.pollMs }).catch(() => ({ hash: null, looked: false, twin: false }));
     if (hash) return hash;
-    // Celo was read and this isn't there: the nonce was used by something else, so this one never went out.
-    if (why === "nonce_low" && looked) throw error;
+    // Celo was read and this isn't there: the nonce was used by something else, so this one never went out. With the same
+    // call there under another nonce, we can't tell which of the two the wallet meant.
+    if (why === "nonce_low" && looked && !twin) throw error;
     throw new AlreadySentError(error);
   }
 }
