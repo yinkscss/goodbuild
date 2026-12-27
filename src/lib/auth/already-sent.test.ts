@@ -32,12 +32,12 @@ function refusing(message: string) {
 }
 
 type Tx = { hash: Hex; from: string; to: string | null; input: string; value: bigint; nonce: number };
-/** A chain whose wallet had nonce 7 before `txs`, each in its own block. */
-function chain(txs: Array<{ block: number; tx: Tx }>, head: number | (() => number) = 1000) {
+/** A chain whose wallet had nonce 7 before `txs`, each in its own block, and `waiting` more not mined yet. */
+function chain(txs: Array<{ block: number; tx: Tx }>, head: number | (() => number) = 1000, waiting = 0) {
   const getBlock = vi.fn(async ({ blockNumber }: { blockNumber: bigint }) => ({ transactions: txs.filter((t) => BigInt(t.block) === blockNumber).map((t) => t.tx) }));
   const reader: SentTxReader = {
     getBlockNumber: async () => BigInt(typeof head === "number" ? head : head()),
-    getTransactionCount: async ({ blockNumber }) => 7 + txs.filter((t) => t.tx.from.toLowerCase() === me && BigInt(t.block) <= blockNumber).length,
+    getTransactionCount: async (q) => 7 + txs.filter((t) => t.tx.from.toLowerCase() === me && ("blockTag" in q || BigInt(t.block) <= q.blockNumber)).length + ("blockTag" in q ? waiting : 0),
     getBlock,
   };
   return { reader, getBlock };
@@ -181,5 +181,16 @@ describe("a transaction the wallet had already sent (D272)", () => {
   it("passes on a used nonce when ours couldn't be read but no such call is on Celo", async () => {
     const low = new Error("nonce too low");
     await expect(sendOrFindSent(() => Promise.reject(low), () => chain([]).reader, () => ({ ...request, nonce: undefined }), quick)).rejects.toBe(low);
+  });
+
+  it("stays unsure on 'already known' when the wallet has a newer transaction waiting, which may be this send", async () => {
+    const first = chain([{ block: 998, tx: mine() }], 1000, 1).reader;
+    await expect(sendOrFindSent(() => Promise.reject(new Error(MAGIC)), () => first, () => request, quick)).rejects.toBeInstanceOf(AlreadySentError);
+  });
+
+  it("stays unsure on 'already known' when Celo can't say whether something newer is waiting", async () => {
+    const { reader } = chain([{ block: 998, tx: mine() }]);
+    const partly: SentTxReader = { ...reader, getTransactionCount: async (q) => { if ("blockTag" in q) throw new Error("fetch failed"); return reader.getTransactionCount(q); } };
+    await expect(sendOrFindSent(() => Promise.reject(new Error(MAGIC)), () => partly, () => request, quick)).rejects.toBeInstanceOf(AlreadySentError);
   });
 });

@@ -50,7 +50,7 @@ function refusedNonce(error: unknown): number | undefined {
 /** The three reads the lookup needs, typed loosely so a Celo client fits. */
 export interface SentTxReader {
   getBlockNumber(args: { cacheTime: number }): Promise<bigint>;
-  getTransactionCount(args: { address: Address; blockNumber: bigint }): Promise<number>;
+  getTransactionCount(args: { address: Address; blockNumber: bigint } | { address: Address; blockTag: "pending" }): Promise<number>;
   getBlock(args: { blockNumber: bigint; includeTransactions: true }): Promise<{ transactions: ReadonlyArray<unknown> }>;
 }
 
@@ -131,6 +131,18 @@ export async function findSentTx(reader: SentTxReader, tx: SentTx, o: { startedA
   }
 }
 
+/**
+ * True when nothing from this wallet comes after `nonce`, mined or waiting. If something does, it may be the send we are
+ * looking for, and the match only the same call made before it. False when Celo doesn't answer in time.
+ */
+async function isNewest(reader: SentTxReader, address: Address, nonce: number | undefined): Promise<boolean> {
+  if (nonce === undefined) return false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 5_000); });
+  const next = await Promise.race([reader.getTransactionCount({ address, blockTag: "pending" }).catch(() => null), late]).finally(() => clearTimeout(timer));
+  return next !== null && next <= nonce + 1;
+}
+
 /** A transaction the node already holds is normally mined within seconds. One refused for its nonce is mined already. */
 const WAIT_MS = { known: 45_000, nonce_low: 15_000 } as const;
 
@@ -150,9 +162,9 @@ export async function sendOrFindSent(send: () => Promise<Hex>, reader: () => Sen
     const named = refusedNonce(error);
     const sure = named !== undefined || asked.nonceFixed === true;
     const { hash, looked, twin } = await findSentTx(reader(), named === undefined ? asked : { ...asked, nonce: named }, { startedAt, waitMs: o.waitMs ?? WAIT_MS[why], pollMs: o.pollMs }).catch(() => ({ hash: null, looked: false, twin: false }));
-    // "Already known" means the node holds this very send, so it goes through whatever its nonce. A used nonce doesn't
-    // say that: unless the send's own nonce is certain, the match could be the same call made just before it.
-    if (hash && (why === "known" || sure)) return hash;
+    // Unless the send's own nonce is certain, the match could be the same call made just before it. "Already known" says
+    // the node holds this very send, so the match is it when the wallet has nothing newer. A used nonce doesn't say that.
+    if (hash && (sure || (why === "known" && (await isNewest(reader(), asked.from, asked.nonce))))) return hash;
     // Celo was read and no such call is there under any nonce, so this holds even when ours is unknown: the nonce was used by something else, so this one never went out. With the same
     // call there under another nonce, we can't tell which of the two the wallet meant.
     if (why === "nonce_low" && looked && !twin && !hash) throw error;

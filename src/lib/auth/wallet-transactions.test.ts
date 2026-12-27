@@ -165,7 +165,7 @@ describe("a send the node already holds, through the real helpers (D272)", () =>
     };
     const answer = ({ id, method, params }: { id: number; method: string; params: string[] }) => {
       const tx = { hash, from: account, to: to.toLowerCase(), input, value: "0x0", nonce: "0x7", blockNumber: "0x3e6", gas: "0x1", type: "0x2", chainId: "0xa4ec" };
-      const result = method === "eth_blockNumber" ? "0x3e8" : method === "eth_getTransactionCount" ? (params[1] !== "pending" && Number(params[1]) >= 998 ? "0x8" : "0x7") : { number: params[0], timestamp: "0x1", transactions: Number(params[0]) === 998 ? [tx] : [] };
+      const result = method === "eth_blockNumber" ? "0x3e8" : method === "eth_getTransactionCount" ? ((params[1] === "pending" ? sent.mock.calls.length > 0 : Number(params[1]) >= 998) ? "0x8" : "0x7") : { number: params[0], timestamp: "0x1", transactions: Number(params[0]) === 998 ? [tx] : [] };
       return { jsonrpc: "2.0", id, result };
     };
     vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: { body: string }) => {
