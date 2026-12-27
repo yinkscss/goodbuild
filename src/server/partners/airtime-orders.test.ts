@@ -140,6 +140,16 @@ describe("sweepAirtimeOrders", () => {
     expect((await sweepAirtimeOrders(db, deps(stuck), at(32 * MIN))).alerted).toBe(1);
   });
 
+  it("many stuck orders: every one is reported once, in messages Telegram won't cut", async () => {
+    const ids = Array.from({ length: 12 }, (_, i) => `pa_${i}_${randomUUID()}`);
+    for (const id of ids) await recordAirtimeOrder(db, userId, order({ id, status: "submitted", txHash: TX }), T0);
+    const d = deps({ status: { status: "submitted", txHash: TX, message: "x".repeat(300) } });
+    for (let i = 0; i < 5; i++) await sweepAirtimeOrders(db, d, at((31 + i) * MIN));
+    const texts = d.alert.mock.calls.map(([t]) => t);
+    for (const t of texts) expect(t.length).toBeLessThan(4000);
+    for (const id of ids) expect(texts.filter((t) => t.includes(id))).toHaveLength(1);
+  });
+
   it("two sweeps at once check and alert an order once", async () => {
     await recordAirtimeOrder(db, userId, order({ status: "submitted", txHash: TX }), T0);
     const d = deps({ status: { status: "submitted", txHash: TX } });

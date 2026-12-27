@@ -31,6 +31,9 @@ export const UNPAID_CLOSE_MS = 24 * HOUR;
 export const STUCK_AFTER_MS = 30 * MIN;
 /** Orders per tick. Jara allows 120 quotes or confirms per 10 minutes for all of GoodBuild, so leave room for people. */
 const PER_TICK = 6;
+/** Orders per alert, and characters of each note: Telegram messages are cut at 4,000 characters. The rest go next tick. */
+const PER_ALERT = 5;
+const ALERT_NOTE = 120;
 const LOG_CHUNK = BigInt(5_000);
 
 const finished = (s: JaraOrderStatus) => FINISHED.includes(s);
@@ -132,7 +135,7 @@ async function checkOne(db: Db, row: AirtimeOrderRow, deps: AirtimeSweepDeps, no
 
 export function stuckAlert(rows: AirtimeOrderRow[]): string {
   const one = (r: AirtimeOrderRow) =>
-    [`₦${r.naira.toLocaleString("en-US")} ${r.network} airtime for ${r.phoneMasked}, ${Math.ceil(Number(formatEther(BigInt(r.gdWei)))).toLocaleString("en-US")} G$`, `Order: ${r.id} (${r.status})`, `Wallet: ${r.wallet}`, r.txHash ? `Payment: https://celoscan.io/tx/${r.txHash}` : null, r.note ? `Last answer: ${r.note}` : null].filter(Boolean).join("\n");
+    [`₦${r.naira.toLocaleString("en-US")} ${r.network} airtime for ${r.phoneMasked}, ${Math.ceil(Number(formatEther(BigInt(r.gdWei)))).toLocaleString("en-US")} G$`, `Order: ${r.id} (${r.status})`, `Wallet: ${r.wallet}`, r.txHash ? `Payment: https://celoscan.io/tx/${r.txHash}` : null, r.note ? `Last answer: ${r.note.slice(0, ALERT_NOTE)}` : null].filter(Boolean).join("\n");
   return `Airtime: ${rows.length === 1 ? "1 order was" : `${rows.length} orders were`} paid over 30 minutes ago, with no airtime and no refund yet. Ask Jara to deliver or refund. We keep checking.\n\n${rows.map(one).join("\n\n")}`;
 }
 
@@ -150,7 +153,7 @@ export async function sweepAirtimeOrders(db: Db, deps: AirtimeSweepDeps, now = n
 
   // Marked first so two workers can't both send, and unmarked if Telegram refuses, so the next pass tries again.
   const stuck = and(isNull(airtimeOrders.closedAt), isNull(airtimeOrders.alertedAt), lte(airtimeOrders.paidAt, new Date(now.getTime() - STUCK_AFTER_MS)));
-  const candidates = await db.select({ id: airtimeOrders.id }).from(airtimeOrders).where(stuck).orderBy(asc(airtimeOrders.paidAt)).limit(8);
+  const candidates = await db.select({ id: airtimeOrders.id }).from(airtimeOrders).where(stuck).orderBy(asc(airtimeOrders.paidAt)).limit(PER_ALERT);
   if (!candidates.length) return { checked, alerted: 0 };
   const rows = await db.update(airtimeOrders).set({ alertedAt: now }).where(and(stuck, inArray(airtimeOrders.id, candidates.map((c) => c.id)))).returning();
   if (!rows.length) return { checked, alerted: 0 };
