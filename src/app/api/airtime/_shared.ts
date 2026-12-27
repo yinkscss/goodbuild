@@ -4,6 +4,8 @@ import { NextResponse } from "next/server";
 
 import type { AirtimeNetwork, AirtimeOrderView } from "@/lib/airtime";
 import { createRateLimiter } from "@/server/app-data/limits";
+import { getDb } from "@/server/db/client";
+import { recordAirtimeOrder } from "@/server/partners/airtime-orders";
 import { JaraError, jaraEnabled, type JaraOrder } from "@/server/partners/jara";
 
 /**
@@ -81,3 +83,12 @@ export function viewOf(order: JaraOrder): AirtimeOrderView {
 
 /** The order must have been quoted for this session's wallet. Jara binds the payer when it quotes. */
 export const ownedBy = (order: JaraOrder, wallet: string) => order.payer?.toLowerCase() === wallet.toLowerCase();
+
+/** Save what Jara just told us (D271). Best effort: once G$ may have moved, a database problem never blocks recovery. */
+export async function remember(userId: string, order: JaraOrder): Promise<void> {
+  try {
+    await recordAirtimeOrder(await getDb(), userId, order);
+  } catch (error) {
+    console.error("[airtime] couldn't save an order", { orderId: order.id, error: (error as Error).message });
+  }
+}

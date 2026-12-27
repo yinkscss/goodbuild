@@ -1,11 +1,11 @@
 "use client";
 
 import * as React from "react";
-import { TransactionNotFoundError, TransactionReceiptNotFoundError, createPublicClient, encodeAbiParameters, http, keccak256, type Address, type Hex } from "viem";
+import { TransactionNotFoundError, TransactionReceiptNotFoundError, createPublicClient, http, type Address, type Hex } from "viem";
 import { celo } from "viem/chains";
 import { ArrowRight, Check, ChevronLeft, Loader2, RotateCcw } from "lucide-react";
 
-import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, JARA_PAY_ABI, JARA_PAY_CONTRACT, NETWORKS, orderRefOf, detectNetwork, gdText, normalisePhone, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
+import { AIRTIME_CHIPS, AIRTIME_MAX, AIRTIME_MIN, JARA_PAY_ABI, JARA_PAY_CONTRACT, NETWORKS, detectNetwork, gdText, normalisePhone, paidKeyOf, type AirtimeNetwork, type AirtimeOrderView, type AirtimeQuote, type AirtimeStatus } from "@/lib/airtime";
 import { CELO, ERC20_ABI } from "@/lib/cashout/contract";
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
@@ -363,12 +363,6 @@ export const airtimeWalletError = (error: unknown) => classifyAirtimeWalletError
 export type AirtimePaymentCheck = "landed" | "reverted" | "pending" | "missing" | "unknown";
 /** A pay hash Celo still hasn't seen this long after the wallet returned it was dropped (D239). */
 export const AIRTIME_DROPPED_AFTER_MS = 3 * 60_000;
-
-/**
- * The key JaraPartnerPay's `paid` is read with: keccak256(abi.encode(orderRef, payer)). Checked on Celo 15 Dec 2026
- * against three real `Paid` events: `paid(orderRef)` alone reads false for all of them, this key reads true.
- */
-export const paidKeyOf = (orderId: string, payer: string): Hex => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "address" }], [orderRefOf(orderId), payer.toLowerCase() as Address]));
 
 export interface AirtimePaymentReader {
   readContract(args: { address: Address; abi: typeof JARA_PAY_ABI; functionName: "paid"; args: readonly [Hex] }): Promise<unknown>;

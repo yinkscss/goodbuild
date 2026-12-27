@@ -3158,6 +3158,16 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **What it can't catch:** a shared pot that one person can hold up by not paying, a price in the wrong decimals, money marked as settled that stays inside, a fundraiser with no refund when its goal is missed, an owner with too much power, scores a player can fake, a mistake hidden behind another contract, a bad front end. It is not an audit and nothing may call it one.
 - **Open for the owner:** a second, independent AI review of the design at the gate, and whether a contract that only looks like a vault should still skip the owner's review.
 
+### D271. Every airtime order is saved, and followed until it's delivered or refunded (27 Dec 2026; extends D203, D215, D239)
+**Decided by:** owner ("Yes, build it"), after a builder paid 1,360 G$ for airtime on 26 Dec 2026, reported no airtime and no refund, and nobody could look the order up. **Design:** Claude.
+- **What was wrong:** the order number lived only in the person's browser, and only the browser told Jara which transaction paid. Closing the page after paying could leave Jara never told, and we had no record by wallet. Jara's API only looks an order up by its number. Why that one order was slow is not known.
+- **Saved first:** `airtime_orders` gets the order when it is priced, before the wallet is asked to pay. If the save fails, the person gets an error and no G$ moves. Confirm and status update it whenever Jara answers, but there a database problem never blocks the person. Only Jara's masked phone number is kept.
+- **Followed by the worker, every minute:** it reads JaraPartnerPay's `paid` on Celo. Not paid: Jara isn't asked, and the order closes a day after its price ran out, only on a clear "not paid" from Celo. Paid: it asks Jara for the status, and if Jara hasn't matched the payment it finds the `Paid` transaction on Celo and confirms it. A paid order is never given up on, only checked less often.
+- **Alert:** one Telegram message to the owner for each order paid over 30 minutes ago with no airtime and no refund, with what Jara needs to find it.
+- **Lookup:** `pnpm airtime:orders 0xWALLET` (also an order id or a payment hash), read-only.
+- **Airtime switched off:** `JARA_PARTNER=off` hides airtime but the worker keeps following orders already paid. Only removing `JARA_PARTNER_KEY` stops it.
+- **Limits:** orders made before this shipped aren't saved, unless the person reopens Cash out in the same browser. Refunds and delivery are still Jara's to do.
+
 ### D272. A transaction the wallet had already sent counts as sent (27 Dec 2026; extends D197, D206, D239)
 **Decided by:** Claude, fixing an error a builder sent the owner in a screen recording.
 - **What happened:** a builder on an email wallet put today's build live. Celo mined it at 12:35:22 UTC on 27 Dec 2026 (`0x623629d3…5adb`, success), but the page said "Put it live on Celo" had failed and printed the whole transaction. The node had answered "already known", which means it already held this exact transaction. viem gives that answer the same label as a used nonce, and we treated it as a failure.
