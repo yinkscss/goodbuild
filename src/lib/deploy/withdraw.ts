@@ -1,13 +1,15 @@
 import { createPublicClient, http, type Address, type Hex, type WalletClient } from "viem";
 
+import { AlreadySentError } from "@/lib/auth/already-sent";
 import { celoChainFor } from "@/lib/auth/wallet-client";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
 import type { WalletState } from "@/lib/auth/types";
 import type { ExitFunction } from "./exit-functions";
 import { classifyDeployError } from "./errors";
 
-/** Plain words for a failed withdrawal. The important part: nothing moved. */
+/** Plain words for a failed withdrawal. The important part: nothing moved, unless it may already be on its way (D272). */
 export function withdrawErrorMessage(error: unknown): string {
+  if (error instanceof AlreadySentError) return error.message;
   const classified = classifyDeployError(error);
   if (classified.kind === "user_rejected") return "You cancelled in your wallet. Nothing moved.";
   return "The contract didn't allow this, so nothing moved. It may need a different wallet, such as the owner's, or a different amount.";

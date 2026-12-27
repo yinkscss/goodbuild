@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## "Already sent" no longer shows as a failure (27 Dec 2026, D272, branch `claude/already-sent-transactions`)
+- `src/lib/auth/already-sent.ts` (`sendOrFindSent`, `findSentTx`, `AlreadySentError`), used by both send helpers in `wallet-transactions.ts`, so every wallet flow gets it. Callers changed: `use-daily-run.ts`, `use-buy-credits.ts`, both cash outs, `flowstate-vote.tsx`, `deploy/errors.ts`. New log code `MP-SENT`. No migration.
+- Checked read-only on Celo: the lookup returns the hash of the real transaction from the report.
+- **Not verified:** a live email-wallet send that gets "already known", why Magic sends twice, and the new branch in the two cash outs (no test drives a wallet failure there).
+
 ## Airtime orders are saved and followed (27 Dec 2026, D271, branch `claude/airtime-order-records`)
 - `src/server/partners/airtime-orders.ts` (save, sweep, alert, lookup), table `airtime_orders` in `daily-build-schema.ts`, `startAirtimeSweep` in `scripts/worker.ts`, `remember` in `src/app/api/airtime/_shared.ts`. Look up a complaint with `pnpm airtime:orders 0xWALLET`. Migration `0065_airtime_orders.sql` (one new table).
 - Checked read-only on Celo: the payment lookup finds a real payment's transaction, and `paid` reads true for it.

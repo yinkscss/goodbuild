@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { errorResponse, requireSession } from "@/server/auth/http";
 
-const CODES = new Set(["MP-CANCEL", "MP-FEE", "MP-PREPARE", "MP-SEND"]);
+const CODES = new Set(["MP-CANCEL", "MP-FEE", "MP-PREPARE", "MP-SEND", "MP-SENT"]);
 
 /** Record only a safe category and correlation reference; never accept a wallet address or transaction payload. */
 export async function POST(request: Request) {

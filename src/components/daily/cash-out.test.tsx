@@ -121,3 +121,12 @@ describe("no CELO for the network fee during Cash Out Week (D227)", () => {
     vi.useRealTimers();
   });
 });
+
+it("offers to check the same cash out again when it couldn't be confirmed, and never to send again (D272)", async () => {
+  const onCheckAgain = vi.fn();
+  render(<CashOutView state={{ kind: "progress", step: "converting", amount: 6_281, account, stopped: true }} h={{ ...H, onCheckAgain }} airtime={false} />);
+  expect(screen.getByText(/don't cash out again/)).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: /Check again/ }));
+  expect(onCheckAgain).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
+});

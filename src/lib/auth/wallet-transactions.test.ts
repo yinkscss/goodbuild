@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { celo, celoSepolia } from "viem/chains";
-import { parseGwei, type WalletClient } from "viem";
+import { createWalletClient, custom, encodeFunctionData, erc20Abi, parseGwei, type WalletClient } from "viem";
 
 const fees = vi.hoisted(() => ({ read: vi.fn() }));
 vi.mock("@/lib/celo-fees", async (original) => ({ ...(await original<typeof import("@/lib/celo-fees")>()), celoFees: fees.read }));
@@ -145,5 +145,46 @@ describe("the Celo fee cap (D239)", () => {
     expect(writeContract.mock.calls[2][0]).not.toHaveProperty("maxFeePerGas");
     expect(writeContract.mock.calls[2][0]).toMatchObject({ type: "legacy" });
     expect(fees.read).not.toHaveBeenCalled();
+  });
+});
+
+describe("a send the node already holds, through the real helpers (D272)", () => {
+  const account = "0x00000000000000000000000000000000000000aa" as const;
+  const to = "0xA04392D4a10e8DD58F5D98210dfce56a6b2D0361" as const;
+  const hash = `0x${"1".repeat(64)}`;
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** A wallet that broadcasts and then reports Magic's error, and a Celo node that has `input` mined at block 998. */
+  function setup(input: string) {
+    fees.read.mockImplementation(async () => ({ maxFeePerGas: parseGwei("251"), maxPriorityFeePerGas: parseGwei("1") }));
+    const sent = vi.fn();
+    const request = async ({ method }: { method: string }) => {
+      if (method === "eth_chainId") return "0xa4ec";
+      if (method === "eth_sendTransaction") sent();
+      throw Object.assign(new Error("Magic RPC Error: [-32603] Error forwarded from node, already known, undefined"), { code: -32603 });
+    };
+    const answer = ({ id, method, params }: { id: number; method: string; params: string[] }) => {
+      const tx = { hash, from: account, to: to.toLowerCase(), input, value: "0x0", nonce: "0x7", blockNumber: "0x3e6", gas: "0x1", type: "0x2", chainId: "0xa4ec" };
+      const result = method === "eth_blockNumber" ? "0x3e8" : method === "eth_getTransactionCount" ? ((params[1] === "pending" ? sent.mock.calls.length > 0 : Number(params[1]) >= 998) ? "0x8" : "0x7") : { number: params[0], timestamp: "0x1", transactions: Number(params[0]) === 998 ? [tx] : [] };
+      return { jsonrpc: "2.0", id, result };
+    };
+    vi.stubGlobal("fetch", vi.fn(async (_url: unknown, init: { body: string }) => {
+      const body = JSON.parse(init.body);
+      return Response.json(Array.isArray(body) ? body.map(answer) : answer(body));
+    }));
+    return { sent, client: createWalletClient({ account, chain: celo, transport: custom({ request }, { retryCount: 0 }) }) };
+  }
+
+  it("sendWalletTransaction returns the hash after one send", async () => {
+    const { client, sent } = setup("0x1234");
+    expect(await sendWalletTransaction(client, null, { account, chain: celo, to, data: "0x1234", gas: BigInt(1) })).toBe(hash);
+    expect(sent).toHaveBeenCalledTimes(1);
+  });
+
+  it("writeWalletContract returns the hash after one send", async () => {
+    const args = [to, BigInt(5)] as const;
+    const { client, sent } = setup(encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args }));
+    expect(await writeWalletContract(client, null, { account, chain: celo, address: to, abi: erc20Abi, functionName: "transfer", args, gas: BigInt(1) })).toBe(hash);
+    expect(sent).toHaveBeenCalledTimes(1);
   });
 });

@@ -1,7 +1,8 @@
-import { createPublicClient, erc20Abi, http, type Abi, type Address, type Chain, type WalletClient } from "viem";
+import { createPublicClient, encodeFunctionData, erc20Abi, http, type Abi, type Address, type Chain, type WalletClient } from "viem";
 
 import { STABLECOINS } from "@/config/stablecoins";
 import { CELO_FALLBACK_CAP, celoFees } from "@/lib/celo-fees";
+import { AlreadySentError, sendOrFindSent, type SentTxReader } from "./already-sent";
 import type { ExternalWalletId, WalletState } from "./types";
 
 const MIN_FEE_BALANCE_DIVISOR = BigInt(100);
@@ -83,6 +84,7 @@ export function walletErrorDetail(error: unknown): string {
 /** Turn MiniPay's provider error into a safe, actionable message; never surface raw calldata or wallet arguments. */
 export function walletTransactionError(error: unknown, externalId: ExternalWalletId | undefined): string | null {
   if (externalId !== "minipay") return null;
+  if (error instanceof AlreadySentError) return `${error.message} (MP-SENT)`;
   const value = error as { shortMessage?: string; message?: string; cause?: { shortMessage?: string; message?: string } };
   const text = [value?.shortMessage, value?.message, value?.cause?.shortMessage, value?.cause?.message].filter(Boolean).join(" ").toLowerCase();
   if (["user rejected", "denied", "rejected the request", "cancel"].some((part) => text.includes(part))) return "You cancelled it in MiniPay. No transaction was confirmed. (MP-CANCEL)";
@@ -133,6 +135,18 @@ export async function withCeloFees<T extends { chain: Chain }>(request: T): Prom
   }
 }
 
+/** The nonce the wallet is about to use, so a transaction found later can be told apart from the same call sent before it. */
+async function nextNonce(request: { chain: Chain; account: Address; nonce?: unknown }): Promise<number | undefined> {
+  if (typeof request.nonce === "number") return request.nonce;
+  try {
+    return await createPublicClient({ chain: request.chain, transport: http(undefined, { retryCount: 0, timeout: 4_000 }) }).getTransactionCount({ address: request.account, blockTag: "pending" });
+  } catch {
+    return undefined;
+  }
+}
+
+const readerFor = (chain: Chain) => createPublicClient({ chain, transport: http() }) as unknown as SentTxReader;
+
 /** Send a contract write with the connected wallet's safe transaction format. */
 export async function writeWalletContract(
   client: WalletClient,
@@ -141,8 +155,15 @@ export async function writeWalletContract(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  if (wallet?.externalId !== "minipay") return client.writeContract((await withCeloFees(withoutFeeHint(request))) as never);
-  return client.writeContract(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
+  const [ready, nonce] = await Promise.all([
+    wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),
+    nextNonce(request),
+  ]);
+  return sendOrFindSent(
+    () => client.writeContract(ready as never),
+    () => readerFor(request.chain),
+    () => ({ from: request.account, to: request.address, data: encodeFunctionData({ abi: request.abi as Abi, functionName: request.functionName, args: request.args }), value: request.value, nonce, nonceFixed: typeof request.nonce === "number" }),
+  );
 }
 
 /** Send an already-encoded call with the same MiniPay handling as contract writes. */
@@ -153,6 +174,13 @@ export async function sendWalletTransaction(
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
-  if (wallet?.externalId !== "minipay") return client.sendTransaction((await withCeloFees(withoutFeeHint(request))) as never);
-  return client.sendTransaction(formatWalletTransactionRequest(request, wallet.externalId, options) as never);
+  const [ready, nonce] = await Promise.all([
+    wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),
+    nextNonce(request),
+  ]);
+  return sendOrFindSent(
+    () => client.sendTransaction(ready as never),
+    () => readerFor(request.chain),
+    () => ({ from: request.account, to: request.to, data: request.data, value: request.value, nonce, nonceFixed: typeof request.nonce === "number" }),
+  );
 }

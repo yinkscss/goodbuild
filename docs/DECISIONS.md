@@ -3167,3 +3167,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Lookup:** `pnpm airtime:orders 0xWALLET` (also an order id or a payment hash), read-only.
 - **Airtime switched off:** `JARA_PARTNER=off` hides airtime but the worker keeps following orders already paid. Only removing `JARA_PARTNER_KEY` stops it.
 - **Limits:** orders made before this shipped aren't saved, unless the person reopens Cash out in the same browser. Refunds and delivery are still Jara's to do.
+
+### D272. A transaction the wallet had already sent counts as sent (27 Dec 2026; extends D197, D206, D239)
+**Decided by:** Claude, fixing an error a builder sent the owner in a screen recording.
+- **What happened:** a builder on an email wallet put today's build live. Celo mined it at 12:35:22 UTC on 27 Dec 2026 (`0x623629d3…5adb`, success), but the page said "Put it live on Celo" had failed and printed the whole transaction. The node had answered "already known", which means it already held this exact transaction. viem gives that answer the same label as a used nonce, and we treated it as a failure.
+- **Now:** `sendOrFindSent` (`src/lib/auth/already-sent.ts`) wraps every wallet send. On that answer it finds the transaction on Celo from the wallet's own nonce, checks sender, target, data, value and the nonce read just before the send, and returns its hash. The wallet is never asked a second time.
+- **When it can't be found in 45 seconds:** `AlreadySentError`. Nothing that catches it may send again or say nothing was sent. The daily build asks the server to find it, the GoodCash cash out follows its order, buying credits doesn't try its second payment route, the referral cash out follows its order, and the UBI claim, the older cash out, withdrawals and deploys say to check the wallet first. When a cash out can't be confirmed, "Check again" asks about the same one. A daily check-in still shows as failed; it moves no money. The same applies to a used nonce when Celo couldn't be read.
+- **Raw wallet errors are never shown** in the daily build, buying credits or the FlowState vote.
+- **Not verified:** why Magic sent the same transaction twice, and a live run with an email wallet that gets this answer.
