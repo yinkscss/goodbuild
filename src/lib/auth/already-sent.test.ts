@@ -161,4 +161,25 @@ describe("a transaction the wallet had already sent (D272)", () => {
     expect(isRawWalletError(new Error("Switch back to the wallet you signed in with."))).toBe(false);
     expect(withdrawErrorMessage(new AlreadySentError(null))).not.toMatch(/nothing moved/i);
   });
+
+  describe("a used nonce, when the same call is on Celo", () => {
+    const after = (message: string, tx: Parameters<typeof findSentTx>[1]) =>
+      sendOrFindSent(() => Promise.reject(new Error(message)), () => chain([{ block: 998, tx: mine() }]).reader, () => tx, quick).catch((e: unknown) => e);
+
+    it("stays unsure when the wallet may have picked another nonce than the one we read", async () => {
+      expect(await after("nonce too low", request)).toBeInstanceOf(AlreadySentError);
+    });
+    it("goes by the nonce the node names over the one we read", async () => {
+      expect(await after("nonce too low: next nonce 8, tx nonce 7", { ...request, nonce: 5 })).toBe(HASH);
+      expect(await after("nonce too low: next nonce 8, tx nonce 6", request)).toBeInstanceOf(AlreadySentError);
+    });
+    it("accepts it when the wallet was told which nonce to use", async () => {
+      expect(await after("nonce too low", { ...request, nonceFixed: true })).toBe(HASH);
+    });
+  });
+
+  it("passes on a used nonce when ours couldn't be read but no such call is on Celo", async () => {
+    const low = new Error("nonce too low");
+    await expect(sendOrFindSent(() => Promise.reject(low), () => chain([]).reader, () => ({ ...request, nonce: undefined }), quick)).rejects.toBe(low);
+  });
 });

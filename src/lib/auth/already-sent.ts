@@ -36,6 +36,17 @@ export function sentBefore(error: unknown): "known" | "nonce_low" | null {
   return low ? "nonce_low" : null;
 }
 
+/** The nonce of the refused transaction, when the node names it ("nonce too low: next nonce 8, tx nonce 7"). */
+function refusedNonce(error: unknown): number | undefined {
+  let e = error as { details?: unknown; message?: unknown; shortMessage?: unknown; cause?: unknown } | null | undefined;
+  for (let i = 0; e && typeof e === "object" && i < 8; i++, e = e.cause as typeof e) {
+    const text = [e.details, e.shortMessage === undefined ? e.message : undefined].filter((x) => typeof x === "string").join(" ");
+    const found = /\btx nonce:? (\d+)/i.exec(text);
+    if (found) return Number(found[1]);
+  }
+  return undefined;
+}
+
 /** The three reads the lookup needs, typed loosely so a Celo client fits. */
 export interface SentTxReader {
   getBlockNumber(args: { cacheTime: number }): Promise<bigint>;
@@ -50,6 +61,8 @@ export interface SentTx {
   value?: bigint;
   /** The nonce this send was to use, read before it began. Without it nothing can be called this send. */
   nonce?: number;
+  /** The wallet was told to use this nonce. Otherwise it is our reading of what it would pick, and it may pick another. */
+  nonceFixed?: boolean;
 }
 
 const ONE = BigInt(1);
@@ -133,11 +146,16 @@ export async function sendOrFindSent(send: () => Promise<Hex>, reader: () => Sen
   } catch (error) {
     const why = sentBefore(error);
     if (!why) throw error;
-    const { hash, looked, twin } = await findSentTx(reader(), tx(), { startedAt, waitMs: o.waitMs ?? WAIT_MS[why], pollMs: o.pollMs }).catch(() => ({ hash: null, looked: false, twin: false }));
-    if (hash) return hash;
-    // Celo was read and this isn't there: the nonce was used by something else, so this one never went out. With the same
+    const asked = tx();
+    const named = refusedNonce(error);
+    const sure = named !== undefined || asked.nonceFixed === true;
+    const { hash, looked, twin } = await findSentTx(reader(), named === undefined ? asked : { ...asked, nonce: named }, { startedAt, waitMs: o.waitMs ?? WAIT_MS[why], pollMs: o.pollMs }).catch(() => ({ hash: null, looked: false, twin: false }));
+    // "Already known" means the node holds this very send, so it goes through whatever its nonce. A used nonce doesn't
+    // say that: unless the send's own nonce is certain, the match could be the same call made just before it.
+    if (hash && (why === "known" || sure)) return hash;
+    // Celo was read and no such call is there under any nonce, so this holds even when ours is unknown: the nonce was used by something else, so this one never went out. With the same
     // call there under another nonce, we can't tell which of the two the wallet meant.
-    if (why === "nonce_low" && looked && !twin) throw error;
+    if (why === "nonce_low" && looked && !twin && !hash) throw error;
     throw new AlreadySentError(error);
   }
 }

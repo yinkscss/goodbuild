@@ -162,7 +162,7 @@ export async function writeWalletContract(
   return sendOrFindSent(
     () => client.writeContract(ready as never),
     () => readerFor(request.chain),
-    () => ({ from: request.account, to: request.address, data: encodeFunctionData({ abi: request.abi as Abi, functionName: request.functionName, args: request.args }), value: request.value, nonce }),
+    () => ({ from: request.account, to: request.address, data: encodeFunctionData({ abi: request.abi as Abi, functionName: request.functionName, args: request.args }), value: request.value, nonce, nonceFixed: typeof request.nonce === "number" }),
   );
 }
 
@@ -181,6 +181,6 @@ export async function sendWalletTransaction(
   return sendOrFindSent(
     () => client.sendTransaction(ready as never),
     () => readerFor(request.chain),
-    () => ({ from: request.account, to: request.to, data: request.data, value: request.value, nonce }),
+    () => ({ from: request.account, to: request.to, data: request.data, value: request.value, nonce, nonceFixed: typeof request.nonce === "number" }),
   );
 }
