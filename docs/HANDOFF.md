@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Airtime orders are saved and followed (27 Dec 2026, D271, branch `claude/airtime-order-records`)
+- `src/server/partners/airtime-orders.ts` (save, sweep, alert, lookup), table `airtime_orders` in `daily-build-schema.ts`, `startAirtimeSweep` in `scripts/worker.ts`, `remember` in `src/app/api/airtime/_shared.ts`. Look up a complaint with `pnpm airtime:orders 0xWALLET`. Migration `0065_airtime_orders.sql` (one new table).
+- Checked read-only on Celo: the payment lookup finds a real payment's transaction, and `paid` reads true for it.
+- **Not verified:** the worker confirming a real order with Jara, a real refund being recorded, and the Telegram alert in production.
+
 ## Contracts that can lose people's money are refused (26 Dec 2026, D270, branch `claude/contract-safety-checks-a732b4`)
 - `src/server/agent/money-checks.ts` (`moneyIssues`, `otherChains`), called from `checkContracts` (`report.money`, errors for a mainnet project), `exploitGate` (`unsafe`), `recordDeployment` (`moneyProblems`) and `publishApp` (`deployedMoneyProblems`). Error code `money_at_risk` in deploy and publish, card in `deploy-modal.tsx`. Money rules for the builder in `CONTRACT_RULES` (`prompt.ts`). No migration.
 - Tests: `money-checks.test.ts` (each mistake written several ways, each next to a sound contract), `money-gate.test.ts` (gate, record, publish). To add a rule, add both kinds of fixture. A hit on a sound contract or on a GoodBuild product blocks people with no way past it.

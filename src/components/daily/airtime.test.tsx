@@ -20,8 +20,8 @@ vi.mock("viem", async (original) => ({
 }));
 
 import { TransactionNotFoundError, TransactionReceiptNotFoundError, encodeAbiParameters, keccak256 } from "viem";
-import { AIRTIME_MIN, JARA_PAY_CONTRACT, detectNetwork, normalisePhone, orderRefOf } from "@/lib/airtime";
-import { AIRTIME_DROPPED_AFTER_MS, AirtimeView, airtimeUnpaidEnd, airtimeWalletError, checkAirtimePayment, paidKeyOf, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
+import { AIRTIME_MIN, JARA_PAY_CONTRACT, detectNetwork, normalisePhone, orderRefOf, paidKeyOf } from "@/lib/airtime";
+import { AIRTIME_DROPPED_AFTER_MS, AirtimeView, airtimeUnpaidEnd, airtimeWalletError, checkAirtimePayment, classifyAirtimeWalletError, newForm, patchForm, readForm, stepFor, useAirtime, type AirtimeHandlers, type AirtimeState } from "./airtime";
 
 const TX = `0x${"cd".repeat(32)}`;
 const base = { balanceGd: 52_000, ngnPerGd: 0.1535 };
