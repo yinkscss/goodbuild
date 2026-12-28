@@ -2,7 +2,7 @@
 // power-ups that start when you pick them up. Everything runs on the run's own clock (g.t), so pausing just works.
 // Generated code: no template literals inside, so String.raw stays safe.
 export const ENDLESS = String.raw`import type { ActivePower, Fx } from "./arcade";
-import { buzz, glow, sound } from "./fx";
+import { buzz, sound } from "./fx";
 
 /** A stage of the run: its name, one line on what is new, and the twist the engine switches on. */
 export type Stage = { name: string; note: string; twist: string };
@@ -81,9 +81,13 @@ const paths: Record<string, Path2D> = {};
 /** The same round badge in every game, so a power-up is easy to spot. */
 export function drawPower(ctx: CanvasRenderingContext2D, power: Power, x: number, y: number, clock: number) {
   const icon = (paths[power.id] ??= new Path2D(power.icon));
-  glow(ctx, x, y, 48, "#ffffff", 0.35 + 0.15 * Math.sin(clock * 6));
   ctx.save();
   ctx.translate(x, y);
+  // A pulsing ring, not a glow: a glow turns grey on a light background.
+  const pulse = (clock * 0.9) % 1;
+  ctx.strokeStyle = "rgba(255,255,255," + 0.8 * (1 - pulse) + ")";
+  ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(0, 0, 18 + pulse * 14, 0, Math.PI * 2); ctx.stroke();
   ctx.fillStyle = power.color;
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 3;

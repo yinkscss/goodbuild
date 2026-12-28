@@ -21,7 +21,7 @@ const TITLE = String.raw`export function TitleArt() {
 
 const ENGINE = String.raw`import { run, type Fx, type GameCatalogue, type GameInput, type Song } from "./arcade";
 import { advance, drawBanner, drawPower, duePower, endless, has, pickUp, twist, type Power, type Stage } from "./endless";
-import { buzz, glow, layer, shadow, sound } from "./fx";
+import { buzz, layer, shadow, sound } from "./fx";
 import { SUBJECT } from "./identity";
 import { randomSource } from "./random";
 
@@ -393,14 +393,15 @@ export function draw(ctx: CanvasRenderingContext2D, g: G, accent: string, clock:
     const thick = Math.min(1, g.stageAge / 3);
     const dust = ctx.createRadialGradient(g.x, g.y, 90, g.x, g.y, 250);
     dust.addColorStop(0, "rgba(226,190,134,0)");
-    dust.addColorStop(1, "rgba(226,190,134," + 0.88 * thick + ")");
+    dust.addColorStop(1, "rgba(226,190,134," + 0.8 * thick + ")");
     ctx.fillStyle = dust;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
   }
   berry(ctx, g.berry, g.golden, clock);
   if (g.treat && (g.treat.until - g.t > 3 || Math.sin(clock * 16) > -0.3)) drawPower(ctx, g.treat.power, px(g.treat.x), py(g.treat.y), clock);
-  if (has(g, "shears")) glow(ctx, g.x, g.y, 60, "#ffffff", 0.6);
-  if (has(g, "double")) glow(ctx, px(g.berry.x), py(g.berry.y), 44, "#ffcf33", 0.7);
+  ctx.lineWidth = 3;
+  if (has(g, "shears")) { ctx.strokeStyle = "#b42318"; ctx.beginPath(); ctx.arc(g.x, g.y, 20 + 2 * Math.sin(clock * 12), 0, Math.PI * 2); ctx.stroke(); }
+  if (has(g, "double")) { ctx.strokeStyle = "#b45309"; ctx.beginPath(); ctx.arc(px(g.berry.x), py(g.berry.y), 16 + 2 * Math.sin(clock * 8), 0, Math.PI * 2); ctx.stroke(); }
   ctx.globalAlpha = has(g, "ghost") ? 0.55 : 1;
   const k = g.dead ? 1 : g.acc / g.interval;
   const pts = g.body.map((b, i) => {

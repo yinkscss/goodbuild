@@ -128,6 +128,11 @@ body:has(#gb-bar-off:not(:checked)) .daily, body:has([data-goodbuild-preview-not
   .title-art { display: none; }
   .logo { font-size: clamp(2rem, 10vw, 3rem); }
 }
+/* On a short phone the picture makes room while How to play or Power-ups is open. */
+@media (max-width: 899px) and (max-height: 780px) {
+  .title-screen:has([role="region"]) .title-art { display: none; }
+  .title-screen:has([role="region"]) { justify-content: flex-end; }
+}
 @media (min-width: 900px) {
   .title-screen { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: 1fr auto 1fr; column-gap: 40px; padding: 80px 6vw 40px;
     background: linear-gradient(90deg, color-mix(in srgb, var(--surface) 88%, transparent), color-mix(in srgb, var(--surface) 55%, transparent)); }
