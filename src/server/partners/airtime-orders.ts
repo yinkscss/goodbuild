@@ -34,6 +34,8 @@ const PER_TICK = 6;
 /** Orders per alert, and characters of each note: Telegram messages are cut at 4,000 characters. The rest go next tick. */
 const PER_ALERT = 5;
 const ALERT_NOTE = 120;
+/** How long one worker holds orders while it sends their alert (Telegram gets 10 seconds). After that they are free again. */
+const ALERT_CLAIM_MS = 5 * MIN;
 const LOG_CHUNK = BigInt(5_000);
 
 const finished = (s: JaraOrderStatus) => FINISHED.includes(s);
@@ -151,15 +153,16 @@ export async function sweepAirtimeOrders(db: Db, deps: AirtimeSweepDeps, now = n
     await checkOne(db, row, deps, now);
   }
 
-  // Marked first so two workers can't both send, and unmarked if Telegram refuses, so the next pass tries again.
-  const stuck = and(isNull(airtimeOrders.closedAt), isNull(airtimeOrders.alertedAt), lte(airtimeOrders.paidAt, new Date(now.getTime() - STUCK_AFTER_MS)));
+  // Claimed first so two workers don't both send, and marked as told only once Telegram accepts. A worker that stops in
+  // between leaves a claim that runs out: the owner may then get the message twice, but never not at all.
+  const stuck = and(isNull(airtimeOrders.closedAt), isNull(airtimeOrders.alertedAt), lte(airtimeOrders.paidAt, new Date(now.getTime() - STUCK_AFTER_MS)), or(isNull(airtimeOrders.alertClaimedAt), lte(airtimeOrders.alertClaimedAt, new Date(now.getTime() - ALERT_CLAIM_MS))));
   const candidates = await db.select({ id: airtimeOrders.id }).from(airtimeOrders).where(stuck).orderBy(asc(airtimeOrders.paidAt)).limit(PER_ALERT);
   if (!candidates.length) return { checked, alerted: 0 };
-  const rows = await db.update(airtimeOrders).set({ alertedAt: now }).where(and(stuck, inArray(airtimeOrders.id, candidates.map((c) => c.id)))).returning();
+  const rows = await db.update(airtimeOrders).set({ alertClaimedAt: now }).where(and(stuck, inArray(airtimeOrders.id, candidates.map((c) => c.id)))).returning();
   if (!rows.length) return { checked, alerted: 0 };
-  if (await deps.alert(stuckAlert(rows)).catch(() => false)) return { checked, alerted: rows.length };
-  await db.update(airtimeOrders).set({ alertedAt: null }).where(inArray(airtimeOrders.id, rows.map((r) => r.id)));
-  return { checked, alerted: 0 };
+  const sent = await deps.alert(stuckAlert(rows)).catch(() => false);
+  await db.update(airtimeOrders).set(sent ? { alertedAt: now } : { alertClaimedAt: null }).where(inArray(airtimeOrders.id, rows.map((r) => r.id)));
+  return { checked, alerted: sent ? rows.length : 0 };
 }
 
 /** Runs the sweep every minute in the worker. Needs only Jara's key: switching airtime off must not strand a payment. */

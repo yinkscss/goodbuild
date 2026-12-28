@@ -140,6 +140,25 @@ describe("sweepAirtimeOrders", () => {
     expect((await sweepAirtimeOrders(db, deps(stuck), at(32 * MIN))).alerted).toBe(1);
   });
 
+  it("a worker that stops while sending doesn't lose the alert: the next one sends it", async () => {
+    await recordAirtimeOrder(db, userId, order({ status: "submitted", txHash: TX }), T0);
+    const status = { status: "submitted" as const, txHash: TX };
+    let sending = () => {};
+    const started = new Promise<void>((resolve) => { sending = resolve; });
+    const dies = deps({ status });
+    dies.alert.mockImplementation(() => { sending(); return new Promise<boolean>(() => {}); });
+    void sweepAirtimeOrders(db, dies, at(31 * MIN));
+    await started;
+    expect(await row()).toMatchObject({ alertedAt: null, alertClaimedAt: at(31 * MIN) });
+    const next = deps({ status });
+    await sweepAirtimeOrders(db, next, at(33 * MIN)); // still held by the first
+    expect(next.alert).not.toHaveBeenCalled();
+    await sweepAirtimeOrders(db, next, at(37 * MIN));
+    await sweepAirtimeOrders(db, next, at(60 * MIN));
+    expect(next.alert).toHaveBeenCalledTimes(1);
+    expect((await row()).alertedAt).toEqual(at(37 * MIN));
+  });
+
   it("many stuck orders: every one is reported once, in messages Telegram won't cut", async () => {
     const ids = Array.from({ length: 12 }, (_, i) => `pa_${i}_${randomUUID()}`);
     for (const id of ids) await recordAirtimeOrder(db, userId, order({ id, status: "submitted", txHash: TX }), T0);

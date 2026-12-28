@@ -1,0 +1,1 @@
+ALTER TABLE "airtime_orders" ADD COLUMN "alert_claimed_at" timestamp with time zone;
