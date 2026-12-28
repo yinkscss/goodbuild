@@ -3175,3 +3175,12 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When it can't be found in 45 seconds:** `AlreadySentError`. Nothing that catches it may send again or say nothing was sent. The daily build asks the server to find it, the GoodCash cash out follows its order, buying credits doesn't try its second payment route, the referral cash out follows its order, and the UBI claim, the older cash out, withdrawals and deploys say to check the wallet first. When a cash out can't be confirmed, "Check again" asks about the same one. A daily check-in still shows as failed; it moves no money. The same applies to a used nonce when Celo couldn't be read.
 - **Raw wallet errors are never shown** in the daily build, buying credits or the FlowState vote.
 - **Not verified:** why Magic sent the same transaction twice, and a live run with an email wallet that gets this answer.
+
+### D273. Endless games, power-ups, a store and the GoodBuild Arcade (28 Dec 2026)
+**Decided by:** owner ("Store and Arcade"), choosing level 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). **Design:** Claude.
+- **Rule for every daily game:** it goes on until you lose, and something new arrives about every 45 seconds. After the last stage they come round again with two twists at once.
+- **Step 1, this change:** Tray Catch, Shuttle Weave and Garden Snake. Stages and power-ups are shared (`src/play/endless.ts`), and power-ups start when you pick them up. No money yet.
+- **Moved to the store step:** the "Boosted" board tab. Nothing can be boosted until there is a store, so it would always be empty.
+- **Defaults used, because the owner hasn't answered:** builders keep all sales, and finished games get an optional upgrade, never an automatic one.
+- **Still the owner's to decide before the store ships:** a play counts on Celo only when the person taps "Save my run".
+- **Games already built or started don't change.** They run from their own saved files.
