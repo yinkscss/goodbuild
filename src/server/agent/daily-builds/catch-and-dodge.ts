@@ -86,6 +86,8 @@ function dodgeable(g: G, x: number, at: number) {
 }
 
 function burn(g: G, fx: Fx, x: number, y: number, word: string) {
+  // Oil and a pepper can land in the same frame: the run is already lost.
+  if (g.lives <= 0) return;
   if (spend(g, "guard")) {
     fx.ring(g.x, TRAY_Y, "#8ab4ff", 90, 0.5);
     fx.burst(x, y, { count: 18, colors: ["#ffffff", "#8ab4ff"], speed: 240, shape: "spark", size: 3 });

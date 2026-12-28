@@ -223,6 +223,20 @@ describe("Tray Catch without an end", () => {
     }
   });
 
+  it("ends the run, and still draws the hearts, when oil and a pepper land together on the last chance", () => {
+    const engine = load<Engine<G> & { hud(g: G): string }>(catchAndDodge, 1);
+    const g = engine.fresh();
+    g.t = 1;
+    g.lives = 1;
+    g.splash = { x: g.x, at: g.t };
+    g.drops = [0, 0].map(() => ({ x: g.x, y: 615, vx: 0, vy: 200, kind: 1, spin: 0, a: 0 }));
+    engine.step(g, idle(), 1 / 30, fx, () => {});
+    expect(g.drops.filter((d) => d.kind === 1), "both peppers landed").toHaveLength(0);
+    expect(g.lives).toBe(0);
+    expect(g.over).not.toBe("");
+    expect(engine.hud(g)).toBe("♡♡♡");
+  });
+
   it("is fair: a robot that plays like a person sees later stages, and loses in the end", () => {
     const lengths = Array.from({ length: 60 }, (_, seed) => {
       const engine = load<Engine<G>>(catchAndDodge, seed + 100);
