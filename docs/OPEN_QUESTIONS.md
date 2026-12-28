@@ -283,5 +283,5 @@ These are the vote gates:
 
 ## Q-GAMES1. Endless games, power-ups, a G$ store and a GoodBuild Arcade (raised 28 Dec 2026, asked for by the owner)
 - Plan: [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). The owner chose level 2 on 28 Dec 2026 (D274).
-- **For the owner:** who gets the sales (the builder, all of it, recommended), whether old games get an optional upgrade (recommended), and a yes to counting a play only when the run is saved.
-- **UNVERIFIED:** whether S5 will register the new contract, whether MiniPay can sign a G$ `permit`, the fee estimates, and prize rules in Nigeria.
+- **For the owner:** who gets the sales (the builder, all of it, recommended), whether old games get an optional upgrade (recommended), and the most CELO a day GoodBuild may spend on play fees. Answered on 29 Dec 2026: every play is recorded, not only saved runs (D275).
+- **UNVERIFIED:** whether S5 will register the new contract, whether MiniPay can sign a G$ `permit`, whether an email wallet sends a play without a pop-up, how many times a day people play, and prize rules in Nigeria.
