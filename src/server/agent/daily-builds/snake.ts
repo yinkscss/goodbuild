@@ -40,6 +40,7 @@ export const STAGES: Stage[] = [
   { name: "Rainy season", note: "Mushrooms pop up, then fade", twist: "mushrooms" },
   { name: "Harmattan", note: "Dust hides the plot, fruit drifts", twist: "haze" },
   { name: "Harvest", note: "Steer round the beetles", twist: "beetles" },
+  { name: "Goat season", note: "Fences up, the edges are closed", twist: "fence" },
 ];
 export const POWERS: Power[] = [
   { id: "shears", name: "Shears", seconds: 8, color: "#b42318", icon: "M5 2l7 9 7-9 1.500 3-6.300 8.400a4 4 0 1 1-2.200 1.600 4 4 0 1 1-2.200-1.600L3.500 5zM7.500 15.500a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400zm9 0a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z" },
@@ -69,7 +70,7 @@ const SPROUT = 1.6;
 const MUSHROOM = 9;
 type Mushroom = P & { at: number };
 type Beetle = P & { dir: number; from: P; at: number };
-type Plot = { t: number; dir: number; body: P[]; hedges: P[]; mushrooms: Mushroom[]; beetles: Beetle[]; berry: P; treat: null | (P & { power: Power; until: number }) };
+type Plot = { t: number; twists: string[]; dir: number; body: P[]; hedges: P[]; mushrooms: Mushroom[]; beetles: Beetle[]; berry: P; treat: null | (P & { power: Power; until: number }) };
 
 const same = (a: P, b: P) => a.x === b.x && a.y === b.y;
 /** Steps between two cells, counting the edges that wrap round. */
@@ -100,6 +101,7 @@ function freeCell(g: Plot, random: () => number, good: (p: P) => boolean = () =>
 function plant(g: Plot, random: () => number) {
   const others = [...g.hedges, ...g.mushrooms];
   return freeCell(g, random, (p) => apart(p, g.body[0]) > 5 && apart(p, g.berry) > 1
+    && (!g.twists.includes("fence") || (p.x > 1 && p.y > 1 && p.x < COLS - 2 && p.y < ROWS - 2))
     && !others.some((o) => apart(o, p) === 2 && o.x !== p.x && o.y !== p.y));
 }
 
@@ -122,6 +124,8 @@ function turn(g: G, dir: number) {
   g.dir = dir;
 }
 
+/** Does this step cross the edge of the plot? */
+const crosses = (a: P, b: P) => Math.abs(a.x - b.x) > 1 || Math.abs(a.y - b.y) > 1;
 const ahead = (p: P, dir: number): P => ({ x: (p.x + DIRS[dir].x + COLS) % COLS, y: (p.y + DIRS[dir].y + ROWS) % ROWS });
 
 /** What a bite brings: another hedge now and then, and mushrooms in the rain. The oldest hedge goes when there are enough. */
@@ -159,7 +163,7 @@ function tend(g: G, fx: Fx, spawn: (kind: string) => void) {
       b.at = g.t;
       b.from = { x: b.x, y: b.y };
       // Beetles wait for the snake: one never steps up to its head, so only the snake can cause a crash.
-      if (taken(g, next) || apart(next, g.body[0]) < 4) { b.dir = (b.dir + 1 + Math.floor(g.random() * 3)) % 4; continue; }
+      if (taken(g, next) || (twist(g, "fence") && crosses(b, next)) || apart(next, g.body[0]) < 4) { b.dir = (b.dir + 1 + Math.floor(g.random() * 3)) % 4; continue; }
       b.x = next.x;
       b.y = next.y;
     }
@@ -221,6 +225,7 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
     g.prev = g.body.map((p) => ({ ...p }));
     // The plot wraps: leave one edge and come back in at the other.
     const head = ahead(g.body[0], g.dir);
+    const fence = twist(g, "fence") && !has(g, "shears") && crosses(g.body[0], head);
     if (has(g, "shears") && (solid(g, head) || g.beetles.some((b) => same(b, head)))) {
       g.hedges = g.hedges.filter((h) => !same(h, head));
       g.mushrooms = g.mushrooms.filter((m) => !same(m, head));
@@ -233,14 +238,14 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
     const beetle = g.beetles.some((b) => same(b, head));
     const wall = solid(g, head);
     const self = !has(g, "ghost") && g.body.slice(0, -1).some((b) => same(b, head));
-    if (wall || self || beetle) {
+    if (wall || self || beetle || fence) {
       g.dead = g.t;
       fx.burst(px(g.body[0].x), py(g.body[0].y), { count: 30, colors: ["#5fae4e", "#2f7d3b", "#ffffff"], speed: 220, shape: "square", size: 4 });
       fx.shake(12, 0.45);
       fx.flash("#ffffff", 0.35);
       sound.hit();
       buzz([60, 40, 60]);
-      g.over = (self ? "Tangled up" : beetle ? "Into a beetle" : g.hedges.some((h) => same(h, head)) ? "Into the hedge" : "Into a mushroom") + " at length " + g.body.length + " with " + g.eaten + " " + SUBJECT.toLowerCase() + ".";
+      g.over = (fence ? "Into the fence" : self ? "Tangled up" : beetle ? "Into a beetle" : g.hedges.some((h) => same(h, head)) ? "Into the hedge" : "Into a mushroom") + " at length " + g.body.length + " with " + g.eaten + " " + SUBJECT.toLowerCase() + ".";
       return;
     }
     g.body.unshift(head);
@@ -322,7 +327,7 @@ function mushroom(ctx: CanvasRenderingContext2D, m: Mushroom, t: number) {
   const k = age < SPROUT ? 0.35 + (age / SPROUT) * 0.3 : Math.min(1, 0.65 + (age - SPROUT) * 3, Math.max(0.3, (MUSHROOM - age) * 1.5));
   const x = px(m.x), y = py(m.y);
   ctx.save();
-  if (age < SPROUT) ctx.globalAlpha = 0.7;
+  if (age < SPROUT) ctx.globalAlpha *= 0.7;
   shadow(ctx, x + 2, y + 10 * k, 10 * k, 4 * k, 0.3);
   ctx.translate(x, y);
   ctx.scale(k, k);
@@ -356,6 +361,32 @@ function beetle(ctx: CanvasRenderingContext2D, b: Beetle, t: number) {
   ctx.restore();
 }
 
+function blockers(ctx: CanvasRenderingContext2D, g: G) {
+  for (const h of g.hedges) hedge(ctx, h);
+  for (const m of g.mushrooms) mushroom(ctx, m, g.t);
+  for (const b of g.beetles) beetle(ctx, b, g.t);
+}
+
+/** The fence round the plot. It blinks faintly for a moment before it closes the edges. */
+function fenceLine(ctx: CanvasRenderingContext2D, alpha: number) {
+  const right = COLS * CELL, bottom = TOP + ROWS * CELL;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = "#5b2f12";
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, TOP + 3, right - 6, bottom - TOP - 6);
+  ctx.strokeStyle = "#d99a5b";
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(3, TOP + 3, right - 6, bottom - TOP - 6);
+  ctx.fillStyle = "#8a4f24";
+  ctx.strokeStyle = "#3c1d0e";
+  ctx.lineWidth = 1.5;
+  const post = (x: number, y: number) => { ctx.beginPath(); ctx.roundRect(x - 4, y - 6, 8, 12, 2); ctx.fill(); ctx.stroke(); };
+  for (let x = 4; x <= right; x += 44) { post(x, TOP + 4); post(x, bottom - 4); }
+  for (let y = TOP + 47; y < bottom - 20; y += 43) { post(4, y); post(right - 4, y); }
+  ctx.restore();
+}
+
 const TINT: Record<string, string> = { mushrooms: "rgba(40,90,140,.20)", haze: "rgba(214,160,90,.26)", beetles: "rgba(240,180,40,.20)" };
 
 function berry(ctx: CanvasRenderingContext2D, p: P, golden: boolean, clock: number) {
@@ -385,17 +416,21 @@ export function draw(ctx: CanvasRenderingContext2D, g: G, accent: string, clock:
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
     ctx.globalAlpha = 1;
   }
-  for (const h of g.hedges) hedge(ctx, h);
-  for (const m of g.mushrooms) mushroom(ctx, m, g.t);
-  for (const b of g.beetles) beetle(ctx, b, g.t);
+  blockers(ctx, g);
+  if (g.twists.includes("fence")) fenceLine(ctx, twist(g, "fence") ? 1 : 0.35 + 0.25 * Math.sin(clock * 9));
   if (g.twists.includes("haze")) {
     // Blowing dust: clear near the head. The fruit, power-ups and things that block still show through.
-    const thick = Math.min(1, g.stageAge / 3);
+    // Thinner when the head is at an edge, so the other side of the plot can be seen before crossing.
+    const edge = Math.min(g.x, WIDTH - g.x, g.y - TOP, TOP + ROWS * CELL - g.y);
+    const thick = Math.min(1, g.stageAge / 3) * (0.3 + 0.7 * Math.max(0, Math.min(1, (edge - 12) / 84)));
     const dust = ctx.createRadialGradient(g.x, g.y, 90, g.x, g.y, 250);
     dust.addColorStop(0, "rgba(226,190,134,0)");
     dust.addColorStop(1, "rgba(226,190,134," + 0.8 * thick + ")");
     ctx.fillStyle = dust;
     ctx.fillRect(0, 0, WIDTH, HEIGHT);
+    ctx.globalAlpha = 0.5;
+    blockers(ctx, g);
+    ctx.globalAlpha = 1;
   }
   berry(ctx, g.berry, g.golden, clock);
   if (g.treat && (g.treat.until - g.t > 3 || Math.sin(clock * 16) > -0.3)) drawPower(ctx, g.treat.power, px(g.treat.x), py(g.treat.y), clock);
@@ -469,7 +504,7 @@ export const snake = createGame({
   },
   how: ["Swipe, tap beside the head, or use the arrow keys to steer.",
     "Eat the fruit to grow. Bites within a few seconds of each other build a combo. Golden fruit is worth five.",
-    "The plot edges wrap around and the seasons keep changing. Each new season trims your tail for points. Running into yourself or anything growing or crawling in the plot ends the round."],
+    "The plot edges wrap around, except in goat season, and the seasons keep changing. Each new season trims your tail for points. Running into yourself or anything in the plot ends the round."],
   endless: true,
   powerUps: [
     { name: "Shears", text: "cut through anything in the plot for 8 seconds." },

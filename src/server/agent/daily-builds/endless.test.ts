@@ -8,7 +8,7 @@ import { laneRacer } from "./lane-racer";
 import { snake } from "./snake";
 import type { DailyBuild } from "./types";
 
-/* The published engines of the games that go on until you lose (D273), played here without a browser by two robots:
+/* The published engines of the games that go on until you lose (D274), played here without a browser by two robots:
  * one that can't lose, to see that a ten-minute run keeps bringing something new, and one that plays like a person. */
 
 const DT = 1 / 60;
@@ -61,7 +61,7 @@ function play<G extends Run>(engine: Engine<G>, seconds: number, each: (g: G) =>
 /** What each 45-second window of a run brought: its stage and twists. */
 function watcher() {
   const windows = new Map<number, string>();
-  return { windows, look: (g: Run) => { if (g.stage >= 0) windows.set(g.stage, g.twists.join("+")); } };
+  return { windows, look: (g: Run) => { if (g.stage >= 0) windows.set(g.stage, [...g.twists].sort().join("+")); } };
 }
 
 function expectNews(windows: Map<number, string>, seconds: number) {
@@ -72,7 +72,13 @@ function expectNews(windows: Map<number, string>, seconds: number) {
 
 const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-/** Runs a person-like robot over many seeds and checks the pace: most people see the second stage, and everyone loses in the end. */
+/** A run nobody is steering has to end by itself, or a score could be left to climb. */
+function expectEnds<G extends Run>(engine: Engine<G>, seconds: number) {
+  const g = play(engine, seconds, idle);
+  expect(g.over, "nobody playing, and still going after " + seconds + " seconds").not.toBe("");
+}
+
+/** Checks a person-like robot's runs: most people see the second stage, and everyone loses in the end. */
 function expectFairPace(name: string, lengths: number[]) {
   const mid = median(lengths);
   console.info(name + " robot run lengths, seconds", { shortest: Math.round(Math.min(...lengths)), middle: Math.round(mid), longest: Math.round(Math.max(...lengths)) });
@@ -142,7 +148,7 @@ describe("Shuttle Weave without an end", () => {
   });
 
   it("is fair: a robot that plays like a person sees later stages, and loses in the end", () => {
-    const lengths = Array.from({ length: 60 }, (_, seed) => {
+    const lengths = (slips: number) => Array.from({ length: 60 }, (_, seed) => {
       const engine = load<Weave>(laneRacer, seed + 100);
       const luck = numbers(seed * 7 + 5);
       let think = 0, press = 0;
@@ -152,7 +158,7 @@ describe("Shuttle Weave without an end", () => {
           think = g.t + 0.28;
           const room = [0, 1, 2].map((lane) => Math.min(900, ...g.cars.filter((c) => !c.hit && c.y < 700 && (c.lane === lane || c.shift?.to === lane)).map((c) => (510 - c.y) / (1 - c.speed)).map((d) => Math.max(d, 0))));
           press = 0;
-          if (luck() < 0.04) press = luck() < 0.5 ? -1 : 1;
+          if (luck() < slips) press = luck() < 0.5 ? -1 : 1;
           else if (room[g.lane] < 420) {
             const best = [g.lane - 1, g.lane + 1].filter((l) => l >= 0 && l < 3).sort((a, b) => room[b] - room[a])[0];
             if (room[best] > room[g.lane] + 40) press = best - g.lane;
@@ -162,7 +168,21 @@ describe("Shuttle Weave without an end", () => {
         return idle();
       }).t;
     });
-    expectFairPace("Shuttle Weave", lengths);
+    // A clumsier player, who slips about every four seconds, still sees the second stage.
+    const clumsy = median(lengths(0.07));
+    console.info("Shuttle Weave clumsy robot, middle run", Math.round(clumsy));
+    expect(clumsy).toBeGreaterThan(STAGE);
+    expectFairPace("Shuttle Weave", lengths(0.04));
+  });
+});
+
+describe("A run nobody is steering", () => {
+  it("ends by itself", () => {
+    for (const seed of [1, 2, 3, 4, 5]) {
+      expectEnds(load<Engine<Run>>(laneRacer, seed), 300);
+      expectEnds(load<Engine<Run>>(catchAndDodge, seed), 300);
+      expectEnds(load<Engine<Run>>(snake, seed), 300);
+    }
   });
 });
 
@@ -233,6 +253,10 @@ describe("Garden Snake without an end", () => {
   const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];
   const to = (p: P, d: number) => ({ x: (p.x + DIRS[d][0] + COLS) % COLS, y: (p.y + DIRS[d][1] + ROWS) % ROWS });
   const key = (p: P) => p.y * COLS + p.x;
+  const shut = (g: G, from: P, d: number) => {
+    const p = to(from, d);
+    return g.twists.includes("fence") && (Math.abs(p.x - from.x) > 1 || Math.abs(p.y - from.y) > 1);
+  };
   const blocked = (g: G) => new Set([...g.body.slice(0, -1), ...g.hedges, ...g.mushrooms, ...g.beetles].map(key));
   /** A press beside the head turns the snake that way. */
   const steer = (g: G, d: number): Input => tapAt(g.x + DIRS[d][0] * 60, g.y + DIRS[d][1] * 60);
@@ -244,11 +268,11 @@ describe("Garden Snake without an end", () => {
     const queue: P[] = [];
     for (const d of [0, 1, 2, 3]) {
       const p = to(g.body[0], d);
-      if ((d + 2) % 4 !== g.dir && !walls.has(key(p)) && !first.has(key(p))) { first.set(key(p), d); queue.push(p); }
+      if ((d + 2) % 4 !== g.dir && !shut(g, g.body[0], d) && !walls.has(key(p)) && !first.has(key(p))) { first.set(key(p), d); queue.push(p); }
     }
     for (let i = 0; i < queue.length; i++) for (const d of [0, 1, 2, 3]) {
       const p = to(queue[i], d);
-      if (!walls.has(key(p)) && !first.has(key(p))) { first.set(key(p), first.get(key(queue[i]))!); queue.push(p); }
+      if (!shut(g, queue[i], d) && !walls.has(key(p)) && !first.has(key(p))) { first.set(key(p), first.get(key(queue[i]))!); queue.push(p); }
     }
     return first.get(key(goal)) ?? (queue.length ? first.get(key(queue[queue.length - 1])) : undefined) ?? g.dir;
   }
@@ -307,9 +331,9 @@ describe("Garden Snake without an end", () => {
         const cost = (d: number) => {
           const p = to(g.body[0], d);
           const dx = Math.abs(p.x - g.berry.x), dy = Math.abs(p.y - g.berry.y);
-          return dx + dy + (walls.has(key(p)) ? 1000 : 0) + (walls.has(key(to(p, d))) ? 6 : 0);
+          return dx + dy + (walls.has(key(p)) || shut(g, g.body[0], d) ? 1000 : 0) + (walls.has(key(to(p, d))) ? 6 : 0);
         };
-        const inTheWay = walls.has(key(to(g.body[0], g.dir)));
+        const inTheWay = walls.has(key(to(g.body[0], g.dir))) || shut(g, g.body[0], g.dir);
         if (inTheWay && luck() < 0.065) return idle();
         const best = [g.dir, (g.dir + 1) % 4, (g.dir + 3) % 4].sort((a, b) => cost(a) - cost(b))[0];
         return best === g.dir ? idle() : steer(g, best);

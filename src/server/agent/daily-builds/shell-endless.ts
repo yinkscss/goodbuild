@@ -1,4 +1,4 @@
-// src/play/endless.ts for daily games that go on until you lose (D273): stages with their own twist, and
+// src/play/endless.ts for daily games that go on until you lose (D274): stages with their own twist, and
 // power-ups that start when you pick them up. Everything runs on the run's own clock (g.t), so pausing just works.
 // Generated code: no template literals inside, so String.raw stays safe.
 export const ENDLESS = String.raw`import type { ActivePower, Fx } from "./arcade";

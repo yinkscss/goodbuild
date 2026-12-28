@@ -2,10 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
-## Three games go on until you lose, with power-ups (28 Dec 2026, D273, branch `claude/endless-games`)
+## Three games go on until you lose, with power-ups (28 Dec 2026, D274, branch `claude/endless-games`)
 - Step 1 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md): Tray Catch, Shuttle Weave, Garden Snake. The shared part is `shell-endless.ts` (published as `src/play/endless.ts`): a stage every 45 seconds, then the stages again with a second twist, and power-ups that start on pickup. To make another game endless, set `endless: true` and `powerUps`, export `STAGES` and `POWERS`, and call `advance` and `drawBanner`.
 - `endless.test.ts` plays the published engines without a browser. A robot that can't lose checks ten minutes of new stages, and that no crash (Weave) or pepper (Tray) was impossible to avoid. A robot that plays like a person checks the pace. New games built from now on get this; games already started keep their saved files. No migration, no money, no contract.
-- **Not verified:** real people playing (the pace comes from robots), and a slow real phone.
+- **Pace, from robots:** middle run in seconds: Shuttle Weave 69 (52 for a clumsier robot), Tray Catch 119, Garden Snake 86.
+- **Slow phones:** in a headless browser slowed four times, in a stage with two twists, Shuttle Weave ran at 14 frames a second (the old version ran at 17 to 20), Tray Catch 34, Snake 46. That browser draws without a graphics chip, so a real phone should do better, but none has been tried.
+- **Not verified:** real people playing, and a real slow phone.
 - **Next:** step 2, the `GoodBuildArcade` contract. Needs the owner's yes on "a play counts only when the run is saved", and the S5 organisers asked about registering it.
 
 ## "Already sent" no longer shows as a failure (27 Dec 2026, D272, branch `claude/already-sent-transactions`)

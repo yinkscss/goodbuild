@@ -449,7 +449,7 @@ export const catchAndDodge = createGame({
   },
   how: ["Drag the tray or hold Left and Right to slide it along the counter.",
     "Catch the snacks. Every four in a row raises your combo, up to ×5. Golden puffs are worth five.",
-    "Dodge the peppers: three on the tray closes the canteen. The canteen never shuts: each new shift brings a surprise and gives one chance back."],
+    "Dodge the peppers: three on the tray ends the run. Seven snacks on the tray serve an order. Each new shift brings a surprise and gives one chance back."],
   endless: true,
   powerUps: [
     { name: "Big tray", text: "makes your tray wider for 10 seconds. Peppers don't get any closer." },

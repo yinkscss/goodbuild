@@ -38,7 +38,7 @@ export const song: Song = {
 };
 
 export const STAGES: Stage[] = [
-  { name: "Gate road", note: "Heavy traffic", twist: "traffic" },
+  { name: "Gate road", note: "Mind the traffic", twist: "traffic" },
   { name: "Market road", note: "Okadas cut across, carts crawl", twist: "market" },
   { name: "The bridge", note: "Watch for closed lanes", twist: "bridge" },
   { name: "Night rain", note: "Lights off, slippery road", twist: "rain" },
@@ -135,7 +135,7 @@ function sendTraffic(g: G) {
   const kind = Math.floor(g.random() * 3);
   if (!send(g, { lane, y: -120, kind, speed: 0.35 + g.random() * 0.25, hue })) return false;
   // Sometimes a second car blocks another lane.
-  if (g.t > 8 && g.random() < 0.12 + g.heat * 0.3 + (twist(g, "traffic") ? 0.2 : 0)) {
+  if (g.t > 14 && g.random() < 0.1 + g.heat * 0.3 + (g.stage > 0 && twist(g, "traffic") ? 0.2 : 0)) {
     send(g, { lane: (lane + 1 + Math.floor(g.random() * 2)) % 3, y: -260, kind: (kind + 1) % 3, speed: 0.4, hue: HUES[Math.floor(g.random() * HUES.length)] });
   }
   return true;

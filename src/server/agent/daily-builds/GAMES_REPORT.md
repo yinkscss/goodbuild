@@ -6,13 +6,13 @@ The catalog contains 13 new games and the day 4 pilot. All score locally without
 
 | Day | Game | Slots and defaults | Progression |
 | --- | --- | --- | --- |
-| 2 | Tray Catch | Game name · Tray Catch; Snack to catch · Puff-puff; Accent colour · `#ffd179` | Goes on until you lose (D273). Five shifts: more peppers, orders in threes, wind, power cut, hot oil. Power-ups: Big tray, Slow oil, Pepper guard. |
+| 2 | Tray Catch | Game name · Tray Catch; Snack to catch · Puff-puff; Accent colour · `#ffd179` | Goes on until you lose (D274). Five shifts: more peppers, orders in threes, wind, power cut, hot oil. Power-ups: Big tray, Slow oil, Pepper guard. |
 | 4 | After the Bell (pilot) | Game name · After the Bell; What to break · Exam papers; Accent colour · `#f6a65f` | Three paper arrangements, reinforced papers and a faster ball. The theme slot edits `src/play/desk.ts`. |
 | 6 | Grotto Glide | Game name · Grotto Glide; Survey craft · Fieldwork drone; Accent colour · `#71ead4` | The tunnel speeds up and gate openings narrow. |
 | 8 | Four by the Veranda | Game name · Four by the Veranda; Opponent name · Veranda rival; Accent colour · `#ffd75b` | The computer searches three, four and five plies over the three-board set. |
 | 10 | Match the Stamp | Game name · Match the Stamp; Collection name · Faculty loans; Accent colour · `#f6ba85` | Move from four to six to eight pairs. First reveals and matches score separately. |
-| 12 | Shuttle Weave | Game name · Shuttle Weave; Shuttle fleet · Gate shuttle; Accent colour · `#fcb750` | Goes on until you lose (D273). Five roads: heavy traffic, market, bridge, night rain, police stop. Power-ups: Shield, Fare magnet, Turbo. There is always a way through. |
-| 14 | Grow the Garden Snake | Game name · Grow the Garden Snake; Fruit to collect · Garden berries; Accent colour · `#bbdf65` | Goes on until you lose (D273). Four seasons: hedges, mushrooms, dust, beetles. Power-ups: Shears, Ghost body, Double fruit. |
+| 12 | Shuttle Weave | Game name · Shuttle Weave; Shuttle fleet · Gate shuttle; Accent colour · `#fcb750` | Goes on until you lose (D274). Five roads: heavy traffic, market, bridge, night rain, police stop. Power-ups: Shield, Fare magnet, Turbo. There is always a way through. |
+| 14 | Grow the Garden Snake | Game name · Grow the Garden Snake; Fruit to collect · Garden berries; Accent colour · `#bbdf65` | Goes on until you lose (D274). Five seasons: hedges, mushrooms, dust, beetles, fences. Power-ups: Shears, Ghost body, Double fruit. |
 | 16 | Rooftop Hop | Game name · Rooftop Hop; Climber name · Campus courier; Accent colour · `#ffe38d` | The flood speeds up and newly generated roofs get narrower. |
 | 18 | Crate Stack | Game name · Crate Stack; Stack material · Produce crates; Accent colour · `#ffad94` | The hoist speeds up. Partial overlaps narrow the next crate. |
 | 20 | Call the Card | Game name · Call the Card; Deck name · Common room deck; Accent colour · `#f5d776` | Points rise in later phases. After card eight, a wrong call costs two lives. Ties are pushes. |

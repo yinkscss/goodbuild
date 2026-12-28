@@ -37,7 +37,7 @@ type GameSpec = {
   levels?: boolean;
   pauseTitle?: string;
   powerUps?: { name: string; text: string }[];
-  /** Goes on until you lose, with stages and power-ups (D273): adds src/play/endless.ts for the engine to use. */
+  /** Goes on until you lose, with stages and power-ups (D274): adds src/play/endless.ts for the engine to use. */
   endless?: boolean;
   /** Slots between the theme slot and the accent slot. */
   extraSlots?: DailyBuild["slots"];

@@ -1,6 +1,6 @@
 # Games people come back to, with a G$ store (28 Dec 2026)
 
-**Status: level 2 approved by the owner on 28 Dec 2026 (D273). Step 1 is being built; the rest is not.** Asked for by the owner: the 28-day games have no meaningful G$ use, no stores, no power-ups, and aren't endless. Plain-English page for the owner: see the link in the session that wrote this.
+**Status: level 2 approved by the owner on 28 Dec 2026 (D274). Step 1 is being built; the rest is not.** Asked for by the owner: the 28-day games have no meaningful G$ use, no stores, no power-ups, and aren't endless. Plain-English page for the owner: see the link in the session that wrote this.
 
 ## 1. What is true today (checked 28 Dec 2026)
 
