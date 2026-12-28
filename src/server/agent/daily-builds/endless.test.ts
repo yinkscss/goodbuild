@@ -133,6 +133,8 @@ describe("Shuttle Weave without an end", () => {
       play(engine, 600, (g) => {
         look(g);
         if (g.lives < 3) { bumps += 3 - g.lives; g.lives = 3; }
+        // Without the shield, so it can't hide a crash.
+        g.powers = g.powers.filter((p) => p.id !== "shield");
         most = Math.max(most, g.cars.length + g.tickets.length);
         if (!g.powers.some((p) => p.id === "turbo")) fastest = Math.max(fastest, g.speed);
         return plan(g);
@@ -190,11 +192,39 @@ describe("Tray Catch without an end", () => {
   type Drop = { x: number; y: number; vx: number; vy: number; kind: number };
   type G = Run & { lives: number; drops: Drop[]; splash: { x: number; at: number }; wind: number };
   const hold = (x: number): Input => ({ ...idle(), action: true, pointer: { x, y: 600, down: true } });
-  /** Seconds until a drop is at the tray. */
+  /** About how many seconds until a drop is at the tray. */
   const lands = (g: G, d: Drop) => (618 - d.y) / Math.max(d.vy, g.speed * 0.8);
 
+  /**
+   * Looks at everything hot in the air and works back from the last to land: where can the tray be for each one,
+   * and still get to a safe place for the next, moving no faster than the arrow keys do, and starting 0.12 s late? A burn means there was nowhere.
+   */
+  function plan(g: G) {
+    const REACH = 340;
+    const hot = g.drops.filter((d) => d.kind === 1 && d.y < 618).map((d) => {
+      let { x, y, vy } = d, after = 0;
+      while (y < 618) { vy = Math.min(g.speed * 1.1, vy + 520 * DT); y += vy * DT; x += (d.vx + g.wind) * DT; after += DT; }
+      return { x: Math.max(20, Math.min(340, x)), after };
+    });
+    if (g.splash.at > g.t - DT) hot.push({ x: g.splash.x, after: Math.max(0, g.splash.at - g.t) });
+    hot.sort((a, b) => a.after - b.after);
+    const spots = Array.from({ length: 65 }, (_, i) => 52 + i * 4);
+    for (const clear of [74, 68, 64]) {
+      let safe = spots, later = Infinity;
+      for (const h of [...hot].reverse()) {
+        const reach = Math.max(0, later - h.after - 0.12) * REACH;
+        const next = safe;
+        safe = spots.filter((x) => Math.abs(x - h.x) > clear && next.some((n) => Math.abs(n - x) <= reach));
+        later = h.after;
+      }
+      const near = safe.filter((x) => Math.abs(x - g.x) <= later * REACH + 4).sort((a, b) => Math.abs(a - g.x) - Math.abs(b - g.x))[0];
+      if (near !== undefined) return near;
+    }
+    return g.x;
+  }
+
   it("brings something new in every 45 seconds for ten minutes, with all power-ups, and never makes a pepper impossible to dodge", () => {
-    for (const seed of [1, 2, 3, 4, 5, 6]) {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]) {
       const engine = load<Engine<G>>(catchAndDodge, seed);
       const kinds = new Set<string>();
       const { windows, look } = watcher();
@@ -202,17 +232,11 @@ describe("Tray Catch without an end", () => {
       play(engine, 600, (g) => {
         look(g);
         if (g.lives < 3) { burns += 3 - g.lives; g.lives = 3; }
+        // Without the guard, so it can't hide a burn.
+        g.powers = g.powers.filter((p) => p.id !== "guard");
         most = Math.max(most, g.drops.length);
         fastest = Math.max(fastest, g.speed);
-        // Stands clear of everything hot that is about to land, and otherwise stays put.
-        const hot = g.drops.filter((d) => d.kind === 1 && d.y < 640).map((d) => ({ x: d.x + (d.vx + g.wind) * lands(g, d), in: lands(g, d) }));
-        if (g.splash.at > g.t) hot.push({ x: g.splash.x, in: g.splash.at - g.t });
-        const cost = (x: number) => hot.filter((h) => h.in < 0.7).reduce((sum, h) => sum + Math.max(0, 74 - Math.abs(h.x - x)) * (h.in < 0.15 ? 50 : h.in < 0.35 ? 8 : 1), 0) + Math.abs(x - g.x) * 0.01
-          // Never slides through one that is landing now.
-          + (hot.some((h) => h.in < 0.25 && h.x + 74 > Math.min(x, g.x) && h.x - 74 < Math.max(x, g.x)) ? 500 : 0);
-        let best = 52;
-        for (let x = 52; x <= 308; x += 4) if (cost(x) < cost(best)) best = x;
-        return hold(best);
+        return hold(plan(g));
       }, (k) => kinds.add(k));
       expectNews(windows, 600);
       for (const p of engine.POWERS) expect(kinds).toContain(p.name.toLowerCase());
