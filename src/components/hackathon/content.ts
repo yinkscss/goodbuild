@@ -107,9 +107,9 @@ export const TIMELINE: Array<{
     body: "Deployed on Celo with a live link. Ranking is fixed at midnight.",
   },
   {
-    when: "Early Jan",
+    when: "31 Dec, midnight",
     title: "Winners announced",
-    body: "Rewards follow the published terms.",
+    body: "As soon as voting closes. Rewards follow the published terms.",
   },
 ];
 
