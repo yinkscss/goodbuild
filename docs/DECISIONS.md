@@ -3176,6 +3176,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Raw wallet errors are never shown** in the daily build, buying credits or the FlowState vote.
 - **Not verified:** why Magic sent the same transaction twice, and a live run with an email wallet that gets this answer.
 
+### D273. Hackathon winners are announced on 31 Dec (28 Dec 2026; amends D170)
+**Decided by:** owner (winners announced on 31 Dec, "as promised"). It replaces "early January", a draft date proposed by Claude.
+- **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
+- **Unchanged:** the close, the ranking and the prizes.
+
 ### D274. Endless games, power-ups, a store and the GoodBuild Arcade (28 Dec 2026)
 **Decided by:** owner ("Store and Arcade"), choosing level 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). **Design:** Claude.
 - **Rule for every daily game:** it goes on until you lose, and something new arrives about every 45 seconds. After the last stage they come round again with two twists at once.

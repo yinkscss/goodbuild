@@ -15,3 +15,6 @@ A fixed prize pool of 1,000,000 G$: 700,000 G$ for rank prizes and 300,000 G$ sh
 
 ## Can I submit before my app is ready?
 Yes. Sign in and register your idea, then come back to add your live app and source code. Approvals open once you add a live app link. Submissions stay open to 31 Dec, but later projects have less time to collect approvals.
+
+## When are the winners announced?
+On 31 December 2026, as soon as voting closes at midnight, West Africa Time.

@@ -10,6 +10,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Not verified:** real people playing, and a real slow phone.
 - **Next:** step 2, the `GoodBuildArcade` contract. Needs the owner's yes on "a play counts only when the run is saved", and the S5 organisers asked about registering it.
 
+## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
+- Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.
+- **Not automatic:** nothing announces the winners by itself. Someone has to post them once voting closes at midnight WAT.
+
 ## "Already sent" no longer shows as a failure (27 Dec 2026, D272, branch `claude/already-sent-transactions`)
 - `src/lib/auth/already-sent.ts` (`sendOrFindSent`, `findSentTx`, `AlreadySentError`), used by both send helpers in `wallet-transactions.ts`, so every wallet flow gets it. Callers changed: `use-daily-run.ts`, `use-buy-credits.ts`, both cash outs, `flowstate-vote.tsx`, `deploy/errors.ts`. New log code `MP-SENT`. No migration.
 - Checked read-only on Celo: the lookup returns the hash of the real transaction from the report.
@@ -224,7 +228,7 @@ Seen live: the workspace sat on "Step 1 of 7" with an empty preview for 9+ minut
   - Run this on the production database. Empty means it's safe; any row would make the migration stop the deploy:
     `SELECT user_id, array_agg(hackathon) FROM hackathon_entries WHERE hackathon IN ('million-2027','futminna-2026','kadpoly-2026') GROUP BY user_id HAVING count(*) > 1;`
 - **Claim window:** everyone can now claim credits and referral payouts until 31 Dec (main and FUTMinna stopped at 10 Dec before). They draw on the same 15,000-credit budget and referral pot, so decide whether to raise `HACKATHON_BUDGET_CREDITS`.
-- **Needs the owner:** confirm the DRAFT dates "submit by 24 Dec" and "winners early January" in `src/components/hackathon/content.ts`.
+- **Needs the owner:** confirm the DRAFT date "submit by 24 Dec" in `src/components/hackathon/content.ts`. (Winners are announced 31 Dec, D273.)
 - **UNVERIFIED:** the migration on the live database (watch for the "more than one hackathon" guard), and the in-app tabs while signed in.
 
 ## A shared project link opens the project and its steps (24 Nov 2026, D169, branch `claude/project-vote-page`)

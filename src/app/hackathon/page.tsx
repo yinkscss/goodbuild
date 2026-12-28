@@ -152,7 +152,7 @@ export default function HackathonPage() {
         <section id="timeline" className={styles.section}>
           <div className={styles.shead}>
             <h2 className={styles.disp}>Timeline</h2>
-            <p>All times West Africa Time. Winners are announced in early January (proposed).</p>
+            <p>All times West Africa Time. Winners are announced on 31 December, as soon as voting closes at midnight.</p>
           </div>
           <div className={cn(styles.card, styles.pad32)}>
             <ol className={cn(styles.tl, "list-none p-0 m-0")}>
