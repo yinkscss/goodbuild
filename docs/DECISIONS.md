@@ -3175,3 +3175,8 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When it can't be found in 45 seconds:** `AlreadySentError`. Nothing that catches it may send again or say nothing was sent. The daily build asks the server to find it, the GoodCash cash out follows its order, buying credits doesn't try its second payment route, the referral cash out follows its order, and the UBI claim, the older cash out, withdrawals and deploys say to check the wallet first. When a cash out can't be confirmed, "Check again" asks about the same one. A daily check-in still shows as failed; it moves no money. The same applies to a used nonce when Celo couldn't be read.
 - **Raw wallet errors are never shown** in the daily build, buying credits or the FlowState vote.
 - **Not verified:** why Magic sent the same transaction twice, and a live run with an email wallet that gets this answer.
+
+### D273. Hackathon winners are announced on 31 Dec (28 Dec 2026; amends D170)
+**Decided by:** owner (winners announced on 31 Dec, "as promised"). It replaces "early January", a draft date proposed by Claude.
+- **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
+- **Unchanged:** the close, the ranking and the prizes.
