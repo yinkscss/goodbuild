@@ -103,7 +103,7 @@ A new, small platform contract, registered with S5.
 
 - `buy(owner, gameId, itemId, quantity, maxPrice, permit...)`: moves G$ from the player **straight to the builder's wallet**. The contract holds no G$. A `permit` makes it one signature and one transaction; approve then buy stays as the fallback for wallets that can't sign one (MiniPay forbids sign-in signatures; whether it allows this one is UNVERIFIED).
 - `play(builder, game, playsBefore, runs, score, boostedScore, used[])` (D275): sent by the player's own wallet at the end of every play. It counts the play, keeps the best score (normal and boosted bests apart), and takes away the items used.
-- **A play is never counted twice:** the game says how many plays the contract already has, so a repeated send is refused. **A failed send isn't lost either:** `runs` is normally 1, and carries up to 50 earlier plays that couldn't be sent (no signal, a refused pop-up, no CELO). Clearing the browser before they are sent does lose them.
+- **A play is never counted twice:** the game says how many plays the contract already has, so the same send repeated is refused. The app must first check whether the earlier one landed: re-reading the count and sending again would count it twice. **A failed send isn't lost either:** `runs` is normally 1, and carries up to 50 earlier plays that couldn't be sent (no signal, a refused pop-up, no CELO). Clearing the browser before they are sent does lose them.
 - A play means a finished one. Leaving halfway isn't recorded.
 - Scores and play counts are what the player's browser says. Never pay anyone for them.
 - **Week pass:** `buy` stores the end date. The contract works out one pack for each day of the pass from that date, less what plays have used, so there is no daily transaction.
@@ -134,7 +134,7 @@ A new, small platform contract, registered with S5.
 **Who gets asked:** an email wallet should send without a pop-up (UNVERIFIED: `AUTH.md` and `FLOWSTATE.md` disagree, so check with a real one before step 3). MetaMask, Valora and similar wallets normally ask every time; if the person says no, that play goes with the next one. Someone with no wallet connected can play, but nothing is recorded.
 
 ### Who pays the fees
-Measured on a local chain (29 Dec 2026), at 202.5 gwei and CELO at N69.8: a play is 33k gas (0.0066 CELO, about N0.46), the first play of a game 50k, a purchase 139k (0.028 CELO, about N2). **10 plays a person a day is a guess**, and so is 1 purchase for every 5 people.
+Measured on a local chain (29 Dec 2026), at 202.5 gwei and CELO at N69.8: a play is 33k gas (0.0066 CELO, about N0.46), the first play of a game 50k, a purchase 139k (0.028 CELO, about N2) with a stand-in token; the real G$ may cost more. **10 plays a person a day is a guess**, and so is 1 purchase for every 5 people.
 
 | Players a day | Plays + purchases | CELO a day | About |
 |---|---|---|---|

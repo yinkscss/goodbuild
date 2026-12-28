@@ -7,6 +7,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - `src/server/arcade/arcade-contract.test.ts`: a play sent twice, items you don't have, wrong price, someone else's or a used signature, buying while paused, pass days to the second.
 - `LocalChain` (tests only) now has a clock tests can move (`now`), and each transaction pays for its own first reads, so gas is realistic.
 - **Not verified:** a real chain, the real G$ token, a real email wallet. Not audited, not deployed.
+- **Rule for step 3:** on `AlreadyCounted`, or when a send's result is unknown, check whether the earlier transaction landed before sending again. Re-reading the count and resending would count the play twice.
 - **Before step 3:** the owner's daily limit for play fees; whether an email wallet shows a pop-up for each play; the S5 organisers asked about registering the contract.
 
 ## Three games go on until you lose, with power-ups (28 Dec 2026, D274, branch `claude/endless-games`)
