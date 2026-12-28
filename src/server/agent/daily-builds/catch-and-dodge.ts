@@ -28,6 +28,7 @@ const TITLE = String.raw`export function TitleArt() {
 `;
 
 const ENGINE = String.raw`import { run, type Fx, type GameCatalogue, type GameInput, type Song } from "./arcade";
+import { advance, drawBanner, drawPower, duePower, endless, has, pickUp, spend, twist, type Power, type Stage } from "./endless";
 import { buzz, glow, layer, shadow, sound } from "./fx";
 import { SUBJECT } from "./identity";
 import { randomSource } from "./random";
@@ -42,28 +43,84 @@ export const song: Song = {
   drums: "k-h-s-hkk-h-s-hh", bassWave: "triangle", leadWave: "square",
 };
 
+export const STAGES: Stage[] = [
+  { name: "Night shift", note: "Mind the peppers", twist: "pepper" },
+  { name: "Supper rush", note: "Orders fall in threes", twist: "rush" },
+  { name: "Rainstorm", note: "Wind pushes everything", twist: "wind" },
+  { name: "Power cut", note: "Only your lamp is on", twist: "dark" },
+  { name: "Hot oil", note: "Move when the red light shows", twist: "oil" },
+];
+export const POWERS: Power[] = [
+  { id: "big", name: "Big tray", seconds: 10, color: "#7c3aed", icon: "M2 14h20l-2 4H4zM5 12a7 7 0 0 1 14 0z" },
+  { id: "slow", name: "Slow oil", seconds: 8, color: "#0f766e", icon: "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.200 4.500h2.200v5l3.800 2.300-1.100 1.800-4.900-3z" },
+  { id: "guard", name: "Pepper guard", seconds: 0, color: "#2563eb", icon: "M12 2l8 3v6c0 5.500-3.400 9.300-8 11-4.600-1.700-8-5.500-8-11V5z" },
+];
+
 const TRAY_Y = 628;
 const HALF = 52;
-const ROUND = 40;
-type Drop = { x: number; y: number; vx: number; vy: number; kind: 0 | 1 | 2; spin: number; a: number };
+/** How far to each side of the tray's middle a pepper lands on it. */
+const HOT = HALF + 10;
+const OIL = 20;
+/** kind 0 snack, 1 pepper, 2 golden, 3 power-up. */
+type Drop = { x: number; y: number; vx: number; vy: number; kind: 0 | 1 | 2 | 3; spin: number; a: number; power?: Power };
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
 export function fresh() {
-  return { ...run(180, TRAY_Y, "Tray ready · 3 chances"), drops: [] as Drop[], next: 0.3, count: 0, random: randomSource(),
+  return { ...run(180, TRAY_Y, "Tray ready · 3 chances"), ...endless(), half: HALF, wind: 0, splash: { x: 0, at: -9 }, nextSplash: 0, dangers: [] as { x: number; at: number }[], drops: [] as Drop[], next: 0.3, count: 0, random: randomSource(),
     lives: 3, streak: 0, combo: 1, caught: 0, served: 0, tip: 0, vx: 0, tilt: 0, pile: 0, hurt: 0, goldenAt: 7, glowAt: -9 };
 }
 type G = ReturnType<typeof fresh>;
 
 export function hud(g: G) {
-  return "♥".repeat(g.lives) + "♡".repeat(Math.max(0, 3 - g.lives)) + (g.combo > 1 ? "  ×" + g.combo : "") + "  " + Math.max(0, Math.ceil(ROUND - g.t)) + "s";
+  return "♥".repeat(g.lives) + "♡".repeat(Math.max(0, 3 - g.lives)) + (g.combo > 1 ? "  ×" + g.combo : "");
+}
+
+/** Seconds a drop takes to reach the tray at this top speed. */
+const fallTime = (top: number) => (TRAY_Y - 50 - (top * top - 3600) / 1040) / top + (top - 60) / 520;
+
+/** Is there still somewhere to stand if something hot lands at x then? Looks at everything landing within half a second of it. */
+function dodgeable(g: G, x: number, at: number) {
+  const hot = [x, ...g.dangers.filter((d) => Math.abs(d.at - at) < 0.55).map((d) => d.x)];
+  for (let spot = HALF + 6; spot <= WIDTH - HALF - 6; spot += 6) if (hot.every((h) => Math.abs(h - spot) > HOT + 10)) return true;
+  return false;
+}
+
+function burn(g: G, fx: Fx, x: number, y: number, word: string) {
+  if (spend(g, "guard")) {
+    fx.ring(g.x, TRAY_Y, "#8ab4ff", 90, 0.5);
+    fx.burst(x, y, { count: 18, colors: ["#ffffff", "#8ab4ff"], speed: 240, shape: "spark", size: 3 });
+    fx.pop("Guard used", x, y - 30, "#8ab4ff", 24);
+    sound.thud();
+    buzz([20, 20, 20]);
+    return;
+  }
+  g.lives--;
+  g.streak = 0;
+  g.combo = 1;
+  g.hurt = 0.5;
+  fx.burst(x, y, { count: 18, colors: ["#e2261b", "#ff8a6b", "#2f8f3a"], speed: 220, shape: "square", size: 3 });
+  if (g.pile) fx.burst(g.x, TRAY_Y - 10, { count: g.pile * 4, colors: ["#e9a23f", "#a65616"], speed: 260, size: 5, gravity: 600 });
+  g.pile = 0;
+  fx.shake(10, 0.35);
+  fx.flash("#ff3b2f", 0.32);
+  fx.pop(word, x, y - 30, "#ff8a6b", 26);
+  sound.hit();
+  buzz([40, 30, 40]);
 }
 
 export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: string) => void) {
-  g.speed = Math.min(430, 175 + g.t * 7.2);
+  if (advance(g, STAGES, dt) && g.lives < 3) {
+    g.lives++;
+    fx.pop("+1 chance", g.x, TRAY_Y - 70, "#b7f5c6", 24);
+  }
+  g.speed = (200 + 235 * g.heat) * (has(g, "slow") ? 0.55 : 1);
+  g.half += ((has(g, "big") ? 84 : HALF) - g.half) * Math.min(1, dt * 10);
   const before = g.x;
   if (input.pointer.down) g.x += (input.pointer.x - g.x) * Math.min(1, dt * 18);
   else g.x += (Number(input.right) - Number(input.left)) * 340 * dt;
   g.x = clamp(g.x, HALF, WIDTH - HALF);
+  // A steady push that turns round every few seconds.
+  g.wind += ((twist(g, "wind") ? Math.sin(g.stageAge * 0.9) * 62 : 0) - g.wind) * Math.min(1, dt * 3);
   g.vx += ((g.x - before) / Math.max(dt, 0.0001) - g.vx) * Math.min(1, dt * 10);
   g.tilt += (clamp(g.vx / 1400, -0.2, 0.2) - g.tilt) * Math.min(1, dt * 9);
   g.hurt = Math.max(0, g.hurt - dt);
@@ -72,15 +129,47 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
   g.tip += dt;
   while (g.tip >= 0.5) { g.tip -= 0.5; g.score += 1; }
 
+  g.dangers = g.dangers.filter((d) => d.at > g.t - 0.6);
   if (g.t >= g.next) {
     const golden = g.t >= g.goldenAt;
     if (golden) g.goldenAt += 10 + g.random() * 6;
-    const hot = !golden && (g.count % 3 === 1 || (g.t > 14 && g.count % 4 === 0));
     const x = g.count === 0 ? 180 : 34 + g.random() * (WIDTH - 68);
-    g.drops.push({ x, y: 40, vx: (g.random() - 0.5) * 40, vy: 60, kind: golden ? 2 : hot ? 1 : 0, spin: (g.random() - 0.5) * 6, a: 0 });
-    g.next += Math.max(0.34, 0.86 - g.t * 0.016);
+    const lands = g.t + fallTime(g.speed * 1.1);
+    const turn = g.count % 3 === 1 || (g.heat > 0.3 && g.count % 4 === 0) || (twist(g, "pepper") && g.count % 5 === 2);
+    const drift = (g.random() - 0.5) * 24;
+    const hot = !golden && turn && dodgeable(g, x + drift * fallTime(g.speed * 1.1), lands);
+    const add = (at: number, y: number, kind: Drop["kind"]) => g.drops.push({ x: at, y, vx: drift, vy: 60, kind, spin: (g.random() - 0.5) * 6, a: 0 });
+    if (hot) g.dangers.push({ x: x + drift * fallTime(g.speed * 1.1), at: lands });
+    add(x, 40, golden ? 2 : hot ? 1 : 0);
+    if (!golden && !hot && twist(g, "rush")) {
+      const way = x > 180 ? -1 : 1;
+      add(x + way * 38, 0, 0);
+      add(x + way * 76, -40, 0);
+    }
+    g.next = g.t + (0.84 - g.heat * 0.44) * (has(g, "slow") ? 1.3 : 1);
     g.count++;
     spawn(golden ? "golden puff" : hot ? "pepper" : "snack");
+  }
+  const power = duePower(g, POWERS, g.random);
+  if (power) {
+    g.drops.push({ x: 70 + g.random() * (WIDTH - 140), y: 40, vx: 0, vy: 60, kind: 3, spin: 0, a: 0, power });
+    spawn(power.name.toLowerCase());
+  }
+  // Hot oil: a red light for over a second, then a splash straight down.
+  if (twist(g, "oil") && g.t >= g.nextSplash) {
+    g.nextSplash = g.t + 0.2;
+    if (dodgeable(g, g.x, g.t + 1.3)) {
+      g.splash = { x: g.x, at: g.t + 1.3 };
+      g.dangers.push({ ...g.splash });
+      g.nextSplash = g.t + 4.200 - g.heat;
+      spawn("hot oil");
+      sound.error();
+    }
+  }
+  if (g.splash.at > g.t - dt && g.splash.at <= g.t) {
+    fx.burst(g.splash.x, TRAY_Y, { count: 22, colors: ["#ffcf33", "#ff8a1a", "#fff3b0"], speed: 240, size: 4, gravity: 500 });
+    sound.whoosh();
+    if (Math.abs(g.splash.x - g.x) < HALF + OIL - 10) burn(g, fx, g.splash.x, TRAY_Y - 10, "Hot oil!");
   }
 
   for (let i = g.drops.length - 1; i >= 0; i--) {
@@ -89,25 +178,14 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
     d.vy = Math.min(top, d.vy + 520 * dt);
     const prev = d.y;
     d.y += d.vy * dt;
-    d.x = clamp(d.x + d.vx * dt, 20, WIDTH - 20);
+    d.x = clamp(d.x + (d.vx + g.wind) * dt, 20, WIDTH - 20);
     d.a += d.spin * dt;
     const lip = TRAY_Y - 10 - Math.min(g.pile, 6) * 3;
-    if (prev < lip && d.y >= lip && Math.abs(d.x - g.x) <= HALF + 10) {
+    if (prev < lip && d.y >= lip && Math.abs(d.x - g.x) <= (d.kind === 1 ? HOT : g.half + 10)) {
       g.drops.splice(i, 1);
-      if (d.kind === 1) {
-        g.lives--;
-        g.streak = 0;
-        g.combo = 1;
-        g.hurt = 0.5;
-        fx.burst(d.x, lip, { count: 18, colors: ["#e2261b", "#ff8a6b", "#2f8f3a"], speed: 220, shape: "square", size: 3 });
-        if (g.pile) fx.burst(g.x, TRAY_Y - 10, { count: g.pile * 4, colors: ["#e9a23f", "#a65616"], speed: 260, size: 5, gravity: 600 });
-        g.pile = 0;
-        fx.shake(10, 0.35);
-        fx.flash("#ff3b2f", 0.32);
-        fx.pop("Pepper!", d.x, lip - 30, "#ff8a6b", 26);
-        sound.hit();
-        buzz([40, 30, 40]);
-      } else {
+      if (d.kind === 1) burn(g, fx, d.x, lip, "Pepper!");
+      else if (d.power) pickUp(g, d.power, fx, d.x, lip);
+      else {
         g.streak++;
         g.caught++;
         const combo = Math.min(5, 1 + Math.floor(g.streak / 4));
@@ -138,7 +216,7 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
       g.drops.splice(i, 1);
       if (d.kind === 1) {
         g.score += 2;
-      } else {
+      } else if (d.kind !== 3) {
         if (g.streak >= 4) fx.pop("Streak lost", d.x, TRAY_Y - 10, "#ffb4a2", 18);
         g.streak = 0;
         g.combo = 1;
@@ -147,9 +225,8 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
       }
     }
   }
-  g.detail = g.lives + " chances · " + g.caught + " caught · streak " + g.streak;
-  if (g.lives <= 0) g.over = g.caught + " " + SUBJECT.toLowerCase() + " served before closing.";
-  else if (g.t >= ROUND) g.over = "Closing bell · " + g.caught + " " + SUBJECT.toLowerCase() + " served.";
+  g.detail = STAGES[g.stage % STAGES.length].name + " · " + g.lives + " chances · " + g.caught + " caught · streak " + g.streak;
+  if (g.lives <= 0) g.over = g.caught + " " + SUBJECT.toLowerCase() + " caught before closing.";
   if (g.over) fx.burst(g.x, TRAY_Y - 20, { count: 24, colors: ["#ffd36b", "#fff4df"], speed: 240, shape: "confetti", size: 4 });
 }
 
@@ -271,15 +348,20 @@ function tray(ctx: CanvasRenderingContext2D, g: G, accent: string) {
   ctx.translate(g.x, TRAY_Y);
   ctx.rotate(g.tilt);
   ctx.fillStyle = accent;
-  ctx.beginPath(); ctx.ellipse(0, 6, HALF + 12, 15, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 6, g.half + 12, 15, 0, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = g.hurt > 0 && Math.floor(g.hurt * 20) % 2 ? "#ffb4a2" : "#fff4df";
-  ctx.beginPath(); ctx.ellipse(0, 2, HALF + 2, 10, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(0, 2, g.half + 2, 10, 0, 0, Math.PI * 2); ctx.fill();
   ctx.strokeStyle = "#2f7f8c";
   ctx.lineWidth = 2;
   ctx.setLineDash([5, 4]);
-  ctx.beginPath(); ctx.ellipse(0, 2, HALF - 6, 7, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(0, 2, g.half - 6, 7, 0, 0, Math.PI * 2); ctx.stroke();
   ctx.setLineDash([]);
   for (let i = 0; i < Math.min(g.pile, 6); i++) puff(ctx, PILE[i][0], PILE[i][1] - 8, 13, i * 2.1);
+  if (has(g, "guard")) {
+    ctx.strokeStyle = "#8ab4ff";
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(0, 10, g.half + 12, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -314,7 +396,34 @@ export function draw(ctx: CanvasRenderingContext2D, g: G, accent: string, clock:
     puff(ctx, 200, 280 + Math.sin(clock * 2 + 1) * 8, 18, clock + 1, true);
     pepper(ctx, 270, 360 + Math.sin(clock * 2 + 2) * 8, Math.sin(clock) * 0.4, clock);
   }
+  if (g.look === "wind") {
+    ctx.strokeStyle = "rgba(190,225,255,.4)";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < 34; i++) {
+      const x = (i * 83 + clock * g.wind * 3 + 3600) % WIDTH, y = (i * 137 + clock * 700) % 660;
+      ctx.moveTo(x, y); ctx.lineTo(x + g.wind * 0.16, y + 18);
+    }
+    ctx.stroke();
+  }
+  const dark = g.twists.includes("dark") ? Math.min(1, g.stageAge / 3) : 0;
+  if (dark) {
+    const night = ctx.createRadialGradient(g.x, 560, 110, g.x, 560, 420);
+    night.addColorStop(0, "rgba(8,3,10,0)");
+    night.addColorStop(1, "rgba(8,3,10," + 0.9 * dark + ")");
+    ctx.fillStyle = night;
+    ctx.fillRect(0, 0, WIDTH, HEIGHT);
+  }
+  const wait = g.splash.at - g.t;
+  if (wait > 0 && g.splash.at > 0) {
+    ctx.fillStyle = "rgba(255,60,40," + (0.16 + 0.12 * Math.sin(clock * 12)) + ")";
+    ctx.fillRect(g.splash.x - OIL, 0, OIL * 2, 664);
+    glow(ctx, g.splash.x, 70, 60, "#ff3b2f", 0.9);
+    ctx.fillStyle = "#ffcf33";
+    ctx.beginPath(); ctx.arc(g.splash.x, 70 + Math.max(0, 0.35 - wait) * 1500, 13, 0, Math.PI * 2); ctx.fill();
+  }
   for (const d of g.drops) {
+    if (d.power) { drawPower(ctx, d.power, d.x, d.y, clock); continue; }
     shadow(ctx, d.x, 690, 10 + (d.y / TRAY_Y) * 6, 3, 0.08 + (d.y / TRAY_Y) * 0.18);
     if (d.kind === 1) pepper(ctx, d.x, d.y, d.a, clock);
     else {
@@ -327,6 +436,7 @@ export function draw(ctx: CanvasRenderingContext2D, g: G, accent: string, clock:
     ctx.fillStyle = "rgba(255,211,107," + (0.25 + 0.1 * Math.sin(clock * 8)) + ")";
     ctx.fillRect(0, 728, (WIDTH * Math.min(g.streak % 4, 4)) / 4, 12);
   }
+  drawBanner(ctx, g, WIDTH);
 }
 `;
 
@@ -335,11 +445,17 @@ export const catchAndDodge = createGame({
   name: "Tray Catch", tagline: "Keep the puff-puff coming and the peppers off your tray.",
   place: "Hostel canteen · Night shift", subject: {
     label: "Snack to catch", value: "Puff-puff",
-    prompt: "Edit only SUBJECT to name the fried snack in the round. Keep the separate pepper hazard and use a short name.",
+    prompt: "Edit only SUBJECT to name the fried snack in the round. Keep the separate pepper hazard, the stages and the power-ups, and use a short name.",
   },
   how: ["Drag the tray or hold Left and Right to slide it along the counter.",
     "Catch the snacks. Every four in a row raises your combo, up to ×5. Golden puffs are worth five.",
-    "Dodge the peppers: three on the tray closes the canteen. Seven on the tray serves an order."],
+    "Dodge the peppers: three on the tray closes the canteen. The canteen never shuts: each new shift brings a surprise and gives one chance back."],
+  endless: true,
+  powerUps: [
+    { name: "Big tray", text: "makes your tray wider for 10 seconds. Peppers don't get any closer." },
+    { name: "Slow oil", text: "slows everything that falls for 8 seconds." },
+    { name: "Pepper guard", text: "takes the next pepper or splash for you." },
+  ],
   art: {
     colors: ["#2a1216", "#fff4df", "#2a1216", "#7a3b45", "#ffc24b"],
     font: '"Cooper Black", "Bookman Old Style", Georgia, serif',

@@ -42,6 +42,8 @@ body:has(#gb-bar-off:not(:checked)) .daily, body:has([data-goodbuild-preview-not
 .hud-score b { display: block; font: 900 1.55rem/1.05 var(--heading); font-variant-numeric: tabular-nums; }
 .hud-chips { display: flex; gap: 6px; flex-wrap: wrap; align-self: center; min-width: 0; }
 .chip { padding: 5px 10px; border-radius: 999px; background: var(--glass); color: var(--paper); font: 800 .78rem/1.2 system-ui, sans-serif; white-space: nowrap; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.power { display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px 4px 4px; font-variant-numeric: tabular-nums; }
+.power svg { padding: 3px; border-radius: 50%; width: 22px; height: 22px; }
 .hud-buttons { margin-left: auto; display: flex; gap: 8px; }
 .hud-buttons button { display: grid; place-items: center; width: 46px; height: 46px; padding: 0; border: 0; border-radius: 50%; background: var(--glass); color: var(--paper); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); box-shadow: 0 6px 18px rgba(0,0,0,.25); }
 .status { position: absolute; z-index: 5; left: 0; right: 0; top: calc(max(10px, env(safe-area-inset-top)) + 58px); margin: 0; text-align: center; pointer-events: none; }

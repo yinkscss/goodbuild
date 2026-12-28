@@ -199,13 +199,16 @@ function readAccent() {
   return root ? getComputedStyle(root).getPropertyValue("--signal").trim() || "#ffd179" : "#ffd179";
 }
 
+type View = { score: number; detail: string; chips: string; powers: { id: string; name: string; color: string; icon: string; left: string }[] };
+const FIRST: View = { score: 0, detail: HOW[0], chips: "", powers: [] };
+
 export default function App() {
   const session = useSession(song);
   const run = useRef<ReturnType<typeof fresh>>(fresh());
   const fx = useRef(new Fx());
   const accent = useRef("#ffd179");
   const idle = useRef(0);
-  const [view, setView] = useState({ score: 0, detail: HOW[0], chips: "" });
+  const [view, setView] = useState<View>(FIRST);
   const shown = useRef(view);
 
   useEffect(() => { accent.current = readAccent(); }, []);
@@ -214,7 +217,7 @@ export default function App() {
     run.current = fresh();
     fx.current.reset();
     accent.current = readAccent();
-    shown.current = { score: 0, detail: HOW[0], chips: "" };
+    shown.current = FIRST;
     setView(shown.current);
     session.start();
   }
@@ -227,8 +230,12 @@ export default function App() {
     fx.current.update(dt);
     const score = Math.floor(game.score);
     const chips = hud(game);
-    if (shown.current.score !== score || shown.current.detail !== game.detail || shown.current.chips !== chips) {
-      shown.current = { score, detail: game.detail, chips };
+    // Whole seconds only, so a power-up redraws its chip once a second, not every frame.
+    const powers = game.powers.map(({ id, name, color, icon, left }) => ({ id, name, color, icon, left: left === Infinity ? "" : String(Math.ceil(left)) }));
+    const before = shown.current;
+    const same = before.powers.length === powers.length && powers.every((p, i) => p.id === before.powers[i].id && p.left === before.powers[i].left);
+    if (before.score !== score || before.detail !== game.detail || before.chips !== chips || !same) {
+      shown.current = { score, detail: game.detail, chips, powers: same ? before.powers : powers };
       setView(shown.current);
     }
     probe(score, game.x, game.y, game.speed);
@@ -248,7 +255,13 @@ export default function App() {
 
   const aspect = (WIDTH / HEIGHT).toFixed(4);
   return <Chrome session={session} start={start} score={view.score} status={view.detail} arcade
-    hud={view.chips ? <span className="chip">{view.chips}</span> : null}
+    hud={<>
+      {view.chips && <span className="chip">{view.chips}</span>}
+      {view.powers.map((p) => <span key={p.id} className="chip power" title={p.name}>
+        <svg viewBox="0 0 24 24" width="16" height="16" style={{ background: p.color }} aria-hidden><path d={p.icon} fill="#fff" fillRule="evenodd" /></svg>
+        <span className="sr-only">{p.name}</span>{p.left && p.left + "s"}
+      </span>)}
+    </>}
     abandon={() => session.finish(view.score, "Run ended · " + view.detail)}>
     <GameCanvas width={WIDTH} height={HEIGHT} label={GAME_NAME} controls={[]} maxHeight="100svh"
       className="screen" style={{ maxWidth: "min(100vw, calc(100svh * " + aspect + "))" }}
