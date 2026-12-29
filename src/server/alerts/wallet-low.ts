@@ -13,7 +13,7 @@ import { walletAlerts } from "@/server/db/settings-schema";
 
 type Env = Record<string, string | undefined>;
 export const ALERT_EVERY_MS = 6 * 3_600_000;
-export type WalletName = "gas" | "rewards";
+export type WalletName = "gas" | "rewards" | "ai_credits";
 /** Sends one message. A `false` (what `sendTelegram` returns when it could not deliver) or a throw counts as not sent. */
 export type SendAlert = (text: string) => Promise<boolean | void>;
 
@@ -80,3 +80,7 @@ export const checkGasWallet = (db: Db, address: Address, balanceWei: bigint, sen
 
 export const checkRewardsWallet = (db: Db, address: Address, b: { celoWei: bigint; gdWei: bigint }, send: SendAlert, env: Env = process.env, now?: Date) =>
   alertWalletLow(db, { wallet: "rewards", low: b.gdWei < rewardsLowGdWei(env) || b.celoWei < rewardsLowCeloWei(), message: rewardsLowMessage(address, b, env), send, now });
+
+/** The AI credits bought with G$ (D281). Builds don't stop when they run out, they go back to DeepSeek, so this is a reminder. */
+export const checkAiCredits = (db: Db, availableUsd: number, lineUsd: number, send: SendAlert, now?: Date) =>
+  alertWalletLow(db, { wallet: "ai_credits", low: availableUsd < lineUsd, message: `GoodBuild: AI credits are low, $${availableUsd.toFixed(2)} left. Add more with G$ at /hackathon/admin/ai-credits. Builds use DeepSeek when they run out.`, send, now });

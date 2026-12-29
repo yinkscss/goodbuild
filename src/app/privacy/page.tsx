@@ -14,7 +14,7 @@ export default function PrivacyPage() {
       </ul>
       <h2>Who else sees it</h2>
       <ul>
-        <li>AI providers (Anthropic and DeepSeek) receive your prompts, files and code to build your app.</li>
+        <li>AI providers (Anthropic, DeepSeek, and independent AI sellers we reach through AntSeed) receive your prompts, files and code to build your app.</li>
         <li>Magic handles email sign-in and your email wallet, so it receives your email address.</li>
         <li>WalletConnect, if you connect through it.</li>
         <li>GitHub, if you connect it: we keep your GitHub username and an encrypted access token, and send an app&apos;s files to a public repository in your account. That repository is public, so anyone can read it. You can disconnect in Settings.</li>

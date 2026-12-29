@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { eq, sql } from "drizzle-orm";
 import sharp from "sharp";
-import { beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { FileChange, TurnEvent, TurnRecord } from "@/lib/turn-types";
 import { signInUser } from "@/server/auth/service";
@@ -11,7 +11,7 @@ import { claimJob, enqueueTurn, jobContext } from "@/server/jobs/jobs";
 import { createProjectFromPrompt } from "@/server/projects";
 
 import { scriptedModel, type ScriptedReply } from "./fake-model";
-import type { ModelClient, UserPart } from "./model";
+import { ProviderFundsError, type ModelClient, type UserPart } from "./model";
 import { MAX_REVIEW_ISSUES, parseReview, reviewFixMessage, reviewPrompt, worthReviewing } from "./review";
 import type { RunCheckOptions, RunCheckResult } from "./run-check";
 import { runTurn } from "./runner";
@@ -289,6 +289,55 @@ describe("the review after a crash", { timeout: 180_000 }, () => {
       expect((await db.select().from(usageEvents)).length, label).toBe(refUsage);
       // Every saved reply, the reviewer's included, was replayed and not asked for again.
       expect(second.requests.length, label).toBe(SCRIPT.length - logged);
+    }
+  });
+});
+
+describe("the review when DeepSeek is empty and AI credits carry the build (D281)", { timeout: 120_000 }, () => {
+  afterEach(() => vi.unstubAllEnvs());
+  /** Answers like the credits do, and refuses pictures like an empty DeepSeek account. */
+  const noPictures = (inner: ModelClient): ModelClient => ({
+    async *stream(req) {
+      if (Array.isArray(req.messages[0]?.content)) throw new ProviderFundsError("The AI provider account is out of funds (DeepSeek, 402)");
+      yield* inner.stream(req);
+    },
+  });
+
+  const on = () => {
+    vi.stubEnv("AI_CREDITS_BASE_URL", "http://gateway/v1");
+    vi.stubEnv("AI_CREDITS_API_KEY", "k");
+  };
+
+  it("finishes the build without the look", async () => {
+    on();
+    const record = await build(noPictures(scriptedModel(BUILD).client), { runCheck: fakeRunCheck().run });
+    expect(record.status).toBe("ready");
+    expect(record.review).toBeUndefined();
+    expect(record.log.some((l) => l.includes("DeepSeek has no balance for reading pictures"))).toBe(true);
+  });
+
+  it("still stops when there are no credits, so the build is held as before", async () => {
+    const outcome = await build(noPictures(scriptedModel(BUILD).client), { runCheck: fakeRunCheck().run }).then((r) => r.status, () => "threw");
+    expect(outcome).not.toBe("ready");
+  });
+
+  it("resumes at every save point to the same result: the skipped look keeps its place", async () => {
+    on();
+    const ref = await enqueueTurn(db, { projectId, userId, mode: "build", prompt: "Build the tip page" });
+    const refRun = await runJob(ref.id, noPictures(scriptedModel(BUILD).client));
+    // One saved answer per call, the skipped look's empty one included.
+    expect(await db.select().from(turnJobCalls).where(eq(turnJobCalls.jobId, ref.id))).toHaveLength(BUILD.length + 1);
+    for (let crashAfter = 1; crashAfter < refRun.saves; crashAfter++) {
+      db = await createTestDb();
+      userId = (await signInUser(db, { wallet: "0xabc", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } })).id;
+      projectId = (await createProjectFromPrompt(db, userId, { prompt: "A tip jar for our football club", network: "celo-sepolia" })).id;
+      const job = await enqueueTurn(db, { projectId, userId, mode: "build", prompt: "Build the tip page" });
+      await expect(runJob(job.id, noPictures(scriptedModel(BUILD).client), crashAfter)).rejects.toBeInstanceOf(LeaseLostError);
+      await db.update(turnJobs).set({ leaseExpiresAt: sql`now() - interval '1 second'` }).where(eq(turnJobs.id, job.id));
+      const logged = (await db.select().from(turnJobCalls).where(eq(turnJobCalls.jobId, job.id))).length;
+      const resumed = await runJob(job.id, noPictures(scriptedModel(BUILD.slice(logged)).client));
+      expect(resumed.record.status, `crash after save ${crashAfter}`).toBe("ready");
+      expect(resumed.record.review, `crash after save ${crashAfter}`).toBeUndefined();
     }
   });
 });

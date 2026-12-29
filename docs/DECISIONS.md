@@ -3224,6 +3224,17 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Older projects:** a test function with inputs used to be skipped and now runs, so an old project that has a failing one is stopped at its next mainnet deploy until it is fixed. What is already live is not touched.
 - **Not an audit**, and nothing may call it one. It finds untested behaviour, not a wrong idea.
 
+### D281. Builds can run on AI credits bought with G$, with DeepSeek behind them (29 Dec 2026; extends D11, D16)
+**Decided by:** owner ("integrate the good dollar AI credit stuff so we can just buy AI credits using $G easily instead of having to use DeepSeek and all"). **Design:** Claude.
+- **How it works:** GoodDollar has no AI service of its own to call. Its vault on Celo takes G$ and funds a wallet on AntSeed, a network of independent sellers of AI models. GoodBuild runs AntSeed's own gateway on its server, which holds that wallet and speaks DeepSeek's API.
+- **Why now:** D11 set this aside because it needed a wallet key per person. One wallet that belongs to GoodBuild avoids that. No user's key or G$ is involved, and D1 stands: we don't sell AI access. What people pay for a build is unchanged.
+- **Order:** the cheap model's text calls go to the credits first. A call that fails before saying anything moves to DeepSeek, and the next two minutes go straight there. One that breaks off halfway is repeated by the builder as before. Claude calls are unchanged.
+- **DeepSeek is still needed:** it reads pictures (whether AntSeed's sellers do is not known), answers for the helper bot, and catches failures. With DeepSeek empty and the credits working, builds carry on instead of pausing: the look at the finished page is skipped, and someone who uploaded a picture is told it couldn't be seen.
+- **Price:** the gateway is limited to one model, to prices that make a build call cheaper than at DeepSeek, to sellers with a trust score of 60 or more, and to 10 dollars a day. Usage is recorded under DeepSeek's name, so a seller's spelling of the model can't bill someone at the price for unknown models.
+- **Buying:** `/hackathon/admin/ai-credits`, admin wallets only, one signature. The amount is held inside AntSeed's limit for the wallet: over it, the G$ would be spent and no credits arrive. The payment is tried read-only first, one that Celo refuses is forgotten, and one whose page was closed is finished on the next visit.
+- **Who sees the text:** requests and app code go to independent sellers on AntSeed. The privacy page says so.
+- **Off until set up:** `deploy/setup-ai-credits.sh` on the server, then a first top-up. Before that, nothing changes.
+
 ### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
 **Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
 - **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.

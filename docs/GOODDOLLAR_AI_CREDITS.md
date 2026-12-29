@@ -2,6 +2,8 @@
 
 Researched 4 Nov 2026 by Grok Bot. Sources pinned to antseed-integration commit `e8c46a8` (3 Nov 2026). **UNVERIFIED** marks anything not confirmed from a source.
 
+**Update, 29 Dec 2026 (D281):** GoodBuild now has this built in, through AntSeed's gateway with one wallet of its own. The setup is in [DEPLOY.md](DEPLOY.md), under AI credits. Below is the 4 Nov research, kept as it was. Its line that only a local proxy exists is out of date: AntSeed now has a self-hosted gateway with API keys.
+
 ## 1. What it is and status
 - Users pay G$ on Celo; a Cloudflare Worker turns vault events into USD-denominated credits and funds an **AntSeed buyer deposit (USDC) on Base** ([README](https://github.com/GoodDollar/antseed-integration/blob/e8c46a8/README.md)).
 - AntSeed is a P2P AI network. Its local buyer proxy serves an **OpenAI- and Anthropic-compatible API** on `http://localhost:8377`, with no API keys ([AntSeed: Using the API](https://antseed.com/docs/guides/using-the-api)).
