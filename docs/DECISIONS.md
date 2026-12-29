@@ -3190,3 +3190,12 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Private stays private:** memory is kept per person and per chat, so a wallet or reward checked in private can't appear in the group. In private, "check again" reuses the wallet that person sent there, never for a friend's reward.
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
+
+### D282. `pnpm walk`: one command that uses the app like a person (29 Dec 2026)
+**Decided by:** owner ("Yes, build it", asked whether to build one command that opens the app, goes through the main user paths and saves screenshots as proof).
+- **Why:** passing tests and a page that answers 200 have both been called "done" while the screen was broken. The walk opens the real, production-built app on a phone (360 px) and a laptop, taps and types, and after each step checks the screen and what the server saved.
+- **What it walks:** the public pages, wrong turns (a missing page, signed out, an empty form), typing an idea and signing in with a stand-in wallet, building, previewing and publishing an app, the 28-day build page, home, credits, deployments, settings, referrals and the hackathon.
+- **Free and safe:** its own server, an empty database made for the run, no keys (names in the `.env` files are blanked), and the scripted builder. The stand-in wallet refuses everything but signing in. `pnpm walk --live` only opens the live site's public pages, signed out.
+- **It can't go out of date quietly:** `src/walk/feature-map.test.ts` fails when a page is neither walked nor listed with a reason in `scripts/walk/paths.mjs`.
+- **Not a required check yet.** It runs on every pull request as its own job ("Walk the app") and keeps the pictures for a week, but it doesn't block a merge or a deploy until it has proved steady.
+- **What it can't prove** is printed in every report: email sign-in, real wallets, real AI builds, the GoodDollar face check, and anything that moves real money.

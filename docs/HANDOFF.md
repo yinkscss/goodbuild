@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## `pnpm walk` uses the app like a person (29 Dec 2026, D282, branch `claude/walk-check`)
+- `scripts/walk.mjs` (build, throwaway server, report), `scripts/walk/walker.mjs` (browser, stand-in wallet, the checks every step gets), `scripts/walk/paths.mjs` (the feature map: add a step here with a new screen), `src/walk/feature-map.test.ts` (fails when a page is missing from the map), `.github/workflows/walk.yml` (its own job, not required). `PGLITE_DIR` in `src/server/db/client.ts` lets it use its own database. No migration.
+- Report: `.data/walk/latest/report.html`. Options are at the top of `scripts/walk.mjs`. In an agent's sandbox the browser can't start, so run it outside.
+- **Not verified:** what each report lists under "What this doesn't prove". Sharing and remix (`/s/[code]`) aren't walked yet.
+
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.
