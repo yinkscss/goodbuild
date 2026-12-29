@@ -138,7 +138,7 @@ describe("daily-build pipeline", { timeout: 180_000 }, () => {
           expect(result.issues).toEqual([]);
           expect(menu).toEqual([]);
           expect(result.note).toMatch(/played \d+ rounds?/);
-          if (build.id === "brick-breaker") expect(result.note).toContain("a score was posted and shown on the board");
+          if (["brick-breaker", "catch-and-dodge", "lane-racer", "snake"].includes(build.id)) expect(result.note).toContain("a score was posted and shown on the board");
           console.info(build.id, result.note);
           expect(result.acceptance).toEqual(build.acceptance.map(({ name, needs }) => ({ name, needs, status: "pass" })));
         } finally {
