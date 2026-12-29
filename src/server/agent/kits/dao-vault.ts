@@ -90,7 +90,7 @@ export function exploitTests(files: Record<string, string>): ExploitTest[] {
   for (const [file, raw] of Object.entries(files)) {
     if (!isTestFile(file) || !file.endsWith(".sol")) continue;
     const content = stripSolidity(raw);
-    for (const m of content.matchAll(/function\s+(testExploit\w*)\s*\(\s*\)([^{;]*)\{/g)) {
+    for (const m of content.matchAll(/function\s+(testExploit\w*)\s*\([^)]*\)([^{;]*)\{/g)) {
       if (!/\b(public|external)\b/.test(m[2])) continue;
       out.push({ file, name: m[1], body: bodyAt(content, m.index ?? 0) });
     }

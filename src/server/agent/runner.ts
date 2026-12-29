@@ -32,7 +32,8 @@ import { SPEC_PATH, readSpec, specRequest, type AppSpec } from "./spec";
 import { TEMPLATE_REFUSAL, goodBuildContextFile, isTemplatePath, templateFiles, templatesBrief, templatesFor, type ContractTemplate } from "./contract-templates";
 import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
-import { fixContext, reviewFixContext } from "./focused";
+import { fixContext, reviewFixContext, testFixContext } from "./focused";
+import { lostTests, strengthMessage, testStrength, weakSpots } from "./test-strength";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
 import { decideFunding } from "@/server/credits/cap";
@@ -84,6 +85,8 @@ export interface TurnDeps {
   typeCheckMode?: TypeCheckMode;
   /** The builder looks at screenshots of the finished page and fixes what it sees (D87). Default: on (D162). Needs the run check. */
   review?: boolean;
+  /** Measure the contract tests and add what they miss (D280). On unless CONTRACT_TEST_STRENGTH=off. */
+  testStrength?: boolean;
   /** Uploaded assets (default: the DB store). */
   assets?: AssetStore;
   /** The background job running this turn (P18). Without one the turn runs directly (tests). */
@@ -189,6 +192,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     return result;
   } : undefined;
   // The review runs wherever the run check does (D162): on DeepSeek it is cheap, and there is no setting.
+  const strengthOn = deps.testStrength ?? process.env.CONTRACT_TEST_STRENGTH !== "off";
   const reviewOn = (deps.review ?? true) && Boolean(openWith);
   const typesMode = deps.typeCheckMode ?? (deps.typeCheck ? "fix" : typeCheckMode());
   /** "fix" (D162): type errors block until one fix attempt has had them, then they are notes and never block. */
@@ -838,7 +842,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           return `Compiled ${compiled.contracts.map((c) => c.name).join(", ")} with no errors. There are no tests yet: write contracts/test/<Name>.t.sol (read_guide "contract-tests"), then run_tests.`;
         }
         stopIfRequested();
-        const { results, issues } = await runContractTests(compiled);
+        const { results, issues, untested } = await runContractTests(compiled);
         if (!results.length) return `The tests didn't run:\n${formatIssues(issues)}`;
         const wanted = filter.trim().toLowerCase();
         const shown = wanted ? results.filter((r) => `${r.contract}.${r.test}`.toLowerCase().includes(wanted)) : results;
@@ -846,7 +850,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         log(`· run_tests${wanted ? ` "${filter.trim()}"` : ""}: ${passed} of ${shown.length} passed`);
         const lines = shown.map((r) => `${r.ok ? "pass" : "FAIL"} ${r.contract}.${r.test}${r.ok ? "" : `: ${r.reason ?? "reverted"}`}`);
         const advice = passed < shown.length ? " Fix the contract when it misbehaves; change a test only when its expectation is wrong, and never delete or weaken a check to pass." : "";
-        return `${passed} of ${shown.length} tests passed${wanted && shown.length !== results.length ? ` (${results.length} in all)` : ""}.${advice}\n${lines.join("\n")}`;
+        // D280: said once the tests pass, so a failing test is always the first thing to fix.
+        const gaps = !wanted && passed === shown.length && untested?.length ? `\nNo passing test calls these successfully yet, so add one for each: ${untested.flatMap((u) => u.functions.map((f) => `${u.contract}.${f}`)).join(", ")}.` : "";
+        return `${passed} of ${shown.length} tests passed${wanted && shown.length !== results.length ? ` (${results.length} in all)` : ""}.${advice}\n${lines.join("\n")}${gaps}`;
       } finally {
         checkMs += Date.now() - started;
       }
@@ -1274,6 +1280,59 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
             log(untouched ? "· review: the builder changed nothing" : "! review: the fixes broke a check, so the page was left as it was");
             step({ id: "review:fix", label: "Fixing what it saw", detail: untouched ? "nothing was changed" : "left as it was: the fixes broke a check", status: "done" });
           }
+        }
+      }
+    }
+    // How good are the contract tests? (D280) The model that wrote the contract wrote them too, so measure: which functions
+    // did no passing test call, and which deliberate mistakes did none notice? What they miss goes to the build model for one
+    // pass, kept only if the checks still pass. It comes after the review, so a turn saved before D280 still lines up.
+    const contractChanged = ws.netChanges().some((c) => c.op !== "delete" && c.path.startsWith("contracts/") && c.path.endsWith(".sol"));
+    const testsMatter = contractOptions.mainnet === true || Object.keys(ws.files).some((p) => p.startsWith("contracts/") && isTestFile(p));
+    if (v2 && strengthOn && report.ok && contractChanged && testsMatter && calls < limits.maxCalls - 4 && !budgetStopped && record.chargedMicro - fixStartMicro < FIX_BUDGET_MICRO && !atFreeCeiling()) {
+      stopIfRequested();
+      const label = "Checking how good the contract tests are";
+      step({ id: "strength", label, status: "running" });
+      const found = await testStrength(ws.files, contractOptions);
+      const missed = weakSpots(found);
+      if (!missed) {
+        log(found.measured ? `✓ contract tests: every function is tested${found.tried ? `, and they caught all ${plural(found.tried, "deliberate mistake")}` : ""}` : "· contract tests: couldn't be measured, nothing changed");
+        step({ id: "strength", label, detail: found.measured ? "nothing is missing" : "skipped", status: "done" });
+      } else {
+        for (const u of found.untested) log(`! contract tests: nothing tests ${u.functions.map((f) => `${u.contract}.${f}`).join(", ")}`);
+        for (const m of found.survived) log(`! contract tests: nothing noticed when ${m.what} (${m.file.split("/").pop()}:${m.line})`);
+        step({ id: "strength", label, detail: `${plural(missed, "gap")} found`, status: "done" });
+        step({ id: "strength:fix", label: "Adding the missing contract tests", status: "running" });
+        const before = { ...ws.files };
+        const beforeKey = filesKey(before);
+        const verifiedBefore = { runtimeRan, deliveryVerified, walletChecked, lastAcceptance };
+        const goBack = () => {
+          for (const path of Object.keys(ws.files)) delete ws.files[path];
+          Object.assign(ws.files, before);
+          ({ runtimeRan, deliveryVerified, walletChecked, lastAcceptance } = verifiedBefore);
+          checked = undefined;
+        };
+        stage = "contract tests";
+        stepParent = "strength:fix";
+        let after: CheckReport;
+        let untouched: boolean;
+        try {
+          await focused(testFixContext({ request: setup.request, message: strengthMessage(found), files: ws.files }), () => phase(TIER_FOR.build, true, { maxRounds: FIX_MAX_ROUNDS }));
+          keepTheme();
+          untouched = filesKey(ws.files) === beforeKey;
+          after = untouched ? report : await checkNow("strength");
+        } finally {
+          stepParent = undefined;
+        }
+        // A test that was there and is gone is a weaker project, however green it is.
+        const lost = untouched ? [] : lostTests(before, ws.files);
+        if (!untouched && after.ok && !lost.length) {
+          report = after;
+          log("✓ contract tests: the missing ones were added, and every check still passes");
+          step({ id: "strength:fix", label: "Adding the missing contract tests", detail: "added, and they all pass", status: "done" });
+        } else {
+          goBack();
+          log(untouched ? "· contract tests: the builder changed nothing" : `! contract tests: ${lost.length ? `the builder removed ${lost.slice(0, 3).join(", ")}` : "the new ones didn't pass"}, so the files were left as they were`);
+          step({ id: "strength:fix", label: "Adding the missing contract tests", detail: untouched ? "nothing was changed" : "left as it was: the new tests didn't pass", status: "done" });
         }
       }
     }
@@ -1749,7 +1808,7 @@ function stringArg(call: ToolCall, name: string): string {
 
 function contractsPhaseMessage(spec: AppSpec, templates: ContractTemplate[]): string {
   const brief = templatesBrief(templates);
-  return `CONTRACTS. Write the contracts in the spec, and nothing else yet: contracts/<Name>.sol for each; contracts/test/<Name>.t.sol for each one that holds, moves, sells or swaps value (read_guide "contract-tests"), with a test for every invariant; and contracts/deploy.json. Then run_tests, and fix until every test passes. Fix the contract when it misbehaves; change a test only when its expectation is wrong. When they pass, stop with a one-line note: another model writes the front end next, from the spec and the compiled ABI.
+  return `CONTRACTS. Write the contracts in the spec, and nothing else yet: contracts/<Name>.sol for each; contracts/test/<Name>.t.sol for each one that holds, moves, sells or swaps value (read_guide "contract-tests"), with a test for every invariant, a test for every function people can call, and a fuzz test (one that takes an amount) for the money going in and out; and contracts/deploy.json. Then run_tests, and fix until every test passes. Fix the contract when it misbehaves; change a test only when its expectation is wrong. When they pass, stop with a one-line note: another model writes the front end next, from the spec and the compiled ABI.
 
 ${brief ? `\n${brief}\n` : ""}
 Contracts in the spec:

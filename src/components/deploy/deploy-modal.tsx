@@ -232,6 +232,7 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
   const notReady = error.code === "upgradeable_not_ready";
   const review = error.code === "needs_owner_review";
   const exploitTests = error.code === "exploit_tests_failed";
+  const ownTests = error.code === "tests_failed";
   const atRisk = error.code === "money_at_risk";
   // Waiting on the network, not a failure: nothing was lost, and Try again is the whole fix.
   const waiting = error.kind === "not_saved" || error.kind === "timeout";
@@ -320,6 +321,15 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
                 Ask the builder to fix it
               </Button>
             )}
+            {ownTests && (
+              <Button
+                variant="chipSelected"
+                size="chip"
+                onClick={() => onFix(`${DEPLOY_STOPPED_LEAD} because the contract's own tests fail:\n${error.logs.join("\n")}\nFix the contract when it misbehaves; change a test only when its expectation is wrong, and never delete or weaken one to pass.`)}
+              >
+                Ask the builder to fix it
+              </Button>
+            )}
             {exploitTests && (
               <Button
                 variant="chipSelected"
@@ -329,7 +339,7 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
                 Ask the builder to fix them
               </Button>
             )}
-            {!opcode && !fromBuilder && !refused && !notReady && !exploitTests && !atRisk && (
+            {!opcode && !fromBuilder && !refused && !notReady && !exploitTests && !ownTests && !atRisk && (
               <Button variant="chipSelected" size="chip" onClick={() => (error.at === "prepare" ? void deploy.prepare(state.evmVersion) : deploy.retry())}>
                 Try again
               </Button>

@@ -1,0 +1,165 @@
+// @vitest-environment node
+import { describe, expect, it } from "vitest";
+
+import { checkContracts } from "./checks";
+import { runContractTests } from "./contract-tests";
+import { exploitTests } from "./kits/dao-vault";
+import { pickMutants, strengthMessage, testStrength, weakSpots } from "./test-strength";
+
+const HEAD = `// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+`;
+
+/** Savings with a lock: G$ in, G$ out after 30 days, and an owner who can pause it. */
+const LOCKER = `${HEAD}
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
+contract Locker is Ownable {
+    using SafeERC20 for IERC20;
+    IERC20 public immutable gd;
+    bool public paused;
+    mapping(address => uint256) public saved;
+    mapping(address => uint256) public unlocksAt;
+    error Locked();
+    error Paused();
+    error Nothing();
+    // “curly” quotes: solc counts bytes, so a mistake must still land in the right place.
+    constructor(IERC20 token) Ownable(msg.sender) { gd = token; }
+    function setPaused(bool on) external onlyOwner { paused = on; }
+    function save(uint256 amount) external {
+        if (paused) revert Paused();
+        saved[msg.sender] += amount;
+        unlocksAt[msg.sender] = block.timestamp + 30 days;
+        gd.safeTransferFrom(msg.sender, address(this), amount);
+    }
+    function take() external {
+        uint256 amount = saved[msg.sender];
+        if (amount == 0) revert Nothing();
+        if (block.timestamp < unlocksAt[msg.sender]) revert Locked();
+        saved[msg.sender] = 0;
+        gd.safeTransfer(msg.sender, amount);
+    }
+}
+`;
+
+const lockerTest = (body: string) => `${HEAD}
+import {Test, Actor} from "@goodbuild/Test.sol";
+import {MockGoodDollar} from "@goodbuild/MockGoodDollar.sol";
+import {Locker} from "../Locker.sol";
+contract LockerTest is Test {
+    MockGoodDollar gd;
+    Locker locker;
+    Actor alice;
+    function setUp() public {
+        gd = new MockGoodDollar();
+        locker = new Locker(gd);
+        alice = newActor();
+        gd.mint(address(alice), 1_000e18);
+        alice.exec(address(gd), abi.encodeCall(gd.approve, (address(locker), type(uint256).max)));
+    }
+    function save(uint256 amount) internal { alice.exec(address(locker), abi.encodeCall(locker.save, (amount))); }
+${body}
+}
+`;
+
+const WEAK = lockerTest(`
+    function testSave() public { save(5e18); assertGt(gd.balanceOf(address(locker)), 0, "saved"); }
+`);
+
+const STRONG = lockerTest(`
+    function testSavesAnyAmount(uint256 amount) public {
+        amount = bound(amount, 1, 1_000e18);
+        save(amount);
+        assertEq(locker.saved(address(alice)), amount, "recorded");
+    }
+    function testTakeAfterTheLock() public {
+        save(5e18);
+        expectRevert(alice, address(locker), abi.encodeCall(locker.take, ()), "locked at first");
+        warp(30 days);
+        alice.exec(address(locker), abi.encodeCall(locker.take, ()));
+        assertEq(gd.balanceOf(address(alice)), 1_000e18, "all of it back");
+        expectRevertNothing();
+    }
+    function expectRevertNothing() internal {
+        (bool ok, bytes memory why) = address(alice).call(abi.encodeCall(alice.exec, (address(locker), abi.encodeCall(locker.take, ()))));
+        assertTrue(!ok && bytes4(why) == Locker.Nothing.selector, "nothing left");
+    }
+    function testOnlyTheOwnerPauses() public {
+        expectRevert(alice, address(locker), abi.encodeCall(locker.setPaused, (true)), "a stranger can't pause");
+        locker.setPaused(true);
+        expectRevert(alice, address(locker), abi.encodeCall(locker.save, (1)), "paused");
+    }
+`);
+
+const project = (test: string) => ({ "contracts/Locker.sol": LOCKER, "contracts/test/Locker.t.sol": test });
+
+async function run(test: string, name = "Extra") {
+  const report = await checkContracts({ [`contracts/test/${name}.t.sol`]: `${HEAD}import {Test} from "@goodbuild/Test.sol";\ncontract ${name}Test is Test {${test}}` });
+  expect(report.errors).toEqual([]);
+  return runContractTests(report);
+}
+
+describe("fuzz tests and the clock (D280)", { timeout: 60_000 }, () => {
+  it("run a test with parameters many times, and say which value broke it, the same way every time", async () => {
+    const body = `function testSmall(uint256 amount, address who) public pure { who; assertTrue(amount < 1000, "too big"); }`;
+    const [a, b] = await Promise.all([run(body), run(body)]);
+    expect(a.results).toEqual(b.results);
+    expect(a.results[0]).toMatchObject({ test: "testSmall", ok: false });
+    expect(a.results[0].reason).toMatch(/AssertionFailed\(too big\) \(with amount = \d+, who = "0x/);
+  });
+
+  it("make values of every kind", async () => {
+    const { results } = await run(`
+      struct Item { uint8 kind; string name; int16 delta; }
+      function testKinds(bool a, bytes32 b, bytes calldata c, string calldata d, int256 e, uint8[] calldata f, Item calldata g, address[2] calldata h) public pure { a; b; c; d; e; f; g; h; }`);
+    expect(results).toEqual([expect.objectContaining({ ok: true, runs: 24 })]);
+  });
+
+  it("bound keeps a value in range, and warp moves the time for that test only", async () => {
+    const { results } = await run(`
+      function testBound(uint256 v, uint256 max) public pure { uint256 b = bound(v, 5, bound(max, 5, type(uint256).max)); assertGe(b, 5, "low"); }
+      function testWarp() public { uint256 t = block.timestamp; uint256 n = block.number; warp(3 days); assertEq(block.timestamp, t + 3 days, "time"); assertEq(block.number, n + 3 days, "blocks"); }
+      function testClockIsBack() public view { assertEq(block.timestamp, 1_750_000_000, "reset"); }`);
+    expect(results.filter((r) => !r.ok)).toEqual([]);
+  });
+
+  it("an exploit test may take parameters", () => {
+    const body = "contract T { function testExploitUnauthorized(address who) public { assertEq(a, who, \"x\"); } }";
+    expect(exploitTests({ "contracts/test/A.t.sol": body }).map((t) => t.name)).toEqual(["testExploitUnauthorized"]);
+  });
+});
+
+describe("how good the tests are (D280)", { timeout: 120_000 }, () => {
+  it("weak tests: names the functions nothing calls and the mistakes nothing notices", async () => {
+    const s = await testStrength(project(WEAK));
+    expect(s.measured).toBe(true);
+    expect(s.untested).toEqual([{ contract: "Locker", file: "contracts/Locker.sol", functions: ["setPaused", "take"] }]);
+    expect(s.tried).toBeGreaterThan(3);
+    expect(s.survived.map((m) => m.what)).toContain("the check `onlyOwner` was removed");
+    expect(weakSpots(s)).toBe(2 + s.survived.length);
+    expect(strengthMessage(s)).toMatch(/Locker\.sol:\d+ in setPaused: GoodBuild made a deliberate mistake/);
+  });
+
+  it("strong tests: nothing to say", async () => {
+    const s = await testStrength(project(STRONG));
+    expect(s).toMatchObject({ measured: true, untested: [], survived: [] });
+    expect(s.tried).toBeGreaterThan(3);
+  });
+
+  it("says nothing when a test fails: the ordinary fix comes first", async () => {
+    const s = await testStrength(project(WEAK.replace('(address(locker)), 0, "saved")', '(address(locker)), 9e18, "saved")')));
+    expect(s).toMatchObject({ measured: false, survived: [] });
+  });
+
+  it("puts each mistake where the code is, and picks the same ones every time", async () => {
+    const { runSolc } = await import("./checks");
+    const files = project(WEAK);
+    const { output } = await runSolc(files);
+    const picked = pickMutants(files, output.sources ?? {});
+    expect(picked).toEqual(pickMutants(files, output.sources ?? {}));
+    expect(picked[0].content).toContain("function setPaused(bool on) external  { paused = on; }");
+    expect(picked.some((m) => m.content.includes("saved[msg.sender] -= amount;"))).toBe(true);
+    expect(picked.every((m) => m.content.includes("Ownable(msg.sender) { gd = token; }"))).toBe(true);
+  });
+});
