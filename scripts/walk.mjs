@@ -107,7 +107,7 @@ function stop() {
   if (log) writeFileSync(path.join(out, "server.log"), log);
 }
 process.on("exit", stop);
-for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => process.exit(130));
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP", "SIGALRM"]) process.on(signal, () => process.exit(130));
 
 // Throwaway keys made for this run, one person per screen. They can sign in and nothing else.
 const people = Object.fromEntries(screens.map((s) => [s, privateKeyToAccount(generatePrivateKey())]));
