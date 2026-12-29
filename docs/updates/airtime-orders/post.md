@@ -1,7 +1,6 @@
 ---
 order: 40
 decisions: D271
-ai_art: no
 needs: airtime
 ---
 We follow every airtime order you make on GoodBuild until it is finished.

@@ -20,7 +20,6 @@ const meta = z
     /** Decisions it announces ("D261, D258"), or "none" for a tip. */
     decisions: z.string().regex(/^(none|D\d+(, D\d+)*)$/),
     /** The graphic has AI-made artwork, which X is told. */
-    ai_art: z.enum(["yes", "no"]),
     needs: z.enum(NEEDS).optional(),
     /** First and last day it may go out, in Lagos. */
     from: day.optional(),
@@ -33,7 +32,6 @@ export interface UpdatePost {
   text: string;
   order: number;
   decisions: string[];
-  aiArt: boolean;
   needs?: Need;
   from?: string;
   until?: string;
@@ -60,7 +58,7 @@ export function parsePost(id: string, raw: string): UpdatePost {
   const s = meta.parse(Object.fromEntries(pairs));
   const text = m[2].trim();
   if (!text || xLength(text) > LONG_LIMIT) throw new Error(`${id}: the words must be 1 to ${LONG_LIMIT} characters.`);
-  return { id, text, order: s.order, decisions: s.decisions === "none" ? [] : s.decisions.split(", "), aiArt: s.ai_art === "yes", needs: s.needs, from: s.from, until: s.until };
+  return { id, text, order: s.order, decisions: s.decisions === "none" ? [] : s.decisions.split(", "), needs: s.needs, from: s.from, until: s.until };
 }
 
 /** Every post, in the order they go out. Throws when one is broken, so a test catches it before a release. */

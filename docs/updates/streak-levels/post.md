@@ -1,7 +1,6 @@
 ---
 order: 20
 decisions: D264
-ai_art: yes
 needs: reward-bank
 ---
 Your GoodBuild streak now has levels. The longer you keep it, the bigger your part of the daily reward bank.

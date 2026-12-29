@@ -1,7 +1,6 @@
 ---
 order: 80
 decisions: D266
-ai_art: yes
 needs: github
 ---
 You built it. Now show people.

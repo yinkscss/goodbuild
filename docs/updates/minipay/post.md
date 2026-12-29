@@ -1,7 +1,6 @@
 ---
 order: 140
 decisions: none
-ai_art: yes
 ---
 Your next customer may already have MiniPay on their phone. You can build an app that works inside it.
 

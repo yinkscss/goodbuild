@@ -1,7 +1,6 @@
 ---
 order: 35
 decisions: D267
-ai_art: yes
 needs: top-levels
 ---
 Four new levels are open on GoodBuild for people who go past day 28.

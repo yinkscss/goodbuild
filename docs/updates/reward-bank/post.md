@@ -1,7 +1,6 @@
 ---
 order: 10
 decisions: D261, D258
-ai_art: yes
 needs: reward-bank
 ---
 Daily rewards on GoodBuild now come from one reward bank, and you see how much is in it before you build.

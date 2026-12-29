@@ -73,8 +73,10 @@ describe("what is on", () => {
 
 describe("reading a post", () => {
   it("refuses a setting it doesn't know, so a typo can't let one out early", () => {
-    expect(() => parsePost("x", "---\norder: 1\ndecisions: none\nai_art: no\nneed: airtime\n---\nHello")).toThrow();
-    expect(parsePost("x", "---\norder: 1\ndecisions: D1, D2\nai_art: no\nneeds: airtime\n---\nHello\n")).toMatchObject({ text: "Hello", decisions: ["D1", "D2"], needs: "airtime", aiArt: false });
+    expect(() => parsePost("x", "---\norder: 1\ndecisions: none\nneed: airtime\n---\nHello")).toThrow();
+    // Daniel's hard rule (29 Dec 2026): no post carries X's "Made with AI" label, so there is no setting for it.
+    expect(() => parsePost("x", "---\norder: 1\ndecisions: none\nai_art: yes\n---\nHello")).toThrow();
+    expect(parsePost("x", "---\norder: 1\ndecisions: D1, D2\nneeds: airtime\n---\nHello\n")).toMatchObject({ text: "Hello", decisions: ["D1", "D2"], needs: "airtime" });
   });
   it("counts naira signs and emoji as two", () => expect(xLength("₦5 é 👍")).toBe(8));
   it("never reads outside the folder", () => expect(readGraphic("../../public/brand")).toBeNull());

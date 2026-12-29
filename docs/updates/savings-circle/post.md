@@ -1,7 +1,6 @@
 ---
 order: 110
 decisions: none
-ai_art: yes
 ---
 Ajo. Esusu. Adashe. We have saved together for generations, and it runs on trust in one person.
 

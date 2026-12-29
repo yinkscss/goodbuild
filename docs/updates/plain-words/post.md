@@ -1,7 +1,6 @@
 ---
 order: 100
 decisions: none
-ai_art: no
 ---
 You don't need to know how to code to build an app. You need to be able to say what you want.
 

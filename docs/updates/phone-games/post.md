@@ -1,7 +1,6 @@
 ---
 order: 120
 decisions: none
-ai_art: yes
 ---
 You can build a 3D game on GoodBuild by describing it.
 

@@ -1,7 +1,6 @@
 ---
 order: 37
 decisions: D259
-ai_art: yes
 needs: grow-days
 ---
 Some days on the GoodBuild challenge are about bringing people to your app. We call them Grow days: days 6, 13, 20 and 27.

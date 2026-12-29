@@ -1,7 +1,6 @@
 ---
 order: 70
 decisions: D270
-ai_art: yes
 ---
 Before an app you build on GoodBuild goes to Celo with real money, its contract gets checked at the door.
 

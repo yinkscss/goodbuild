@@ -1,7 +1,6 @@
 ---
 order: 130
 decisions: D262
-ai_art: yes
 ---
 You can start building on GoodBuild with 40 free credits.
 

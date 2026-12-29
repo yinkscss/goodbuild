@@ -15,7 +15,7 @@ const at = (iso: string) => new Date(iso);
 const TEN = at("2027-01-05T10:00:00Z"); // 11:00 a.m. in Lagos
 const NEXT_DAY = at("2027-01-06T10:00:00Z");
 const allOn: Record<Need, boolean> = { "reward-bank": true, "top-levels": true, airtime: true, github: true, "cash-out-780": true, "grow-days": true };
-const post = (id: string, over: Partial<UpdatePost> = {}): UpdatePost => ({ id, text: `${id} words`, order: 1, decisions: [], aiArt: true, ...over });
+const post = (id: string, over: Partial<UpdatePost> = {}): UpdatePost => ({ id, text: `${id} words`, order: 1, decisions: [], ...over });
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
 let db: Db;
@@ -23,7 +23,7 @@ let notify: ReturnType<typeof vi.fn<(text: string) => Promise<boolean>>>;
 
 /** X, with a refresh token that works once, as the real one does. */
 function fakeX(over: { username?: string; premium?: string | null; create?: () => Response | Promise<Response>; media?: () => Response } = {}) {
-  const x = { good: "r0", n: 0, created: [] as { text: string; made_with_ai?: boolean; media: { media_ids: string[] } }[], calls: [] as string[] };
+  const x = { good: "r0", n: 0, created: [] as { text: string; media: { media_ids: string[] } }[], calls: [] as string[] };
   const fetcher = vi.fn(async (input: unknown, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
     x.calls.push(path);
@@ -62,7 +62,7 @@ describe("one post a day", () => {
   it("posts the next one with its picture, tells X about AI artwork, and tells the owner", async () => {
     const { x, fetcher } = fakeX();
     expect(await run(fetcher)).toBe("sent");
-    expect(x.created).toEqual([{ text: "one words", media: { media_ids: ["77"] }, made_with_ai: true }]);
+    expect(x.created).toEqual([{ text: "one words", media: { media_ids: ["77"] } }]); // never made_with_ai: Daniel's hard rule
     expect(await rows()).toMatchObject([{ postId: "one", day: "2027-01-05", status: "sent", tweetId: "1001" }]);
     expect(notify.mock.calls[0][0]).toContain("https://x.com/goodbuildit/status/1001");
     expect(notify.mock.calls[0][0]).toContain("Tomorrow: two words");

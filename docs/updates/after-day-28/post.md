@@ -1,7 +1,6 @@
 ---
 order: 30
 decisions: D253, D265, D267
-ai_art: yes
 ---
 Day 28 used to be the end of the GoodBuild challenge. Not any more.
 

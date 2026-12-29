@@ -1,7 +1,6 @@
 ---
 order: 50
 decisions: D268
-ai_art: yes
 needs: cash-out-780
 ---
 You can now cash out your GoodBuild rewards sooner.

@@ -139,7 +139,7 @@ export async function xPostTick(deps: XPostDeps): Promise<XTick> {
   if (!claim) return "waiting";
   let tweetId: string;
   try {
-    tweetId = await createPost(accessToken, { text: next.text, mediaId, aiArt: next.aiArt, key: `goodbuild-${next.id}-${claim.id}` }, fetcher);
+    tweetId = await createPost(accessToken, { text: next.text, mediaId, key: `goodbuild-${next.id}-${claim.id}` }, fetcher);
   } catch (e) {
     const certain = e instanceof XError && e.certain;
     const error = (e as Error).message.slice(0, 500);

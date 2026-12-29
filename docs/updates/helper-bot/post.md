@@ -1,7 +1,6 @@
 ---
 order: 90
 decisions: D249, D255
-ai_art: yes
 ---
 Got a question about GoodBuild? Ask GoodBuild Helper in our Telegram group.
 

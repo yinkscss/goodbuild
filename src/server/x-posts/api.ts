@@ -96,13 +96,13 @@ export async function uploadImage(accessToken: string, png: Buffer, fetcher: typ
   return r.data.id;
 }
 
-export async function createPost(accessToken: string, p: { text: string; mediaId: string; aiArt: boolean; key: string }, fetcher: typeof fetch = fetch): Promise<string> {
+export async function createPost(accessToken: string, p: { text: string; mediaId: string; key: string }, fetcher: typeof fetch = fetch): Promise<string> {
   const r = await call<{ data?: { id?: string } }>(
     `${API}/tweets`,
     {
       method: "POST",
       headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", "Idempotency-Key": p.key },
-      body: JSON.stringify({ text: p.text, media: { media_ids: [p.mediaId] }, ...(p.aiArt ? { made_with_ai: true } : {}) }),
+      body: JSON.stringify({ text: p.text, media: { media_ids: [p.mediaId] } }),
     },
     fetcher,
   );
