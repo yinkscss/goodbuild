@@ -7,6 +7,12 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Tests: `test-strength.test.ts`, `test-strength-turn.test.ts`, `own-tests-gate.test.ts`.
 - **Not verified:** the new test guide and the extra pass with the live model, what the pass adds to a real build's time and cost, and the new message in a real browser session.
 
+## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
+- One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
+- **To switch on:** GoodCash confirms its key and allows our domains (`docs/partners/goodcash-signin.md`), then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
+- **New in production builds:** `NEXT_PUBLIC_GOODDROPS_SIGNIN` and `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` now reach the build. If either was ever set in `.env.production`, it starts to work with this deploy.
+- **Not verified:** a real GoodCash sign-in, the top-up signature on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz.
+
 ## The Arcade contract, which records every play (29 Dec 2026, D275, branch `claude/games-arcade-contract`)
 - Step 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). `contracts/GoodBuildArcade.sol` (`play` and `buy`), `src/lib/arcade/contract.ts` (what the app will use), `scripts/deploy-arcade.mjs` (dry run unless `--send`). Nothing in the app calls it yet.
 - `src/server/arcade/arcade-contract.test.ts`: a play sent twice, items you don't have, wrong price, someone else's or a used signature, buying while paused, pass days to the second.
@@ -28,6 +34,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.
 - **Not verified, check before merging:** the new sorting and answering prompts have never run with the live DeepSeek model (tests use stand-in replies). Also not seen: a thumbs-up in the real group (Telegram refuses it quietly if the group doesn't allow reactions).
+
 
 ## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
 - Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.

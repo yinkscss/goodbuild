@@ -3219,7 +3219,21 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Many values, not one:** a test function can take inputs, and is run 24 times with different ones, edge values included. The values are the same each run, so a failure can be repeated. `bound` keeps a value in range.
 - **Time:** `warp` moves the clock, so deadlines, locks and turns can be tested. Each test starts from a fresh block.
 - **Do the tests notice a mistake?** For contracts that hold people's money, GoodBuild puts up to 8 deliberate mistakes in the contract, one at a time (a check removed, a comparison flipped), and runs the tests. A mistake no test notices is a gap, and the builder gets one pass to close it.
-- **It can't break a build:** that pass runs once, after the page review. If it breaks a check, removes a test or is cut short (the AI provider fails, credits run out), everything goes back to how it was and the build still finishes. `CONTRACT_TEST_STRENGTH=off` turns it off.
+- **It can't break a build:** that pass runs once, after the page review. If it breaks a check, removes a test or breaks off (the AI provider fails, credits run out), everything goes back to how it was and the build still finishes. `CONTRACT_TEST_STRENGTH=off` turns it off.
 - **At a mainnet deploy** every contract's own tests must pass, not only those of contracts holding money. If they fail, the owner sees it in plain words with a button that asks the builder to fix it. If the tests can't run at all, that alone doesn't block a deploy.
 - **Older projects:** a test function with inputs used to be skipped and now runs, so an old project that has a failing one is stopped at its next mainnet deploy until it is fixed. What is already live is not touched.
 - **Not an audit**, and nothing may call it one. It finds untested behaviour, not a wrong idea.
+
+### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
+**Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
+- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.
+- **One list instead of special cases:** `src/lib/auth/partners.ts` holds each partner's name, logo, key, default switch, networks and wording. The sign-in sheet, the Magic provider, the verify route and the wallet labels read it. A third partner is one entry, its logo and its build settings. GoodDrops and our own email sign-in behave as before.
+- **Off until GoodCash says yes:** the row shows only with `NEXT_PUBLIC_GOODCASH_SIGNIN=1`. Magic refuses a sign-in from a domain that isn't on the partner's list, so showing it earlier would show people an error.
+- **Switches now reach production:** the Dockerfile and compose file passed only four `NEXT_PUBLIC_` values to the build, so GoodDrops' documented off switch (D234) could never work there. Both partners' switches and key overrides are wired now. Empty keeps today's behaviour. They are build values: set, then deploy.
+- **Base is set up for GoodCash wallets,** so the top-up approval (D122) can move to Base. GoodDrops wallets stay without it.
+- **Server:** `wallet_kind` stores `goodcash`. It is a plain text column, so no migration. It comes from the browser and must never decide rewards or attribution.
+- **Wording:** it doesn't promise "no second face check", because not every GoodCash member is face-verified.
+- **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
+- **Also fixed:** signing out failed halfway when the person's partner was switched off.
+- **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
+- **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.

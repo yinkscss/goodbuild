@@ -76,6 +76,7 @@ function fuzzValue(input, run, next, enums) {
     const bits = BigInt(int[2] || 256) - (int[1] ? 0n : 1n);
     const max = (1n << bits) - 1n;
     if (run < 3) return [0n, 1n, max][run];
+    if (run === 3 && !int[1]) return -max - 1n; // the smallest: negating it overflows
     const value = next() % (1n << ((next() % bits) + 1n));
     return !int[1] && next() % 2n ? -value : value;
   }
@@ -106,7 +107,7 @@ function watchCalls(evm, targets) {
       open.push({ target: targets.find((t) => code.startsWith(t.bytecode)), mark: called.length });
     } else {
       const target = deployed.get((message.codeAddress ?? message.to).toString());
-      open.push({ key: target && data.length >= 4 ? `${target.name}:${bytesToHex(data.slice(0, 4))}` : undefined, mark: called.length });
+      open.push({ key: target && data.length >= 4 ? `${target.file}:${target.name}:${bytesToHex(data.slice(0, 4))}` : undefined, mark: called.length });
     }
     resolve?.();
   });
@@ -229,7 +230,7 @@ async function main({ tests, abis, targets = [], enums = {} }) {
     }
   }
   const untested = targets
-    .map((t) => ({ contract: t.name, file: t.file, functions: t.functions.filter((f) => !covered.has(`${t.name}:${f.selector}`)).map((f) => f.name) }))
+    .map((t) => ({ contract: t.name, file: t.file, functions: t.functions.filter((f) => !covered.has(`${t.file}:${t.name}:${f.selector}`)).map((f) => f.name) }))
     .filter((t) => t.functions.length);
   return { results, untested };
 }
