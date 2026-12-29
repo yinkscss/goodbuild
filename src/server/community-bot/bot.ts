@@ -24,7 +24,7 @@ export interface BotDeps {
   rewards: () => Promise<string>;
   /** Interpretation layer: what a message asks for. Absent: word checks only. */
   understand?: (text: string, context: Context) => Promise<Interpretation>;
-  /** Memory (D274): this person's last messages with the bot in this chat, and saving one exchange. Absent: none. */
+  /** Memory (D277): this person's last messages with the bot in this chat, and saving one exchange. Absent: none. */
   recall?: (chatId: number, userId: number) => Promise<Turn[]>;
   remember?: (x: { chatId: number; userId: number; member: string; bot: string }) => Promise<void>;
   /** Tools: everyone's payout state, and one wallet's rewards (read-only). Absent: reward questions go to the notes. */
@@ -127,7 +127,7 @@ export class CommunityBot {
     return this.repliesToday++ < cap;
   }
 
-  /** Sends the answer and remembers the exchange, so the next message is read with it (D274). */
+  /** Sends the answer and remembers the exchange, so the next message is read with it (D277). */
   private async say(m: TgMessage, question: string, text: string, opts: { replyTo?: number; buttons?: Button[][] } = {}) {
     await this.d.tg.send(m.chat.id, text, opts);
     if (m.from) await this.d.remember?.({ chatId: m.chat.id, userId: m.from.id, member: question, bot: text }).catch((e) => this.log(`remember failed: ${(e as Error).message}`));

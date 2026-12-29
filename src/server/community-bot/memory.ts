@@ -1,5 +1,5 @@
 /**
- * What the bot remembers of a conversation (D274): the last few messages between one person and the bot in one
+ * What the bot remembers of a conversation (D277): the last few messages between one person and the bot in one
  * chat, so a follow-up ("how long does that take?") is understood. Kept per chat AND person, so what someone says
  * in a private chat (their wallet, their rewards) never reaches an answer in the group. Pure; storage is in store.ts.
  */

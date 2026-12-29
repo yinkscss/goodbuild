@@ -17,7 +17,7 @@ export interface Interpretation {
   forSomeoneElse: boolean;
   /** Lowercased 0x address found in the message, if any. Read from the text, never from the model. */
   wallet: string | null;
-  /** The message rewritten to make sense without the conversation (D274); the message itself when it already does. */
+  /** The message rewritten to make sense without the conversation (D277); the message itself when it already does. */
   standalone: string;
 }
 

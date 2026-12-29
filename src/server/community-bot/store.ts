@@ -128,7 +128,7 @@ export async function takeUnanswered(sql: Sql, max = 30): Promise<string[]> {
   return rows.map((r) => r.question);
 }
 
-/** The latest messages between this person and the bot in this chat, oldest first (D274). */
+/** The latest messages between this person and the bot in this chat, oldest first (D277). */
 export async function recentTurns(sql: Sql, chatId: number, userId: number): Promise<Turn[]> {
   const rows = await sql<{ role: Turn["role"]; body: string; created_at: Date }[]>`
     select role, body, created_at from bot_messages

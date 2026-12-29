@@ -3181,7 +3181,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
 
-### D274. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
+### D277. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
 **Decided by:** owner ("I want to be able to handle conversation history", with a screenshot of the group).
 - **Why:** each message was read on its own. In the group on 29 Dec a member answered the bot with "Alright thanks and glad to hear so"; the bot said it had passed the question to the team, and alerted the owner. The sorting step already had a `smalltalk` answer, but nothing acted on it.
 - **Thanks:** a thank-you, "ok" or good news gets a thumbs-up on the message and nothing else. If it also asks or complains ("thanks but my reward never enter"), it is handled as a question. The word checks used when the model is down know a thank-you too.

@@ -84,7 +84,7 @@ async function main(token: string) {
   };
   setInterval(() => void digest().catch(() => {}), 60 * 60_000).unref();
 
-  // Conversations are deleted after KEEP_DAYS (D274; the privacy page says so).
+  // Conversations are deleted after KEEP_DAYS (D277; the privacy page says so).
   const forget = () => void forgetOldTurns(sql).catch((e) => console.warn(`[community-bot] forget: ${(e as Error).message}`));
   setInterval(forget, 60 * 60_000).unref();
   forget();
