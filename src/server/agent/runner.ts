@@ -1310,7 +1310,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         if (error instanceof LeaseLostError || error instanceof TurnStoppedError || error instanceof ResumeFailedError || job.signal?.aborted) throw error;
         console.error("[strength]", error);
       };
-      const found = await testStrength(ws.files, contractOptions).catch((error) => {
+      const found = await testStrength(ws.files, contractOptions, { stop: stopIfRequested }).catch((error) => {
         carryOn(error);
         return UNMEASURED;
       });

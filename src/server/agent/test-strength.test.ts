@@ -127,17 +127,24 @@ describe("fuzz tests and the clock (D280)", { timeout: 60_000 }, () => {
     expect(results).toEqual([expect.objectContaining({ test: "testMode", ok: true, runs: 24 }), expect.objectContaining({ test: "testPlainNumber", ok: false, runs: 3 })]);
   });
 
+  it("try the smallest negative number too", async () => {
+    const { results } = await run(`function testNegate(int256 n) public pure { assertTrue(-n <= type(int256).max, "x"); }`);
+    expect(results[0]).toMatchObject({ ok: false, runs: 4 });
+  });
+
   it("say plainly when an input can't be made up", async () => {
     const { results } = await run(`function testCallback(function(uint256) external returns (uint256) f) public pure { f; }`);
     expect(results[0]).toMatchObject({ ok: false, runs: 0, reason: expect.stringMatching(/never ran: GoodBuild can't make up a function/) });
   });
 
   it("bound keeps a value in range, and warp moves the time for that test only", async () => {
-    const { results } = await run(`
+    const { results, issues } = await run(`
       function testBound(uint256 v, uint256 max) public pure { uint256 b = bound(v, 5, bound(max, 5, type(uint256).max)); assertGe(b, 5, "low"); }
-      function testWarp() public { uint256 t = block.timestamp; uint256 n = block.number; warp(3 days); assertEq(block.timestamp, t + 3 days, "time"); assertEq(block.number, n + 3 days, "blocks"); }
+      function testAWarp() public { uint256 t = block.timestamp; uint256 n = block.number; warp(3 days); assertEq(block.timestamp, t + 3 days, "time"); assertEq(block.number, n + 3 days, "blocks"); }
       function testClockIsBack() public view { assertEq(block.timestamp, 1_750_000_000, "reset"); }`);
-    expect(results.filter((r) => !r.ok)).toEqual([]);
+    expect(issues).toEqual([]);
+    // In this order, so the reset is checked after a test that moved the clock.
+    expect(results.map((r) => [r.test, r.ok])).toEqual([["testAWarp", true], ["testBound", true], ["testClockIsBack", true]]);
   });
 
   it("an exploit test may take parameters", () => {
@@ -168,6 +175,24 @@ describe("how good the tests are (D280)", { timeout: 120_000 }, () => {
   it("says nothing when a test fails: the ordinary fix comes first", async () => {
     const s = await testStrength(project(WEAK.replace('(address(locker)), 0, "saved")', '(address(locker)), 9e18, "saved")')));
     expect(s).toMatchObject({ measured: false, survived: [] });
+  });
+
+  it("tells two contracts of the same name apart", async () => {
+    const counter = (n: number) => `${HEAD}contract Counter { uint256 public count; function add() external { count += ${n}; } }`;
+    const s = await testStrength({
+      "contracts/A.sol": counter(1),
+      "contracts/B.sol": counter(2),
+      "contracts/test/A.t.sol": `${HEAD}import {Test} from "@goodbuild/Test.sol";\nimport {Counter} from "../A.sol";\ncontract ATest is Test { function testAdd() public { Counter c = new Counter(); c.add(); assertEq(c.count(), 1, "one"); } }`,
+    });
+    expect(s.untested).toEqual([{ contract: "Counter", file: "contracts/B.sol", functions: ["add"] }]);
+  });
+
+  it("starts nothing more once the person pressed stop", async () => {
+    let runs = 0;
+    const run: typeof runContractTests = (report) => { runs++; return runContractTests(report); };
+    const stop = () => { if (runs) throw new Error("stopped"); };
+    await expect(testStrength(project(WEAK), {}, { run, stop })).rejects.toThrow("stopped");
+    expect(runs).toBe(1);
   });
 
   it("doesn't count a mistake as caught when the tests couldn't run on it", async () => {

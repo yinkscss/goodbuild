@@ -20,6 +20,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { NETWORKS } from "@/config/networks";
 import { useAuth, useWallet } from "@/lib/auth/context";
+import { emailWalletLabel } from "@/lib/auth/partners";
 import { chainName, explorerAddressUrl, shortAddress } from "@/lib/format";
 import { avatarOf } from "@/lib/profile";
 import { useMainnetAllowed } from "@/lib/use-mainnet-allowed";
@@ -123,7 +124,7 @@ function AccountMenu({
     address: auth.user.wallet as `0x${string}`,
     chainId: null,
     kind: auth.user.walletKind,
-    label: auth.user.walletKind === "embedded" ? (auth.user.magicApp === "gooddrops" ? "GoodDrops wallet" : "Email wallet") : "Wallet",
+    label: auth.user.walletKind === "embedded" ? emailWalletLabel(auth.user.magicApp) : "Wallet",
   };
 
   const explorer = explorerAddressUrl(wallet.chainId ?? expectedChainId, wallet.address);

@@ -127,32 +127,42 @@ export function pickMutants(files: Record<string, string>, asts: Record<string, 
 
 /** Did a test fail on this mistake? One that doesn't compile, or tests that couldn't run, say nothing, so it isn't counted. */
 async function noticed(files: Record<string, string>, mutant: Mutant, options: ContractCheckOptions, deps: Deps): Promise<boolean | null> {
+  deps.stop();
   const report = await deps.check({ ...files, [mutant.file]: mutant.content }, options);
   if (!report.tests?.length || report.errors.some((e) => e.source === "solc")) return null;
+  deps.stop();
   const { results } = await deps.run(report);
   return results.length ? results.some((r) => !r.ok) : null;
 }
 
-type Deps = { check: typeof checkContracts; run: typeof runContractTests; solc: typeof runSolc };
+type Deps = {
+  check: typeof checkContracts;
+  run: typeof runContractTests;
+  solc: typeof runSolc;
+  /** Throws when the person pressed stop, so no more compiles and test runs start. */
+  stop: () => void;
+};
 
 /**
  * Measure the tests of a project whose checks already pass. `mistakes` also tries the deliberate mistakes, which costs
  * a compile and a test run each, so it is for contracts that hold other people's money.
  */
 export async function testStrength(files: Record<string, string>, options: ContractCheckOptions = {}, deps: Partial<Deps> = {}): Promise<TestStrength> {
-  const d: Deps = { check: checkContracts, run: runContractTests, solc: runSolc, ...deps };
+  const d: Deps = { check: checkContracts, run: runContractTests, solc: runSolc, stop: () => undefined, ...deps };
   const report: CheckReport = await d.check(files, options);
   if (!report.ok || !report.contracts.length) return UNMEASURED;
   if (!report.tests?.length) {
     const untested = (report.targets ?? []).map((t) => ({ contract: t.name, file: t.file, functions: t.functions.map((f) => f.name) }));
     return { measured: true, untested, survived: [], tried: 0 };
   }
+  d.stop();
   const base = await d.run(report);
   if (base.issues.length) return UNMEASURED;
   const untested = base.untested ?? [];
   if (!report.custody?.length) return { measured: true, untested, survived: [], tried: 0 };
 
   const sources = Object.fromEntries(Object.entries(files).filter(([p]) => p.startsWith("contracts/") && p.endsWith(".sol")));
+  d.stop();
   const { output } = await d.solc(sources, undefined, { upgradeable: options.upgradeable });
   const mutants = pickMutants(files, output.sources ?? {});
   const seen: Array<boolean | null> = new Array(mutants.length).fill(null);

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { PARTNER_IDS } from "@/lib/auth/partners";
 import { PROMPT_MAX_LENGTH } from "@/lib/prompt";
 
 /** Request bodies shared by the API routes and their clients. */
@@ -10,8 +11,8 @@ export const verifyBody = z.object({
   walletKind: z.enum(["embedded", "external"]),
   /** Magic DID token (D22). Required for walletKind "embedded" from our own Magic app; ignored otherwise. */
   didToken: z.string().min(20).max(8000).optional(),
-  /** Which Magic app made an email wallet (D234): ours, or GoodDrops' (shared sign-in). Defaults to ours. */
-  magicApp: z.enum(["own", "gooddrops"]).optional(),
+  /** Which Magic app made an email wallet (D234): ours, or a partner's (shared sign-in). Defaults to ours. */
+  magicApp: z.enum(["own", ...PARTNER_IDS]).optional(),
   attestation: z
     .object({
       ageOk: z.boolean(),
