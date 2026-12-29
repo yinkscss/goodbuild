@@ -3191,7 +3191,8 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Only our account:** the username is checked when connecting and before every post. Any other account switches posting off.
 - **Why X's own API:** X's rules allow scheduled posts through it and can suspend accounts for automating the website. Grok can't publish. New X apps can't use permanent keys, so an admin connects once and X's sign-in, which changes at every use, is kept encrypted in the app's database.
 - **Owner page:** `/hackathon/admin/x-posts`: connect, start, stop, skip, and every coming post. A Telegram message follows each post, each problem (once a day) and a short list.
-- **Graphics:** drawn from `design/posts/*.html` with `node design/posts/render.mjs`, in GoodBuild's colours and type, with artwork from the daily apps. That artwork is AI-made, so those posts tell X.
+- **Graphics:** drawn from `design/posts/*.html` with `node design/posts/render.mjs`, in GoodBuild's colours and type, with artwork from the daily apps.
+- **Hard rule, never "Made with AI" (owner, 29 Dec 2026: "Never, ever, ever put made with AI again"):** no post carries that label or those words, however it is posted. There is no setting for it, and a test checks.
 - **Cost:** X lists $0.20 for a post with a link, about $6 a month (29 Dec 2026). Long captions need X Premium on the account; without it a long post waits and the owner is told.
 - **X's rules for automated accounts:** the "Automated" label, a line in the bio, and a link to an account a person runs. The owner sets these on X.
 - **Not here:** the Telegram group, replies, and D274 to D277, which are on other branches.
