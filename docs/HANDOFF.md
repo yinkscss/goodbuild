@@ -8,6 +8,23 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **New in production builds:** `NEXT_PUBLIC_GOODDROPS_SIGNIN` and `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` now reach the build. If either was ever set in `.env.production`, it starts to work with this deploy.
 - **Not verified:** a real GoodCash sign-in, the top-up signature on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz.
 
+## The Arcade contract, which records every play (29 Dec 2026, D275, branch `claude/games-arcade-contract`)
+- Step 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). `contracts/GoodBuildArcade.sol` (`play` and `buy`), `src/lib/arcade/contract.ts` (what the app will use), `scripts/deploy-arcade.mjs` (dry run unless `--send`). Nothing in the app calls it yet.
+- `src/server/arcade/arcade-contract.test.ts`: a play sent twice, items you don't have, wrong price, someone else's or a used signature, buying while paused, pass days to the second.
+- `LocalChain` (tests only) now has a clock tests can move (`now`), and each transaction pays for its own first reads, so gas is realistic.
+- **Not verified:** a real chain, the real G$ token, a real email wallet. Not audited, not deployed.
+- **Rule for step 3:** on `AlreadyCounted`, or when a send's result is unknown, check whether the earlier transaction landed before sending again. Re-reading the count and resending would count the play twice.
+- **Play fees:** at most 10 CELO a day for everyone together (owner, 29 Dec 2026). To build in step 3, with a limit for each person.
+- **Before step 3:** whether an email wallet shows a pop-up for each play; the S5 organisers asked about registering the contract.
+
+## Three games go on until you lose, with power-ups (28 Dec 2026, D274, branch `claude/endless-games`)
+- Step 1 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md): Tray Catch, Shuttle Weave, Garden Snake. The shared part is `shell-endless.ts` (published as `src/play/endless.ts`): a stage every 45 seconds, then the stages again with a second twist, and power-ups that start on pickup. To make another game endless: set `endless: true` and `powerUps` in its spec; export `STAGES` (at least two) and `POWERS`; spread `...endless()` into `fresh()`; call `advance` first in `step`; call `duePower` to drop a power-up, `pickUp` when it is collected, and `has` or `spend` where its effect applies; draw with `drawPower` and `drawBanner`. `lane-racer.ts` is the example to copy.
+- `endless.test.ts` plays the published engines without a browser. A robot that can't lose checks ten minutes of new stages, and that no crash (Weave) or pepper (Tray) was impossible to avoid. A robot that plays like a person checks the pace. New games built from now on get this; games already started keep their saved files. No migration, no money, no contract.
+- **Pace, from robots:** middle run in seconds: Shuttle Weave 69 (52 for a clumsier robot), Tray Catch 119, Garden Snake 86.
+- **Slow phones:** in a headless browser slowed four times, in a stage with two twists, Shuttle Weave ran at 14 frames a second (the old version ran at 17 to 20), Tray Catch 34, Snake 46. That browser draws without a graphics chip, so a real phone should do better, but none has been tried.
+- **Not verified:** real people playing, and a real slow phone.
+- **Next:** step 2, the `GoodBuildArcade` contract (D275, above).
+
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.

@@ -2,6 +2,7 @@ import { SCORES_RULE_JSON } from "../kits/game-2d";
 
 import { ARCADE, BOARD, CHROME } from "./shell-chrome";
 import { BASE_CSS } from "./shell-css";
+import { ENDLESS } from "./shell-endless";
 import { FX } from "./shell-fx";
 import type { DailyBuild } from "./types";
 
@@ -36,6 +37,8 @@ type GameSpec = {
   levels?: boolean;
   pauseTitle?: string;
   powerUps?: { name: string; text: string }[];
+  /** Goes on until you lose, with stages and power-ups (D274): adds src/play/endless.ts for the engine to use. */
+  endless?: boolean;
   /** Slots between the theme slot and the accent slot. */
   extraSlots?: DailyBuild["slots"];
   acceptance?: DailyBuild["acceptance"];
@@ -76,6 +79,7 @@ export function createGame(spec: GameSpec): DailyBuild {
       [spec.mode === "arcade" ? "src/play/engine.ts" : "src/play/engine.tsx"]: spec.engine,
       "src/lib/dataRules.json": '{ "collections": { ' + SCORES_RULE_JSON + " } }\n",
       ...(spec.mode === "arcade" ? { "src/play/arcade.ts": ARCADE_TYPES } : {}),
+      ...(spec.endless ? { "src/play/endless.ts": ENDLESS } : {}),
       ...spec.extraFiles,
     },
     slots: [
@@ -131,8 +135,11 @@ const ARCADE_TYPES = String.raw`export type { GameInput } from "../game/GameCanv
 export type { GameCatalogue } from "../game/probe";
 export type { Fx, Song } from "./fx";
 
-/** The fields every arcade run has: the shell reads score, detail and over, the probe reads x, y and speed. */
+/** A power-up that is working now. left counts down in seconds, or is Infinity until it is used. */
+export type ActivePower = { id: string; name: string; color: string; icon: string; left: number };
+
+/** The fields every arcade run has: the shell reads score, detail, over and powers, the probe reads x, y and speed. */
 export function run(x: number, y: number, detail: string) {
-  return { x, y, t: 0, speed: 0, score: 0, detail, over: "" };
+  return { x, y, t: 0, speed: 0, score: 0, detail, over: "", powers: [] as ActivePower[] };
 }
 `;
