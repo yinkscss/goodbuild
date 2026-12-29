@@ -10,7 +10,7 @@ export default function PrivacyPage() {
         <li>Your wallet address, and that you confirmed you are 18 or over and not a US person.</li>
         <li>Your prompts, chat, uploaded files and the code generated for your projects.</li>
         <li>Your deployments and published apps, and how much AI each build used.</li>
-        <li>What you ask our Telegram helper bot and what it answers, so it can follow the conversation. These chats are deleted after 7 days. Questions it couldn&apos;t answer are kept longer so we can add the answers.</li>
+        <li>What you ask our Telegram helper bot and what it answers, so it can follow the conversation. These chats are deleted after 7 days. We keep a list of the questions people ask it for longer, so we can improve the answers.</li>
       </ul>
       <h2>Who else sees it</h2>
       <ul>

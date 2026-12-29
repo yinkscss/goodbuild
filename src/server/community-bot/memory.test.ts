@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { buildPrompt, HANDOFF, HANDOFF_AGAIN } from "./answer";
 import { CommunityBot, type BotDeps } from "./bot";
-import { fallbackInterpretation, interpret, isThanks } from "./interpret";
+import { fallbackInterpretation, interpret, INTERPRET_SYSTEM, isThanks } from "./interpret";
 import { conversationText, lastWallet, makeContext, type Turn } from "./memory";
 import type { WalletReport } from "./rewards-check";
 import type { Hit } from "./store";
@@ -67,6 +67,15 @@ describe("a thank-you is never handed to the team (the 29 Dec group chat)", () =
     await bot.handle({ update_id: 1, message: toBot("thanks but the app is still not opening", "x") });
     expect(sent).toHaveLength(1);
   });
+  it("trusts the sorting step for chat that no word list knows", async () => {
+    const { bot, sent, deps, react } = chatBot({ search: async () => [hit(0.5)], understand: (t, c) => interpret(t, sorted({ intent: "smalltalk" }), c) });
+    expect(isThanks("lol nice one")).toBe(false);
+    await bot.handle({ update_id: 1, message: toBot("lol nice one", "Your reward is on the way.") });
+    expect(react).toHaveBeenCalledOnce();
+    expect(sent).toEqual([]);
+    expect(deps.notifyOwner).not.toHaveBeenCalled();
+  });
+
   it("knows plain thanks from a request", () => {
     expect(["ok thank you so much sir", "Thanks 🙏", "👍"].every(isThanks)).toBe(true);
     expect(["thanks?", "ok how", "yes", "still nothing"].some(isThanks)).toBe(false);
@@ -164,6 +173,13 @@ describe("prompts", () => {
     expect((await interpret("How do I verify?", sorted({ intent: "question", standalone: "changed" }))).standalone).toBe("How do I verify?");
     expect(await interpret("How do I verify?", sorted({ intent: "question", standalone: 5 }), { turns: [turn("bot", "hi")] })).toMatchObject({ intent: "question", standalone: "How do I verify?" });
   });
+  it("asks for no copy of a message that stands alone, so a long complaint can't overrun the reply limit", async () => {
+    expect(INTERPRET_SYSTEM).toContain('use "": never copy the message');
+    const long = "My reward for day 12 has not arrived and I have checked my wallet many times. ".repeat(12).trim();
+    const r = await interpret(long, sorted({ intent: "reward_missing", standalone: "" }), { turns: [turn("bot", "hi")] });
+    expect(r).toMatchObject({ intent: "reward_missing", standalone: long });
+  });
+
   it("keeps a bank cash out follow-up away from the wallet check", async () => {
     const r = await interpret("it still never enter", sorted({ intent: "reward_missing", standalone: "My cash out to my bank still hasn't arrived" }), { turns: [turn("member", "cash out")] });
     expect(r.intent).toBe("question");
