@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## AI credits bought with G$ (29 Dec 2026, D281, branch `claude/gd-ai-credits`)
+- `src/server/agent/ai-credits.ts` (credits first, then DeepSeek), `src/server/ai-credits/topup.ts` (balance, limits, telling GoodDollar), `/api/ai-credits`, `/hackathon/admin/ai-credits`, pause rules in `provider-status.ts`, the skipped look in `runner.ts`. Server: service `ai-credits` in `deploy/docker-compose.yml`, `deploy/setup-ai-credits.sh`, steps in `docs/DEPLOY.md`. No migration. Preview: `/dev/preview?daily=ai-credits|ai-credits-full`.
+- Checked read-only on 29 Dec 2026: GoodDollar's vault accepts a simulated payment of 100,000 G$ naming a buyer and refuses one that names none, and GoodDollar funds the same AntSeed contract the gateway spends from.
+- **Switched off until the owner runs the setup script and tops up.**
+- **Not verified:** the setup script on the server, the gateway itself (never started here), whether any seller offers the model at DeepSeek's price, how well builds go through a seller (tool calls, cached text), and a real G$ payment.
+
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.

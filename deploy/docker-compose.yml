@@ -56,7 +56,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    networks: [default, coolify]
+    networks: [default, coolify, ai-credits]
     labels:
       traefik.enable: "true"
       traefik.docker.network: coolify
@@ -87,7 +87,7 @@ services:
     depends_on:
       migrate:
         condition: service_completed_successfully
-    networks: [default, checker]
+    networks: [default, checker, ai-credits]
 
   # The community bot's own database (D249): Postgres with pgvector for searching the help notes, apart from the
   # app's database (whose alpine image has no pgvector and isn't swapped). Holds only the notes and bot logs.
@@ -160,14 +160,36 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 
+  # AI credits bought with G$ (D281): AntSeed's own gateway, which holds GoodBuild's AI wallet and picks who answers each call.
+  # Only started once deploy/setup-ai-credits.sh has run (COMPOSE_PROFILES=ai-credits). No port is published: web and worker
+  # reach it as http://ai-credits:8379. It gets none of our secrets. Never run two of it on one volume.
+  ai-credits:
+    # 0.1.291, by digest (read from ghcr.io on 29 Dec 2026), so an upgrade is always a change to this line.
+    image: ghcr.io/antseed/gateway:0.1.291@sha256:e28a008f760a4bba4d6ee8514e2851eebe64ea44cce5faab4b33ff13c97e4f6f
+    profiles: [ai-credits]
+    restart: unless-stopped
+    environment:
+      ANTSEED_GATEWAY_PUBLIC_URL: http://localhost:8379
+    volumes:
+      - ai-credits-data:/var/lib/antseed
+    networks: [ai-credits]
+    stop_grace_period: 90s
+    mem_limit: 1g
+    cpus: 1
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
 volumes:
   postgres-data:
+  ai-credits-data:
   kb-data:
   kb-models:
 
 networks:
   coolify:
     external: true
+  # Web, worker and the AI credits gateway. The gateway isn't on the default network, so it can't reach the database.
+  ai-credits:
   # Worker and checker only, with no route out.
   checker:
     internal: true

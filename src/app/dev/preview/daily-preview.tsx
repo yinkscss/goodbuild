@@ -1,5 +1,6 @@
 "use client";
 
+import { TopUpForm } from "@/components/ai-credits/top-up-form";
 import { BankForm } from "@/components/hackathon/bank-form";
 import { SendGateProvider } from "@/components/auth/send-gate";
 import { NudgeOverride } from "@/components/daily/cashout-nudge";
@@ -111,6 +112,10 @@ export function DailyPreview({ state: raw }: { state: string }) {
     state === "bank-admin" ? (
       <div className="mx-auto max-w-[560px] p-4">
         <BankForm started bankGd={100_000} potGd={150_000} price={0.15581} capNaira={500} levelCounts={[43, 30, 34, 20, 9, 0, 0, 0]} funding={{ bankDay: "2026-12-23", bankGd: 100_000, potGd: 28_971, potFullGd: 28_971, heldGd: 96_000, heldPeople: 33, sharesGd: 0, paybackGd: 20_000, walletGd: 1_700, walletCelo: 0.43, addGd: 214_300, addCelo: 9.8, debtNaira: 54_000, builders: 106 }} />
+      </div>
+    ) : state === "ai-credits" || state === "ai-credits-full" ? (
+      <div className="mx-auto max-w-[560px] p-4">
+        <TopUpForm setUp gateway={state === "ai-credits" ? "ready" : "down"} status={{ buyer: "0x1111111111111111111111111111111111111111", availableUsd: state === "ai-credits" ? 1.42 : 9.8, reservedUsd: 1, usdPerGd: 0.00011, minGd: 955, maxGd: state === "ai-credits" ? 62_000 : 0 }} />
       </div>
     ) : state === "home" ? (
       <div className={cn(SHELL_CONTENT, "max-w-[920px]")}>

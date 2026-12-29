@@ -3190,3 +3190,14 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Private stays private:** memory is kept per person and per chat, so a wallet or reward checked in private can't appear in the group. In private, "check again" reuses the wallet that person sent there, never for a friend's reward.
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
+
+### D281. Builds can run on AI credits bought with G$, with DeepSeek behind them (29 Dec 2026; extends D11, D16)
+**Decided by:** owner ("integrate the good dollar AI credit stuff so we can just buy AI credits using $G easily instead of having to use DeepSeek and all"). **Design:** Claude.
+- **How it works:** GoodDollar has no AI service of its own to call. Its vault on Celo takes G$ and funds a wallet on AntSeed, a network of independent sellers of AI models. GoodBuild runs AntSeed's own gateway on its server, which holds that wallet and speaks DeepSeek's API.
+- **Why now:** D11 set this aside because it needed a wallet key per person. One wallet that belongs to GoodBuild avoids that. No user's key or G$ is involved, and D1 stands: we don't sell AI access. What people pay for a build is unchanged.
+- **Order:** the cheap model's text calls go to the credits first. A call that fails before saying anything moves to DeepSeek, and the next two minutes go straight there. One that breaks off halfway is repeated by the builder as before. Claude calls are unchanged.
+- **DeepSeek is still needed:** it reads pictures (whether AntSeed's sellers do is not known), answers for the helper bot, and catches failures. With DeepSeek empty and the credits working, builds carry on without the look at the finished page, instead of pausing.
+- **Price:** the gateway is limited to one model, to DeepSeek's own prices and to 10 dollars a day. Usage is recorded under DeepSeek's name, so a seller's spelling of the model can't bill someone at the price for unknown models.
+- **Buying:** `/hackathon/admin/ai-credits`, admin wallets only, one signature. The amount is held inside AntSeed's limit for the wallet: over it, the G$ would be spent and no credits arrive. The payment is tried read-only first, and a payment whose page was closed is finished on the next visit.
+- **Who sees the text:** requests and app code go to independent sellers on AntSeed. The privacy page says so.
+- **Off until set up:** `deploy/setup-ai-credits.sh` on the server, then a first top-up. Before that, nothing changes.

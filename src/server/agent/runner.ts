@@ -32,6 +32,7 @@ import { SPEC_PATH, readSpec, specRequest, type AppSpec } from "./spec";
 import { TEMPLATE_REFUSAL, goodBuildContextFile, isTemplatePath, templateFiles, templatesBrief, templatesFor, type ContractTemplate } from "./contract-templates";
 import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
+import { aiCreditsConfig } from "./ai-credits";
 import { fixContext, reviewFixContext } from "./focused";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
@@ -1233,7 +1234,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       } else {
         const direction = record.plan?.summary;
         stage = "review";
-        await callModel(TIER_FOR.review, true, false, { messages: [{ role: "user", content: [{ type: "text", text: reviewPrompt({ request: setup.request, direction, pictures }) }, ...shots] }], maxTokens: REVIEW_MAX_TOKENS });
+        const ask = () => callModel(TIER_FOR.review, true, false, { messages: [{ role: "user", content: [{ type: "text", text: reviewPrompt({ request: setup.request, direction, pictures }) }, ...shots] }], maxTokens: REVIEW_MAX_TOKENS });
+        // D281: only DeepSeek reads pictures. When its account is empty and the AI credits are carrying the build, the look
+        // is skipped rather than failing a finished app. An empty answer is saved in its place, so a resumed build still lines up.
+        try {
+          await ask();
+        } catch (error) {
+          if (!(error instanceof ProviderFundsError) || !aiCreditsConfig()) throw error;
+          const idx = callIdx - 1;
+          await job.commit((tx) => job.saveCall(tx, idx, { tier: TIER_FOR.review, convoLen: convo.length, deltas: [], toolCalls: [], finishReason: null, usage: [] }));
+          sideReply = "";
+          log("· review: skipped, DeepSeek has no balance for reading pictures");
+        }
         const verdict = parseReview(sideReply);
         if (!verdict) {
           log(`· review: the reply couldn't be used (${sideReply.length} chars), nothing changed`);

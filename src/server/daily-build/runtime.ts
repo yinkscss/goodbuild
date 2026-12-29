@@ -4,6 +4,7 @@ import { BaseError, createPublicClient, decodeErrorResult, encodeFunctionData, f
 import { celo } from "viem/chains";
 
 import { modelClient } from "@/server/agent";
+import { hasCheapModel } from "@/server/agent/ai-credits";
 import { readGoodIdentityOnCelo } from "@/server/goodid";
 import type { Db } from "@/server/db/client";
 import { prepareDeploy, publicClientFor } from "@/server/deploy/service";
@@ -32,7 +33,7 @@ export const readIdentity = readGoodIdentityOnCelo;
 /** The cheap model for the rare value code can't apply as typed (D206). Absent in dev with no keys: such a value stays as designed. */
 export function rewriteModel() {
   try {
-    return process.env.DEEPSEEK_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.GOODBUILD_DEMO_MODEL === "1" ? modelClient() : null;
+    return hasCheapModel() || process.env.ANTHROPIC_API_KEY || process.env.GOODBUILD_DEMO_MODEL === "1" ? modelClient() : null;
   } catch {
     return null;
   }
