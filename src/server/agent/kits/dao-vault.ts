@@ -79,6 +79,20 @@ export interface ExploitTest {
   body: string;
 }
 
+/** Solidity with the inputs of its exploit tests blanked, so one that takes values (D280) reads like one that doesn't. */
+function withoutTestInputs(code: string): string {
+  let out = "";
+  let from = 0;
+  for (let at = code.indexOf("function testExploit"); at >= 0; at = code.indexOf("function testExploit", from)) {
+    const open = code.indexOf("(", at);
+    const close = code.indexOf(")", open);
+    if (open < 0 || close < 0) break;
+    out += code.slice(from, open + 1);
+    from = close;
+  }
+  return out + code.slice(from);
+}
+
 /**
  * The exploit tests in a project: `testExploit...()` functions that are public or external, in a test file,
  * found in code with comments and string literals blanked (GB-04). A function in a comment, or an internal
@@ -89,8 +103,8 @@ export function exploitTests(files: Record<string, string>): ExploitTest[] {
   const out: ExploitTest[] = [];
   for (const [file, raw] of Object.entries(files)) {
     if (!isTestFile(file) || !file.endsWith(".sol")) continue;
-    const content = stripSolidity(raw);
-    for (const m of content.matchAll(/function\s+(testExploit\w*)\s*\([^)]*\)([^{;]*)\{/g)) {
+    const content = withoutTestInputs(stripSolidity(raw));
+    for (const m of content.matchAll(/function\s+(testExploit\w*)\s*\(\s*\)([^{;]*)\{/g)) {
       if (!/\b(public|external)\b/.test(m[2])) continue;
       out.push({ file, name: m[1], body: bodyAt(content, m.index ?? 0) });
     }
