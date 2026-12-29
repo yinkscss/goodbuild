@@ -65,10 +65,10 @@ export function parsePost(id: string, raw: string): UpdatePost {
 
 /** Every post, in the order they go out. Throws when one is broken, so a test catches it before a release. */
 export function loadPosts(dir = POSTS_DIR): UpdatePost[] {
-  if (!existsSync(dir)) return [];
-  return readdirSync(dir, { withFileTypes: true })
+  if (!existsSync(/* turbopackIgnore: true */ dir)) return [];
+  return readdirSync(/* turbopackIgnore: true */ dir, { withFileTypes: true })
     .filter((d) => d.isDirectory())
-    .map((d) => parsePost(d.name, readFileSync(path.join(dir, d.name, "post.md"), "utf8")))
+    .map((d) => parsePost(d.name, readFileSync(/* turbopackIgnore: true */ path.join(dir, d.name, "post.md"), "utf8")))
     .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
 }
 
@@ -76,7 +76,7 @@ export function loadPosts(dir = POSTS_DIR): UpdatePost[] {
 export function readGraphic(id: string, dir = POSTS_DIR): Buffer | null {
   if (!/^[a-z0-9-]+$/.test(id)) return null;
   const file = path.join(dir, id, "graphic.png");
-  return existsSync(file) ? readFileSync(file) : null;
+  return existsSync(/* turbopackIgnore: true */ file) ? readFileSync(/* turbopackIgnore: true */ file) : null;
 }
 
 /** May it go out on this Lagos day? */
