@@ -1,0 +1,15 @@
+@font-face{font-family:U;src:url(../announcements/futminna/fonts/unbounded-800.ttf);font-weight:800}
+@font-face{font-family:I;src:url(../announcements/futminna/fonts/inter-500.ttf);font-weight:500}
+@font-face{font-family:I;src:url(../announcements/futminna/fonts/inter-600.ttf);font-weight:600}
+:root{--violet:#592e81;--ink:#1a0d26;--soft:#e2d2f0;--tint:#f3eef8;--pink:#ff85d9}
+*{box-sizing:border-box;margin:0}
+body{width:1080px;height:1350px;overflow:hidden;font:500 38px/1.35 I,sans-serif;-webkit-font-smoothing:antialiased}
+.p{position:relative;width:1080px;height:1350px;overflow:hidden;background:var(--bg);color:var(--fg)}
+h1{font:800 120px/.95 U;letter-spacing:-.03em;text-transform:uppercase;white-space:nowrap;position:relative;z-index:2}
+.top{position:absolute;left:64px;right:64px;top:64px}
+.sub{margin-top:30px;max-width:820px;font-weight:600;position:relative;z-index:2}
+.art{position:absolute;z-index:1}
+.foot{position:absolute;z-index:3;left:64px;right:64px;bottom:52px;display:flex;align-items:center;gap:16px;font-weight:600;font-size:34px}
+.foot img{width:64px;height:64px;object-fit:contain}
+.foot span:last-child{margin-left:auto}
+.violet{--bg:#592e81;--fg:#fff}.ink{--bg:#1a0d26;--fg:#fff}.pink{--bg:#ff85d9;--fg:#1a0d26}.soft{--bg:#e2d2f0;--fg:#1a0d26}.white{--bg:#fff;--fg:#1a0d26}

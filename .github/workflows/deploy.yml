@@ -6,8 +6,11 @@ on:
   push:
     branches: [main]
     # .dockerignore leaves docs out of the image, so a docs-only push can't change production.
-    paths-ignore:
-      - "docs/**"
+    # The daily X posts are the exception: the worker reads them from inside the image (D278).
+    paths:
+      - "**"
+      - "!docs/**"
+      - "docs/updates/**"
   workflow_dispatch:
 
 # The whole run, checks included, takes the lock. If only the deploy job held it, an older commit

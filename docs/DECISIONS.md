@@ -3180,3 +3180,19 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 **Decided by:** owner (winners announced on 31 Dec, "as promised"). It replaces "early January", a draft date proposed by Claude.
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
+
+### D278. One post a day on X, by itself, with its own graphic (29 Dec 2026)
+**Decided by:** owner ("automate posts like every single day based on every change that we've made", then "Post automatically", then "we also do and design the graphics"). The design is Claude's.
+- **What:** the worker posts one update a day to @goodbuildit from 11:00 a.m. Lagos, before the build window: a full caption and a designed picture. Each is a folder in `docs/updates`. Merging it is the approval; the owner isn't asked again on the day.
+- **Nothing forgotten:** from this decision on, a test fails when a decision has no post and doesn't say why.
+- **Only what is true:** a post can wait for a switch (`needs`), such as Levels 5 to 8 waiting for their pot, or have a first and last day. It travels with the release, so it can't go out before the change is live.
+- **Never twice:** the database allows one post a day and each post once, and the row is written before X is asked. When X's answer is unclear, everything stops and the owner says whether it is there.
+- **Releases:** `deploy.yml` ignored everything in `docs`; it now runs for `docs/updates`, so a corrected caption reaches the server.
+- **Only our account:** the username is checked when connecting and before every post. Any other account switches posting off.
+- **Why X's own API:** X's rules allow scheduled posts through it and can suspend accounts for automating the website. Grok can't publish. New X apps can't use permanent keys, so an admin connects once and X's sign-in, which changes at every use, is kept encrypted in the app's database.
+- **Owner page:** `/hackathon/admin/x-posts`: connect, start, stop, skip, and every coming post. A Telegram message follows each post, each problem (once a day) and a short list.
+- **Graphics:** drawn from `design/posts/*.html` with `node design/posts/render.mjs`, in GoodBuild's colours and type, with artwork from the daily apps. That artwork is AI-made, so those posts tell X.
+- **Cost:** X lists $0.20 for a post with a link, about $6 a month (29 Dec 2026). Long captions need X Premium on the account; without it a long post waits and the owner is told.
+- **X's rules for automated accounts:** the "Automated" label, a line in the bio, and a link to an account a person runs. The owner sets these on X.
+- **Not here:** the Telegram group, replies, and D274 to D277, which are on other branches.
+- **X post:** none, because it is about how we post, not something builders use.
