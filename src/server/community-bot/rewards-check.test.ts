@@ -17,8 +17,8 @@ const backlog: PayoutHealth = { held: 144, oldestHeld: new Date("2026-12-20T14:2
 
 describe("interpretation layer", () => {
   it("reads the model's JSON, and ignores anything else", () => {
-    expect(parseInterpretation('{"intent":"reward_missing","forSomeoneElse":true}')).toEqual({ intent: "reward_missing", forSomeoneElse: true });
-    expect(parseInterpretation('Sure! {"intent":"fees"}')).toEqual({ intent: "fees", forSomeoneElse: false });
+    expect(parseInterpretation('{"intent":"reward_missing","forSomeoneElse":true}')).toMatchObject({ intent: "reward_missing", forSomeoneElse: true });
+    expect(parseInterpretation('Sure! {"intent":"fees"}')).toMatchObject({ intent: "fees", forSomeoneElse: false });
     expect(parseInterpretation('{"intent":"buy_token"}')).toBeNull();
     expect(parseInterpretation("I think it's a question")).toBeNull();
   });
@@ -29,7 +29,7 @@ describe("interpretation layer", () => {
   });
   it("takes the wallet from the text, never from the model, and a bare address is a wallet check", async () => {
     const model = vi.fn(async () => '{"intent":"smalltalk"}');
-    expect(await interpret(W.toUpperCase().replace("0X", "0x"), model)).toEqual({ intent: "wallet_check", forSomeoneElse: false, wallet: W });
+    expect(await interpret(W.toUpperCase().replace("0X", "0x"), model)).toMatchObject({ intent: "wallet_check", forSomeoneElse: false, wallet: W });
     expect(await interpret(`check ${W} pls`, async () => '{"intent":"question"}')).toMatchObject({ intent: "wallet_check", wallet: W });
     expect(await interpret("hi", async () => { throw new Error("down"); })).toMatchObject({ intent: "question" });
   });
@@ -197,7 +197,7 @@ describe("the bot with reward tools", () => {
   });
   it("tells the team when someone says a reward is missing but everything looks paid", async () => {
     const paidOnly: WalletReport = { wallet: W, known: true, days: [{ kind: "day", gdDay: "2026-12-20", naira: 300, state: "paid", txHash: "0xabc", reason: null, createdAt: now }], bonuses: [], pendingClaims: [] };
-    const { bot, deps } = rewardBot({ wallet: vi.fn(async () => paidOnly), understand: async () => ({ intent: "reward_missing", forSomeoneElse: false, wallet: W }) });
+    const { bot, deps } = rewardBot({ wallet: vi.fn(async () => paidOnly), understand: async () => ({ intent: "reward_missing", forSomeoneElse: false, wallet: W, standalone: "my reward never came" }) });
     await bot.handle({ update_id: 1, message: msg(`my reward never came ${W}`, { chat: dm }) });
     expect(vi.mocked(deps.notifyOwner!).mock.calls.map((c) => c[0]).join()).toContain("sees nothing wrong");
   });

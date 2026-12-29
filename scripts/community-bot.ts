@@ -14,7 +14,7 @@ import { loadNotes } from "../src/server/community-bot/kb";
 import { interpret } from "../src/server/community-bot/interpret";
 import { chainBalance, readFeeStatus, rewardsFacts } from "../src/server/community-bot/live";
 import { payoutHealth, walletReport } from "../src/server/community-bot/rewards-check";
-import { ensureSchema, getState, kbSql, logQuestion, search, setState, syncChunks, takeUnanswered } from "../src/server/community-bot/store";
+import { ensureSchema, forgetOldTurns, getState, kbSql, logQuestion, recentTurns, saveExchange, search, setState, syncChunks, takeUnanswered } from "../src/server/community-bot/store";
 import { Telegram } from "../src/server/community-bot/telegram";
 import { getDb } from "../src/server/db/client";
 import { sendTelegram } from "../src/server/support/ticket";
@@ -54,7 +54,10 @@ async function main(token: string) {
     write: async (system, prompt) => (await generateText({ model, system, prompt, maxOutputTokens: 500, temperature: 0.2 })).text,
     fees: () => readFeeStatus({ db, balance }),
     rewards: () => rewardsFacts({ db, balance, health: () => payoutHealth(db) }),
-    understand: (text) => interpret(text, async (system, prompt) => (await generateText({ model, system, prompt, maxOutputTokens: 60, temperature: 0 })).text),
+    // Room for the intent and the rewritten question: a cut-off reply isn't JSON and falls back to word checks.
+    understand: (text, context) => interpret(text, async (system, prompt) => (await generateText({ model, system, prompt, maxOutputTokens: 250, temperature: 0 })).text, context),
+    recall: (chatId, userId) => recentTurns(sql, chatId, userId),
+    remember: (x) => saveExchange(sql, x),
     health: () => payoutHealth(db),
     wallet: (address) => walletReport(db, address),
     logQuestion: (q) => logQuestion(sql, q),
@@ -80,6 +83,11 @@ async function main(token: string) {
     if (open.length) await sendTelegram(`Community bot: ${open.length} question(s) it couldn't answer today. Add the answers to docs/kb so it knows next time.\n\n${open.map((q) => `• ${q.slice(0, 300)}`).join("\n")}`, process.env, fetch);
   };
   setInterval(() => void digest().catch(() => {}), 60 * 60_000).unref();
+
+  // Conversations are deleted after KEEP_DAYS (D277; the privacy page says so).
+  const forget = () => void forgetOldTurns(sql).catch((e) => console.warn(`[community-bot] forget: ${(e as Error).message}`));
+  setInterval(forget, 60 * 60_000).unref();
+  forget();
 
   let offset = Number((await getState(sql, "tg_offset")) ?? 0);
   for (;;) {
