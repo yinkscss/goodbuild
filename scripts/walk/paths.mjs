@@ -284,6 +284,7 @@ export const NOT_WALKED = {
 /** What a green walk does not prove. Printed in every report, so nobody reads more into it. */
 export const STILL_BY_HAND = [
   "Email sign-in (a real code is emailed) and real wallet apps: the wallet here is a stand-in.",
+  "Building an app with a contract, and asking for a change to a built app: only a plain website is built.",
   "Real AI builds: the builder follows a script. Use scripts/live-check.mjs (spends AI credit).",
   "The GoodDollar face check, and everything behind it: a day's build, votes and rewards.",
   "Real money: deploying to Celo, buying credits, cash out and airtime.",
