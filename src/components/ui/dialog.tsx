@@ -28,7 +28,7 @@ function DialogContent({
       >
         {children}
         <DialogPrimitive.Close
-          className="absolute top-4 right-4 grid size-8 place-items-center rounded-full bg-canvas text-grey-600 transition-colors duration-200 ease-gb outline-none hover:bg-tint hover:text-violet focus-visible:shadow-focus sm:top-7 sm:right-7"
+          className="absolute top-4 right-4 grid size-8 after:absolute after:-inset-1.5 place-items-center rounded-full bg-canvas text-grey-600 transition-colors duration-200 ease-gb outline-none hover:bg-tint hover:text-violet focus-visible:shadow-focus sm:top-7 sm:right-7"
           aria-label="Close"
         >
           <X className="size-4" />

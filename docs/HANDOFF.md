@@ -4,8 +4,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 
 ## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
 - One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
-- **To switch on:** GoodCash confirms its key and allows our domains (`docs/partners/goodcash-signin.md`), then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
+- **The sign-in sheet is new for everyone, with no switch** (`connect-modal.tsx`): the ways in, then the partner's email, then the code. On phones it sits on the bottom edge and lifts above the keyboard. Look at every state at `/dev/preview?state=modal` (development only).
+- **To switch GoodCash on:** GoodCash confirmed its key. It still has to finish its safety check and allow our domains (`docs/partners/goodcash-signin.md`). Then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
 - **New in production builds:** `NEXT_PUBLIC_GOODDROPS_SIGNIN` and `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` now reach the build. If either was ever set in `.env.production`, it starts to work with this deploy.
+- **Open:** GoodCash asked if every payment shows the amount and who gets it. Not today; the partner guide lists each payment.
 - **Not verified:** a real GoodCash sign-in, the top-up signature on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz.
 
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
