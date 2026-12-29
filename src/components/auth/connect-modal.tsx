@@ -86,6 +86,12 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
   const [via, setVia] = React.useState<PartnerId | null>(() => offered.find((id) => id === lastMagicApp()) ?? null);
   const partner = via ? PARTNERS[via] : null;
   const attestRef = React.useRef<HTMLInputElement>(null);
+  /** Counts presses without the 18+ tick. Each one brings the tick box, and the message above it, into view. */
+  const [missedTicks, setMissedTicks] = React.useState(0);
+  React.useEffect(() => {
+    // After the message is on the page: it pushes the box down, out of sight on a small phone.
+    if (missedTicks) attestRef.current?.closest("label")?.scrollIntoView?.({ block: "nearest" });
+  }, [missedTicks]);
 
   const attestation: Attestation = { ageOk: attested, notUsPerson: attested };
   const awaitingCode = auth.phase === "awaiting-code" || auth.phase === "verifying-code";
@@ -95,6 +101,7 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
     if (attested) return true;
     setLocalError("Please confirm you're 18 or older and not a US person.");
     attestRef.current?.focus();
+    setMissedTicks((n) => n + 1);
     return false;
   }
 

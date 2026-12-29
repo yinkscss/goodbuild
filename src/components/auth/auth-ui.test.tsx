@@ -197,6 +197,28 @@ describe("connect modal", () => {
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz", "goodcash");
   });
 
+  it("brings the 18+ box into view when someone continues without ticking it", async () => {
+    localStorage.clear();
+    const seen: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    // The message must already be on the page, or it would push the box back out of view.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(`${this.textContent} | ${screen.queryByRole("alert")?.textContent}`);
+    };
+    try {
+      const auth = makeAuth({ partners: ["gooddrops", "goodcash"] });
+      await openModal(auth);
+      await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
+      await userEvent.type(screen.getByLabelText(/your goodcash email/i), "ada@lagosbuilders.xyz");
+      await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatch(/18 or older.*\| Please confirm you're 18/);
+      expect(auth.sendEmailCode).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
   it("shows only the partners that are switched on", async () => {
     localStorage.clear();
     await openModal(makeAuth({ partners: ["gooddrops"] }));
