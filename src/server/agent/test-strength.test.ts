@@ -106,6 +106,7 @@ describe("fuzz tests and the clock (D280)", { timeout: 60_000 }, () => {
     const [a, b] = await Promise.all([run(body), run(body)]);
     expect(a.results).toEqual(b.results);
     expect(a.results[0]).toMatchObject({ test: "testSmall", ok: false });
+    expect(a.results[0].runs).toBeLessThan(24);
     expect(a.results[0].reason).toMatch(/AssertionFailed\(too big\) \(with amount = \d+, who = "0x/);
   });
 
@@ -114,6 +115,21 @@ describe("fuzz tests and the clock (D280)", { timeout: 60_000 }, () => {
       struct Item { uint8 kind; string name; int16 delta; }
       function testKinds(bool a, bytes32 b, bytes calldata c, string calldata d, int256 e, uint8[] calldata f, Item calldata g, address[2] calldata h) public pure { a; b; c; d; e; f; g; h; }`);
     expect(results).toEqual([expect.objectContaining({ ok: true, runs: 24 })]);
+  });
+
+  it("only pass an enum its real choices, wherever it sits", async () => {
+    const { results } = await run(`
+      enum Mode { A, B, C }
+      struct Move { Mode mode; uint8 n; }
+      uint256 constant TOP = 255;
+      function testMode(Mode m, Mode[] calldata many, Move calldata move) public pure { many; assertTrue(uint8(m) < 3 && uint8(move.mode) < 3, "a real choice"); }
+      function testPlainNumber(uint8 n) public pure { assertTrue(n < TOP, "255 is still tried"); }`);
+    expect(results).toEqual([expect.objectContaining({ test: "testMode", ok: true, runs: 24 }), expect.objectContaining({ test: "testPlainNumber", ok: false, runs: 3 })]);
+  });
+
+  it("say plainly when an input can't be made up", async () => {
+    const { results } = await run(`function testCallback(function(uint256) external returns (uint256) f) public pure { f; }`);
+    expect(results[0]).toMatchObject({ ok: false, runs: 0, reason: expect.stringMatching(/never ran: GoodBuild can't make up a function/) });
   });
 
   it("bound keeps a value in range, and warp moves the time for that test only", async () => {
@@ -127,6 +143,8 @@ describe("fuzz tests and the clock (D280)", { timeout: 60_000 }, () => {
   it("an exploit test may take parameters", () => {
     const body = "contract T { function testExploitUnauthorized(address who) public { assertEq(a, who, \"x\"); } }";
     expect(exploitTests({ "contracts/test/A.t.sol": body }).map((t) => t.name)).toEqual(["testExploitUnauthorized"]);
+    const spaced = body.replace("function testExploit", "function\n\t testExploit");
+    expect(exploitTests({ "contracts/test/A.t.sol": spaced }).map((t) => t.name)).toEqual(["testExploitUnauthorized"]);
   });
 });
 
@@ -150,6 +168,15 @@ describe("how good the tests are (D280)", { timeout: 120_000 }, () => {
   it("says nothing when a test fails: the ordinary fix comes first", async () => {
     const s = await testStrength(project(WEAK.replace('(address(locker)), 0, "saved")', '(address(locker)), 9e18, "saved")')));
     expect(s).toMatchObject({ measured: false, survived: [] });
+  });
+
+  it("doesn't count a mistake as caught when the tests couldn't run on it", async () => {
+    let first = true;
+    const once: typeof runContractTests = (report) => {
+      if (first) { first = false; return runContractTests(report); }
+      return Promise.resolve({ results: [], issues: [{ file: "contracts/test/Locker.t.sol", message: "The contract tests didn't finish", source: "test" }] });
+    };
+    expect(await testStrength(project(WEAK), {}, { run: once })).toMatchObject({ measured: true, tried: 0, survived: [] });
   });
 
   it("puts each mistake where the code is, and picks the same ones every time", async () => {

@@ -3198,7 +3198,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Many values, not one:** a test function can take inputs, and is run 24 times with different ones, edge values included. The values are the same each run, so a failure can be repeated. `bound` keeps a value in range.
 - **Time:** `warp` moves the clock, so deadlines, locks and turns can be tested. Each test starts from a fresh block.
 - **Do the tests notice a mistake?** For contracts that hold people's money, GoodBuild puts up to 8 deliberate mistakes in the contract, one at a time (a check removed, a comparison flipped), and runs the tests. A mistake no test notices is a gap, and the builder gets one pass to close it.
-- **It can't break a build:** that pass runs once, after the page review. If it breaks a check or removes a test, everything goes back to how it was. `CONTRACT_TEST_STRENGTH=off` turns it off.
+- **It can't break a build:** that pass runs once, after the page review. If it breaks a check, removes a test or is cut short (the AI provider fails, credits run out), everything goes back to how it was and the build still finishes. `CONTRACT_TEST_STRENGTH=off` turns it off.
 - **At a mainnet deploy** every contract's own tests must pass, not only those of contracts holding money. If they fail, the owner sees it in plain words with a button that asks the builder to fix it. If the tests can't run at all, that alone doesn't block a deploy.
 - **Older projects:** a test function with inputs used to be skipped and now runs, so an old project that has a failing one is stopped at its next mainnet deploy until it is fixed. What is already live is not touched.
 - **Not an audit**, and nothing may call it one. It finds untested behaviour, not a wrong idea.

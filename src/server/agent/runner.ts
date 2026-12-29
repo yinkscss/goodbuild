@@ -34,7 +34,7 @@ import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
 import { aiCreditsConfig } from "./ai-credits";
 import { fixContext, reviewFixContext, testFixContext } from "./focused";
-import { lostTests, strengthMessage, testStrength, weakSpots } from "./test-strength";
+import { lostTests, strengthMessage, testStrength, UNMEASURED, weakSpots } from "./test-strength";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
 import { decideFunding } from "@/server/credits/cap";
@@ -1304,7 +1304,16 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       stopIfRequested();
       const label = "Checking how good the contract tests are";
       step({ id: "strength", label, status: "running" });
-      const found = await testStrength(ws.files, contractOptions);
+      // This step is extra: the build already passed. If it breaks (a compiler that won't start, a model that is down, credits
+      // that run out), the build finishes as it was. No model call comes after it, so a resumed build still lines up.
+      const carryOn = (error: unknown) => {
+        if (error instanceof LeaseLostError || error instanceof TurnStoppedError || error instanceof ResumeFailedError || job.signal?.aborted) throw error;
+        console.error("[strength]", error);
+      };
+      const found = await testStrength(ws.files, contractOptions).catch((error) => {
+        carryOn(error);
+        return UNMEASURED;
+      });
       const missed = weakSpots(found);
       if (!missed) {
         log(found.measured ? `✓ contract tests: every function is tested${found.tried ? `, and they caught all ${plural(found.tried, "deliberate mistake")}` : ""}` : "· contract tests: couldn't be measured, nothing changed");
@@ -1327,11 +1336,18 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         stepParent = "strength:fix";
         let after: CheckReport;
         let untouched: boolean;
+        let cutShort = false;
         try {
           await focused(testFixContext({ request: setup.request, message: strengthMessage(found), files: ws.files }), () => phase(TIER_FOR.build, true, { maxRounds: FIX_MAX_ROUNDS }));
           keepTheme();
           untouched = filesKey(ws.files) === beforeKey;
           after = untouched ? report : await checkNow("strength");
+        } catch (error) {
+          carryOn(error);
+          untouched = false;
+          after = { ...report, ok: false };
+          cutShort = true;
+          for (const s of record.steps.filter((x) => x.parent === "strength:fix" && x.status === "running")) step({ ...s, status: "done" });
         } finally {
           stepParent = undefined;
         }
@@ -1343,8 +1359,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           step({ id: "strength:fix", label: "Adding the missing contract tests", detail: "added, and they all pass", status: "done" });
         } else {
           goBack();
-          log(untouched ? "· contract tests: the builder changed nothing" : `! contract tests: ${lost.length ? `the builder removed ${lost.slice(0, 3).join(", ")}` : "the new ones didn't pass"}, so the files were left as they were`);
-          step({ id: "strength:fix", label: "Adding the missing contract tests", detail: untouched ? "nothing was changed" : "left as it was: the new tests didn't pass", status: "done" });
+          log(untouched ? "· contract tests: the builder changed nothing" : `! contract tests: ${lost.length ? `the builder removed ${lost.slice(0, 3).join(", ")}` : cutShort ? "this step was cut short" : "the new ones didn't pass"}, so the files were left as they were`);
+          step({ id: "strength:fix", label: "Adding the missing contract tests", detail: untouched ? "nothing was changed" : cutShort ? "left as it was: this step was cut short" : "left as it was: the new tests didn't pass", status: "done" });
         }
       }
     }

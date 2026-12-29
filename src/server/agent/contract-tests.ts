@@ -29,7 +29,7 @@ export interface UntestedFunctions {
  * child process with a timeout (P16). Local only: nothing is deployed to a network.
  */
 export function runContractTests(
-  report: Pick<CheckReport, "tests" | "abis" | "targets">,
+  report: Pick<CheckReport, "tests" | "abis" | "targets" | "enums">,
   timeoutMs = 60_000,
 ): Promise<{ results: ContractTestResult[]; issues: CheckIssue[]; untested?: UntestedFunctions[] }> {
   const tests = report.tests ?? [];
@@ -53,6 +53,6 @@ export function runContractTests(
         .map((r) => ({ file: r.file, message: `${r.contract}.${r.test} failed: ${r.reason ?? "reverted"}`, source: "test" as const }));
       resolve({ results, issues, untested: out.untested ?? [] });
     });
-    child.stdin?.end(JSON.stringify({ tests, abis: report.abis ?? [], targets: report.targets ?? [] }));
+    child.stdin?.end(JSON.stringify({ tests, abis: report.abis ?? [], targets: report.targets ?? [], enums: report.enums ?? {} }));
   });
 }
