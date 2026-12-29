@@ -28,9 +28,10 @@ for i in $(seq 1 36); do
   sleep 5
 done
 
-# Never dearer than DeepSeek itself (dollars per million tokens; src/config/model-pricing.ts), and one model only. The cached
-# price matters most: a build sends the same text again and again.
-"${GW[@]}" routing set --allow-model deepseek-v4-flash --max-input-price 0.30 --max-cached-input-price 0.006 --max-output-price 1.20 --confirm-empty
+# One model only, and prices (dollars per million tokens) at which a build call costs less than at DeepSeek (0.30 new text, 0.006
+# repeated text, 1.20 answers). Repeated text may cost more than there, because the other two cost at most half. AntSeed's own
+# minimum trust score of 60 stays on. On 29 Dec 2026 two free sellers and one or two paid ones fitted.
+"${GW[@]}" routing set --allow-model deepseek-v4-flash --max-input-price 0.15 --max-cached-input-price 0.03 --max-output-price 0.60 --confirm-empty
 made=$("${GW[@]}" key create --label goodbuild --daily-limit 10 --json)
 field() { printf '%s' "$made" | docker run --rm -i --entrypoint node goodbuild:latest -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[process.argv[1]]??"")))' "$1"; }
 KEY=$(field apiKey); WALLET=$(field identityAddress)
@@ -45,5 +46,5 @@ mv "$ENV_FILE.new" "$ENV_FILE"
 "${C[@]}" up -d web worker
 echo "Done. GoodBuild's AI credits wallet is $WALLET"
 echo "Sellers that fit the limits right now (if there are none, don't add credits yet: see docs/DEPLOY.md, AI credits):"
-"${GW[@]}" routing preview deepseek-v4-flash || true
+"${GW[@]}" routing preview --model deepseek-v4-flash || true
 echo "Next: open /hackathon/admin/ai-credits and add credits with G\$. Then back up the wallet: docs/DEPLOY.md, AI credits."

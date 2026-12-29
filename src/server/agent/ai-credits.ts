@@ -42,36 +42,62 @@ export function hasCheapModel(env: Env = process.env): boolean {
 
 const hasPictures = (req: ModelRequest) => req.messages.some((m) => m.role === "user" && Array.isArray(m.content) && m.content.some((p) => p.type === "image"));
 
+/** The same request for a model that can't see: each picture becomes a line saying so, for the builder to pass on. */
+function withoutPictures(req: ModelRequest): ModelRequest {
+  const note = { type: "text" as const, text: "[A picture was attached here, but pictures can't be opened right now. Work from the words, and tell the person in your reply that you couldn't see their picture.]" };
+  return { ...req, messages: req.messages.map((m) => (m.role === "user" && Array.isArray(m.content) ? { ...m, content: m.content.map((p) => (p.type === "image" ? note : p)) } : m)) };
+}
+
 /**
  * The credits first, then DeepSeek. A call that fails before it has said anything moves over without a trace; one that
  * breaks off halfway is thrown as always (the runner repeats it) and the repeat goes to DeepSeek. Calls with pictures
- * always go to DeepSeek: whether a seller's model reads them isn't known. Usage is reported under DeepSeek's own name,
+ * go to DeepSeek: whether a seller's model reads them isn't known. Usage is reported under DeepSeek's own name,
  * because a seller's spelling of it would be billed at the price for unknown models.
+ *
+ * When DeepSeek is the one that's empty, a call that skipped the credits tries them before giving up, so a hiccup or an
+ * uploaded picture doesn't fail a build the credits can carry. A call with no tools is only there to look at pictures
+ * (the review), and blind it would be worthless, so that one fails and its caller skips it.
  */
 export function withAiCredits(credits: ModelClient, direct: ModelClient, state: { until: number } = { until: 0 }, now: () => number = Date.now): ModelClient {
+  /** True when the credits answered, false when they failed before saying anything. */
+  async function* onCredits(req: ModelRequest): AsyncGenerator<ModelEvent, boolean> {
+    let emitted = false;
+    try {
+      // One try: there is a second way to go.
+      for await (const event of credits.stream({ ...req, noRetries: true })) {
+        emitted = true;
+        yield event.type === "usage" ? ({ ...event, model: MODEL_IDS.cheap } satisfies ModelEvent) : event;
+      }
+      return true;
+    } catch (error) {
+      if (req.signal?.aborted) throw error;
+      state.until = now() + COOLDOWN_MS;
+      const funds = error instanceof ProviderFundsError;
+      console.warn(`[ai-credits] ${emitted ? "a call broke off" : "a call failed"} (${funds ? "no credits left" : (error as Error).message.slice(0, 200)})`);
+      // Not a ProviderFundsError: that one stops the build, and DeepSeek may still have money.
+      if (emitted) throw funds ? new ModelUnavailableError("The AI provider stopped halfway.") : error;
+      return false;
+    }
+  }
   return {
     async *stream(req: ModelRequest) {
-      if (req.tier !== "cheap" || hasPictures(req) || now() < state.until) {
+      if (req.tier !== "cheap") {
         yield* direct.stream(req);
         return;
       }
+      const pictures = hasPictures(req);
+      const tried = !pictures && now() >= state.until;
+      if (tried && (yield* onCredits(req))) return;
       let emitted = false;
       try {
-        // One try: DeepSeek is the second one.
-        for await (const event of credits.stream({ ...req, noRetries: true })) {
+        for await (const event of direct.stream(req)) {
           emitted = true;
-          yield event.type === "usage" ? ({ ...event, model: MODEL_IDS.cheap } satisfies ModelEvent) : event;
+          yield event;
         }
-        return;
       } catch (error) {
-        if (req.signal?.aborted) throw error;
-        state.until = now() + COOLDOWN_MS;
-        const why = (error as Error).message;
-        console.warn(`[ai-credits] ${emitted ? "a call broke off" : "a call failed, using DeepSeek"} (${error instanceof ProviderFundsError ? "no credits left" : why.slice(0, 200)})`);
-        // Not a ProviderFundsError: that one pauses every build, and DeepSeek may still have money.
-        if (emitted) throw error instanceof ProviderFundsError ? new ModelUnavailableError("The AI provider stopped halfway.") : error;
+        if (!(error instanceof ProviderFundsError) || emitted || tried || (pictures && !req.tools?.length)) throw error;
+        if (!(yield* onCredits(pictures ? withoutPictures(req) : req))) throw error;
       }
-      yield* direct.stream(req);
     },
   };
 }

@@ -4,10 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { decodeAbiParameters, parseEther } from "viem";
 
 const HASH = `0x${"ab".repeat(32)}`;
-const m = vi.hoisted(() => ({ write: vi.fn(), balance: vi.fn(), simulate: vi.fn() }));
+const m = vi.hoisted(() => ({ write: vi.fn(), balance: vi.fn(), simulate: vi.fn(), receipt: vi.fn() }));
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => ({ ensureWallet: async () => ({ address: "0x2222222222222222222222222222222222222222", chainId: 42220 }), switchChain: vi.fn(), getWalletClient: async () => ({}) }) }));
 vi.mock("@/lib/auth/wallet-transactions", () => ({ writeWalletContract: m.write }));
-vi.mock("viem", async (original) => ({ ...(await original<typeof import("viem")>()), createPublicClient: () => ({ readContract: m.balance, simulateContract: m.simulate }) }));
+vi.mock("viem", async (original) => ({ ...(await original<typeof import("viem")>()), createPublicClient: () => ({ readContract: m.balance, simulateContract: m.simulate, waitForTransactionReceipt: m.receipt }) }));
 
 import { TopUpForm, type TopUpStatus } from "./top-up-form";
 
@@ -21,6 +21,7 @@ beforeEach(() => {
   answers = ["waiting", "added"];
   m.balance.mockResolvedValue(parseEther("500000"));
   m.simulate.mockResolvedValue({});
+  m.receipt.mockResolvedValue({ status: "success" });
   m.write.mockReset().mockResolvedValue(HASH);
   vi.stubGlobal("fetch", async (_url: string, init?: RequestInit) => {
     if (init?.method !== "POST") return Response.json({ ...status, availableUsd: 6.5 });
@@ -81,6 +82,25 @@ it("says not to pay again when the credits take long", async () => {
   show();
   await waitFor(() => expect(screen.getByText(/Don't pay again/)).toBeInTheDocument());
   expect(screen.queryByRole("button", { name: "Buy AI credits" })).toBeNull();
+  expect(window.localStorage.getItem("gb:ai-credits:pending")).toBe(HASH);
+});
+
+it("forgets a payment Celo refused, so the page isn't stuck on it", async () => {
+  m.receipt.mockResolvedValue({ status: "reverted" });
+  show();
+  await buy("50000");
+  await userEvent.click(screen.getByRole("button", { name: "Pay with G$" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("still in your wallet");
+  expect(recorded).toEqual([]);
+  expect(window.localStorage.length).toBe(0);
+  expect(screen.getByRole("button", { name: "Buy AI credits" })).toBeInTheDocument();
+});
+
+it("says when GoodDollar has the G$ but couldn't add the credits, and keeps the payment", async () => {
+  answers = ["failed"];
+  window.localStorage.setItem("gb:ai-credits:pending", HASH);
+  show();
+  expect(await screen.findByText(/couldn't add the credits/)).toBeInTheDocument();
   expect(window.localStorage.getItem("gb:ai-credits:pending")).toBe(HASH);
 });
 

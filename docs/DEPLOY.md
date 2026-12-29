@@ -333,18 +333,18 @@ What it does: the owner pays G$ on a GoodBuild page, GoodDollar turns it into cr
 cd /opt/goodbuild/deploy && ./setup-ai-credits.sh --write
 ```
 
-It starts the `ai-credits` service, limits it to `deepseek-v4-flash` at no more than DeepSeek's own prices, and to 10 dollars a day, makes one key and restarts web and worker. The key is never printed. The gateway makes its own wallet and only its address leaves it.
+It starts the `ai-credits` service, limits it to `deepseek-v4-flash` at prices that make a build call cheaper than at DeepSeek, and to 10 dollars a day, makes one key and restarts web and worker. The key is never printed. The gateway makes its own wallet and only its address leaves it.
 
-**Before adding credits, read the list of sellers it prints at the end.** An empty list means nobody on AntSeed sells the model at DeepSeek's price or less right now, and the credits would sit unused. What sellers charge is not verified: their public price page was down on 29 Dec 2026. The limits are changed with `antseed gateway routing set` (the full line is in the script). Above DeepSeek's price GoodBuild pays the difference, because people are still billed at DeepSeek's.
+**Before adding credits, read the list of sellers it prints at the end.** An empty list means nobody fits the limits right now, and the credits would sit unused. On 29 Dec 2026, within the hour, two free sellers and one or two paid ones fitted (0.09 and 0.13 dollars per million tokens of new text); it changes by the minute. AntSeed ranks the free ones first, so credits can last much longer than expected. The limits are changed with `antseed gateway routing set` (the full line is in the script).
 
 **Add credits:** sign in with a wallet in `ADMIN_WALLETS`, open `/hackathon/admin/ai-credits`, type the G$ and sign once. About 5 dollars is a good first amount: one seller can hold 1 dollar aside. The page refuses more than AntSeed's limit for the wallet, because over it the G$ is spent and no credits arrive. Never send G$ to the vault with a plain transfer: it names no buyer, so it earns nothing.
 
 **Back up the wallet** right after setup and after every upgrade. Its keys exist only in the `goodbuild_ai-credits-data` volume; losing it loses the credits. The nightly database backup does not include it. AntSeed's own export asks for a password: `docker compose --env-file .env.production exec ai-credits antseed gateway export --help`.
 
 - **Is it used?** `docker compose --env-file .env.production logs worker | grep ai-credits` lists every call that fell back to DeepSeek, with the reason. What it spent: `docker compose --env-file .env.production exec ai-credits antseed gateway key usage`.
-- **Who can answer right now, and why others can't:** `docker compose --env-file .env.production exec ai-credits antseed gateway routing preview deepseek-v4-flash --all`.
+- **Who can answer right now, and why others can't:** `docker compose --env-file .env.production exec ai-credits antseed gateway routing preview --model deepseek-v4-flash --all`.
 - **Turn it off:** empty `AI_CREDITS_API_KEY` in `.env.production`, then `docker compose --env-file .env.production up -d web worker`. Builds use DeepSeek only.
-- **Keep a little on DeepSeek.** It still reads pictures (the look at a finished page, uploads, follow screenshots). With DeepSeek empty and the credits working, builds carry on and only the look is skipped.
+- **Keep a little on DeepSeek.** It still reads pictures (the look at a finished page, uploads, follow screenshots). With DeepSeek empty and the credits working, builds carry on: the look is skipped, and someone who uploaded a picture is told it couldn't be seen.
 - **Low credits:** one Telegram message under 2 dollars, at most every 6 hours.
 - **A payment that never arrives as credits:** the page keeps it and "Check again" is safe to press. After an hour, send GoodDollar the transaction.
 - **Who sees the text:** each call, with the person's request and the app's code, goes to an independent seller on AntSeed instead of DeepSeek.

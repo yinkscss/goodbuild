@@ -42,7 +42,8 @@ describe("telling GoodDollar about a payment (D281)", () => {
   it("is added only once every part of it is funded", async () => {
     vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await recordTopUp("0x1", answer({ events: [{ fundingStatus: "funded" }] }))).toBe("added");
-    expect(await recordTopUp("0x1", answer({ events: [{ fundingStatus: "failed" }] }))).toBe("waiting");
+    expect(await recordTopUp("0x1", answer({ events: [{ fundingStatus: "funded" }, { fundingStatus: "failed" }] }))).toBe("failed");
+    expect(await recordTopUp("0x1", answer({ events: [{ fundingStatus: "pending" }] }))).toBe("waiting");
     expect(await recordTopUp("0x1", answer({ events: [] }))).toBe("waiting");
     expect(await recordTopUp("0x1", answer({}, 500))).toBe("waiting");
     expect(await recordTopUp("0x1", (async () => { throw new Error("down"); }) as unknown as typeof fetch)).toBe("waiting");

@@ -89,6 +89,39 @@ describe("AI credits in front of DeepSeek (D281)", () => {
   });
 });
 
+describe("when DeepSeek is the empty one (D281)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const empty = () => client([], { after: 0, error: new ProviderFundsError("The AI provider account is out of funds (DeepSeek, 402)") });
+  const picture = { role: "user" as const, content: [{ type: "text" as const, text: "like this" }, { type: "image" as const, data: "AA==", mediaType: "image/png" as const }] };
+  const tools = [{ type: "function" as const, function: { name: "x", description: "", parameters: {} } }] as unknown as ModelRequest["tools"];
+
+  it("tries the credits again during the quiet spell, instead of failing the build", async () => {
+    const credits = client(says("credits"));
+    expect((await text(withAiCredits(credits.c, empty().c, { until: Date.now() + COOLDOWN_MS }))).said).toBe("credits");
+  });
+
+  it("carries a build with an uploaded picture on, and has the builder say it couldn't see it", async () => {
+    const credits = client(says("credits"));
+    expect((await text(withAiCredits(credits.c, empty().c), req({ messages: [picture], tools }))).said).toBe("credits");
+    const sent = JSON.stringify(credits.seen[0].messages);
+    expect(sent).toContain("couldn't see their picture");
+    expect(sent).not.toContain("AA==");
+  });
+
+  it("doesn't let a blind model judge the look of a page", async () => {
+    const credits = client(says("credits"));
+    await expect(text(withAiCredits(credits.c, empty().c), req({ messages: [picture] }))).rejects.toBeInstanceOf(ProviderFundsError);
+    expect(credits.seen).toHaveLength(0);
+  });
+
+  it("says the account is empty when both are, asking the credits once", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const credits = empty();
+    await expect(text(withAiCredits(credits.c, empty().c))).rejects.toBeInstanceOf(ProviderFundsError);
+    expect(credits.seen).toHaveLength(1);
+  });
+});
+
 describe("the gateway's API (D281)", () => {
   let server: Server | undefined;
   afterEach(() => new Promise<void>((done) => (server ? server.close(() => done()) : done())));

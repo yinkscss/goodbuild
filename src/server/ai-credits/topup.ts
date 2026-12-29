@@ -84,11 +84,11 @@ export async function creditsStatus(buyer: Address, payer: Address, env: Env = p
   return { buyer, ...balance, usdPerGd, minGd, maxGd: maxGd < minGd ? 0 : maxGd };
 }
 
-export type RecordResult = "added" | "waiting";
+export type RecordResult = "added" | "waiting" | "failed";
 
 /**
  * Tell GoodDollar about a payment, by its transaction. Safe to repeat: it credits a payment once. "waiting" covers a
- * payment it can't see yet and one it hasn't funded yet; the page asks again.
+ * payment it can't see yet and one it hasn't funded yet; the page asks again. "failed": it has the G$ and couldn't fund it.
  */
 export async function recordTopUp(txHash: string, fetcher: typeof fetch = fetch): Promise<RecordResult> {
   try {
@@ -98,6 +98,7 @@ export async function recordTopUp(txHash: string, fetcher: typeof fetch = fetch)
       return "waiting";
     }
     const { events = [] } = (await res.json()) as { events?: Array<{ fundingStatus?: string }> };
+    if (events.some((e) => e.fundingStatus === "failed")) return "failed";
     return events.length > 0 && events.every((e) => e.fundingStatus === "funded") ? "added" : "waiting";
   } catch (error) {
     console.warn(`[ai-credits] couldn't reach GoodDollar: ${(error as Error).message}`);

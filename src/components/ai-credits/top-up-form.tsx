@@ -11,6 +11,7 @@ import { GD_AI_VAULT } from "@/lib/ai-credits";
 import { AlreadySentError, isRawWalletError } from "@/lib/auth/already-sent";
 import { useAuth } from "@/lib/auth/context";
 import { writeWalletContract } from "@/lib/auth/wallet-transactions";
+import { isUserRejection } from "@/lib/auth/session-client";
 import { explorerTxUrl } from "@/lib/deploy/explorer";
 
 export interface TopUpStatus {
@@ -46,7 +47,7 @@ function save(hash: string | null) {
   }
 }
 
-type Phase = { name: "idle" } | { name: "confirm" } | { name: "signing" } | { name: "adding"; hash: string } | { name: "waiting"; hash: string } | { name: "done"; hash: string };
+type Phase = { name: "idle" } | { name: "confirm" } | { name: "signing" } | { name: "adding"; hash: string } | { name: "waiting"; hash: string; failed?: boolean } | { name: "done"; hash: string };
 
 /** The owner's top-up (D281): type an amount of G$, see what it buys, sign once. `pollMs` is for tests. */
 export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { setUp: boolean; status: TopUpStatus | null; gateway: "ready" | "off" | "down"; pollMs?: number }) {
@@ -67,6 +68,17 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
   const add = React.useCallback(
     async (hash: string) => {
       setPhase({ name: "adding", hash });
+      // A payment Celo refused moved no G$: forget it. When Celo can't be read, ask GoodDollar anyway.
+      const receipt = await createPublicClient({ chain: celo, transport: http() }).waitForTransactionReceipt({ hash: hash as `0x${string}`, timeout: 60_000 }).catch(() => null);
+      if (receipt?.status === "reverted") {
+        save(null);
+        if (live.current) {
+          setPhase({ name: "idle" });
+          setError("The payment didn't go through on Celo. Your G$ is still in your wallet.");
+        }
+        return;
+      }
+      let failed = false;
       for (let i = 0; i < 20 && live.current; i++) {
         const out = await fetch("/api/ai-credits", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ txHash: hash }) }).then((r) => (r.ok ? (r.json() as Promise<{ status?: string }>) : null), () => null);
         if (out?.status === "added") {
@@ -75,9 +87,11 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
           await refresh();
           return;
         }
+        failed = out?.status === "failed";
+        if (failed) break;
         await new Promise((t) => setTimeout(t, pollMs));
       }
-      if (live.current) setPhase({ name: "waiting", hash });
+      if (live.current) setPhase({ name: "waiting", hash, failed });
     },
     [pollMs, refresh],
   );
@@ -125,7 +139,7 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
       if (sent) return setPhase({ name: "waiting", hash: sent });
       const message = (e as Error).message ?? "";
       setPhase({ name: "idle" });
-      setError(e instanceof AlreadySentError ? message : /user rejected|denied|rejected the request/i.test(message) ? "You cancelled it in your wallet. Nothing was sent." : isRawWalletError(e) ? "Your wallet couldn't send this. Check it, then try again." : message.slice(0, 200) || "Something went wrong.");
+      setError(e instanceof AlreadySentError ? message : isUserRejection(e) ? "You cancelled it in your wallet. Nothing was sent." : isRawWalletError(e) ? "Your wallet couldn't send this. Check it, then try again." : message.slice(0, 200) || "Something went wrong.");
     }
   }
 
@@ -175,7 +189,7 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
       )}
       {phase.name === "waiting" && (
         <div className="grid gap-3 text-sm" role="status">
-          <p className="text-grey-600">Your G$ was sent. GoodDollar hasn&apos;t added the credits yet. Don&apos;t pay again: check again in a few minutes.</p>
+          <p className="text-grey-600">{phase.failed ? "GoodDollar has your G$ but couldn't add the credits. Don't pay again. Check again later, and if it stays like this, send GoodDollar the payment below." : "Your G$ was sent. GoodDollar hasn't added the credits yet. Don't pay again: check again in a few minutes."}</p>
           <Button size="sm" variant="secondary" className="justify-self-start" onClick={() => void add(phase.hash)}>Check again</Button>
         </div>
       )}
