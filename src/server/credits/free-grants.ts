@@ -6,6 +6,7 @@ import type { Address } from "viem";
 import { MICRO_PER_CREDIT } from "@/lib/credits-math";
 import type { Db } from "@/server/db/client";
 import { deployments } from "@/server/db/deploy-schema";
+import { checkinEvents } from "@/server/db/gas-grant-schema";
 import { ledgerEntries, turnJobs, usageEvents, users } from "@/server/db/schema";
 import { readBalance } from "./holds";
 import { postLedgerEntry } from "./ledger";
@@ -458,6 +459,8 @@ export interface FreeStatus {
   ubiClaimedToday: boolean | null;
   /** The welcome waits for a FlowState vote (D125). The card shows the vote step while it's not done. */
   welcomeNeedsVote: boolean;
+  /** A check-in of theirs has been confirmed, on any device (D276), so nothing needs to ask or send again. */
+  checkedIn: boolean;
 }
 
 /**
@@ -479,8 +482,9 @@ export async function freeStatus(db: Db, userId: string, now = new Date(), env: 
     refillBelowCredits: settings.refillBelowMicro / MICRO_PER_CREDIT,
     welcomeNeedsVote: settings.welcomeNeedsVote,
   };
-  if (!root) return { ...base, verified: false, welcomeDone: false, refill: null };
+  if (!root) return { ...base, verified: false, welcomeDone: false, refill: null, checkedIn: false };
   const welcomeDone = Boolean(await welcomeFor(db, root));
+  const [tapped] = await db.select({ id: checkinEvents.id }).from(checkinEvents).where(and(eq(checkinEvents.userId, userId), eq(checkinEvents.outcome, "confirmed"))).limit(1);
   const refill = refillStatusGd(await refillTimes(db, root, now), now, settings);
   const refillBlocked = refill.state === "available" ? await refillBlock(db, userId, root, now, settings) : null;
   let ubiClaimedToday: boolean | null = null;
@@ -488,5 +492,5 @@ export async function freeStatus(db: Db, userId: string, now = new Date(), env: 
     const at = await readUbiClaimedAt(root as Address).catch(() => undefined);
     ubiClaimedToday = at === undefined ? null : Boolean(at && at >= gdDayStart(now));
   }
-  return { ...base, verified: true, welcomeDone, refill, ubiClaimedToday, refillBlocked };
+  return { ...base, verified: true, welcomeDone, refill, ubiClaimedToday, refillBlocked, checkedIn: Boolean(tapped) };
 }

@@ -34,6 +34,14 @@ export function reportCheckIn(kind: CheckInKind, outcome: CheckInOutcome, step?:
   }
 }
 
+/** One check-in at a time on a page (D276): two sends from one wallet at once can take the same place in line, and one is lost. */
+let running: Promise<unknown> | null = null;
+export const checkInRunning = (): boolean => running !== null;
+/** Wait for a running check-in before sending something else, but never for long. */
+export async function checkInSettled(before = running, ms = 30_000): Promise<void> {
+  if (before) await Promise.race([before, new Promise((t) => setTimeout(t, ms))]);
+}
+
 /** Kinds that have no card of their own to report "shown": for these the check-in reports it as it starts (D246). */
 const NO_CARD: readonly CheckInKind[] = ["refill", "welcome", "verified", "deploy", "github"];
 
@@ -118,6 +126,11 @@ export function useClaimTap() {
   }, [latest]);
   return React.useCallback(
     async (kind: CheckInKind): Promise<ClaimTapResult> => {
+      let finish = () => {};
+      const mine = new Promise<void>((r) => (finish = r));
+      const before = running;
+      running = mine; // Taken at once, so a third one waits for this one and not only for the first.
+      await checkInSettled(before);
       const auth = authRef.current;
       let step: CheckInStep = "claims";
       const stop = (at: CheckInStep): ClaimTapResult => {
@@ -129,8 +142,8 @@ export function useClaimTap() {
         const wallet = (auth.wallet?.address ?? auth.user?.wallet) as `0x${string}` | undefined;
         if (!wallet) return stop("chain");
         const info = (await within(fetch("/api/credits/onchain", { cache: "no-store", credentials: "same-origin" }).then((r) => (r.ok ? r.json() : null)), "claims")) as { chains?: { chainId: number; live?: boolean; claims?: `0x${string}` | null }[] } | null;
-        // D259: a friend's tap only counts on Celo mainnet, where the server checks it.
-        const preferred = kind !== "friend" && auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
+        // D259: a friend's tap only counts on Celo mainnet, where the server checks it. D276: so does the board's.
+        const preferred = kind !== "friend" && kind !== "hello" && auth.wallet?.chainId === celoSepolia.id ? celoSepolia.id : celo.id;
         const chainInfo = info?.chains?.find((c) => c.chainId === preferred && c.claims) ?? info?.chains?.find((c) => c.chainId === celo.id && c.claims);
         if (!chainInfo?.claims) return stop("claims");
         step = "chain";
@@ -165,6 +178,9 @@ export function useClaimTap() {
         const no = refused(error);
         reportCheckIn(kind, no ? "refused" : "failed", step);
         return { ok: false, refused: no, step };
+      } finally {
+        if (running === mine) running = null;
+        finish();
       }
     },
     [],

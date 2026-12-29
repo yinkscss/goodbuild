@@ -10,6 +10,7 @@ import type { Db } from "@/server/db/client";
 import { deployments } from "@/server/db/deploy-schema";
 import { projects, turnJobs, usageEvents, users } from "@/server/db/schema";
 import { startTurn } from "@/server/jobs/jobs";
+import { recordCheckInEvent } from "@/server/gas-grant/checkin-events";
 import { createProjectFromPrompt } from "@/server/projects";
 import { NEEDS_VERIFICATION_MESSAGE, PLAN_LIMIT_UNVERIFIED_MESSAGE, OUT_OF_FREE_CREDITS_MESSAGE, checkAiAllowance, freeRemainingMicro, shouldOfferVerification } from "./cap";
 import { claimRefill, claimWelcome, dayKey, freeBudget, freeStatus, gdDayKey, gdDayStart, refillStatus, refillStatusGd, weekStart, type GoodIdentity } from "./free-grants";
@@ -134,7 +135,11 @@ describe.each(testBackends())("free grants on $name", (backend) => {
     expect(row.root).toBe(r.toLowerCase());
     expect(row.verifiedAt).not.toBeNull();
     expect(await shouldOfferVerification(db, u.id, ENV)).toBe(false);
-    expect(await freeStatus(db, u.id, NOW, ENV)).toMatchObject({ verified: true, welcomeDone: true });
+    // D276: only a confirmed check-in counts as checked in.
+    await recordCheckInEvent(db, u.id, { kind: "hello", outcome: "failed", step: "send" });
+    expect(await freeStatus(db, u.id, NOW, ENV)).toMatchObject({ verified: true, welcomeDone: true, checkedIn: false });
+    await recordCheckInEvent(db, u.id, { kind: "hello", outcome: "confirmed" });
+    expect((await freeStatus(db, u.id, NOW, ENV)).checkedIn).toBe(true);
   });
 
   it("gives a second account on the same GoodDollar identity no second welcome", async () => {

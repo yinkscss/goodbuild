@@ -145,6 +145,10 @@ async function nextNonce(request: { chain: Chain; account: Address; nonce?: unkn
   }
 }
 
+/** When this page last asked the wallet to send. Something that sends by itself (D276) stays out of its way. */
+let lastSendAt = -Infinity;
+export const walletUsedRecently = (ms = 30_000): boolean => Date.now() - lastSendAt < ms;
+
 const readerFor = (chain: Chain) => createPublicClient({ chain, transport: http() }) as unknown as SentTxReader;
 
 /** Send a contract write with the connected wallet's safe transaction format. */
@@ -154,6 +158,7 @@ export async function writeWalletContract(
   request: WalletWriteRequest,
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
+  lastSendAt = Date.now();
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
   const [ready, nonce] = await Promise.all([
     wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),
@@ -173,6 +178,7 @@ export async function sendWalletTransaction(
   request: WalletSendRequest,
   readBalance?: MiniPayBalanceReader,
 ): Promise<`0x${string}`> {
+  lastSendAt = Date.now();
   const options = await optionsFor(wallet, request.chain, request.account, readBalance, request.feeCurrency);
   const [ready, nonce] = await Promise.all([
     wallet?.externalId === "minipay" ? formatWalletTransactionRequest(request, wallet.externalId, options) : withCeloFees(withoutFeeHint(request)),

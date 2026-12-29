@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import { Loader2, Sparkles } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -8,41 +9,47 @@ import { useAuth } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 
 import type { FreeStatusJson } from "./free-credits-card";
-import { SNOOZE_KEY, quietTried, remember, snoozed } from "./quiet-check-in-state";
+import { SNOOZE_KEY, quietCanRun, quietTried, remember, snoozed } from "./quiet-check-in-state";
 import { hasCheckedIn, reportCheckIn, useClaimCheckIn } from "./use-claim-checkin";
+
+/** Longest an email wallet takes to reconnect after the page loads. */
+const WALLET_BACK_MS = 8_000;
 
 /**
  * Welcome back (D240). People who verified before check-ins worked never sent a transaction to a GoodBuild address, so the
  * GoodDollar Builders board can't count them. This asks them once, in plain words, for one tap. GoodBuild covers the fee the
  * first time. Shown only to verified people whose vote is done (the vote checks in on its own) and who haven't checked in on
  * this device. Never shown again after it works. An email wallet is checked in quietly instead (D276, QuietCheckIn), so
- * there this shows only after that was tried and didn't work.
+ * there this shows only where that can't run, or after it was tried and didn't work.
  */
 export function CheckInCard() {
   const auth = useAuth();
   const checkIn = useClaimCheckIn();
   const wallet = auth.user?.wallet.toLowerCase();
-  const quietFirst = auth.user?.walletKind === "embedded";
+  const quiet = quietCanRun(auth, usePathname());
+  // An email wallet comes back a few seconds after the page: only then is it known whether the quiet check-in can run.
+  const mayBeQuiet = auth.user?.walletKind === "embedded" && !auth.wallet;
   const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<{ text: string; tone: "ok" | "error" } | null>(null);
 
   React.useEffect(() => {
-    if (!wallet || hasCheckedIn(wallet) || snoozed(wallet) || (quietFirst && !quietTried(wallet))) return;
+    if (!wallet || hasCheckedIn(wallet) || snoozed(wallet) || (quiet && !quietTried(wallet))) return;
     let stopped = false;
-    void fetch("/api/credits/free", { cache: "no-store", credentials: "same-origin" })
+    const wait = window.setTimeout(() => void fetch("/api/credits/free", { cache: "no-store", credentials: "same-origin" })
       .then((r) => (r.ok ? (r.json() as Promise<FreeStatusJson>) : null))
       .then((s) => {
-        if (!stopped && s?.verified && !(s.welcomeNeedsVote && !s.welcomeDone)) {
+        if (!stopped && s?.verified && !s.checkedIn && !(s.welcomeNeedsVote && !s.welcomeDone)) {
           setShow(true);
           reportCheckIn("hello", "shown");
         }
       })
-      .catch(() => {});
+      .catch(() => {}), mayBeQuiet ? WALLET_BACK_MS : 0);
     return () => {
       stopped = true;
+      window.clearTimeout(wait);
     };
-  }, [wallet, quietFirst]);
+  }, [wallet, quiet, mayBeQuiet]);
 
   if (!show || !wallet) return null;
 
