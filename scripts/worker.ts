@@ -14,6 +14,7 @@ import { payoutFailureAlert, resendStuckPayouts } from "../src/server/daily-buil
 import { viemRewardChain } from "../src/server/daily-build/payout";
 import { startAirtimeSweep } from "../src/server/partners/airtime-orders";
 import { sendTelegram } from "../src/server/support/ticket";
+import { xPostTick } from "../src/server/x-posts/run";
 
 if (!process.env.DATABASE_URL) {
   console.error("pnpm worker needs DATABASE_URL (Postgres). PGlite can't be shared with the web server.");
@@ -75,6 +76,20 @@ startAirtimeSweep(getDb, (text) => sendTelegram(text, process.env, fetch));
 const sweepActivity = () => void getDb().then((db) => refreshAppActivity(db)).catch((e) => console.warn(`[worker] app activity: ${(e as Error).message}`));
 setInterval(sweepActivity, 30 * 60 * 1000).unref();
 sweepActivity();
+
+// Every 5 minutes: has today's post on X gone out (D278)? At most one a day. Does nothing until an admin connects
+// @goodbuildit and presses Start on /hackathon/admin/x-posts.
+let xPosting = false;
+const sweepX = () => {
+  if (xPosting) return;
+  xPosting = true;
+  void getDb()
+    .then((db) => xPostTick({ db, notify: (text) => sendTelegram(text, process.env, fetch) }))
+    .catch((e) => console.warn(`[worker] x post: ${(e as Error).message}`))
+    .finally(() => { xPosting = false; });
+};
+setInterval(sweepX, 5 * 60 * 1000).unref();
+sweepX();
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

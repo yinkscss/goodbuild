@@ -11,6 +11,8 @@ publish-runtime.pack.gz
 docs
 # The community bot's help notes are read at runtime (D249).
 !docs/kb
+# The daily X posts, words and graphics, are read at runtime (D278).
+!docs/updates
 design
 *.log
 tsconfig.tsbuildinfo

@@ -2,6 +2,13 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## One post a day on X (29 Dec 2026, D278, branch `claude/daily-x-posts`)
+- `src/server/x-posts/`: `posts.ts` (reads `docs/updates`), `needs.ts` (what is on), `api.ts` (X), `oauth.ts` (connecting), `run.ts` (the daily tick, the owner's buttons). Called every 5 minutes by `scripts/worker.ts`. Owner page `/hackathon/admin/x-posts`. Migration `0067_x_posts` (two new tables).
+- 15 posts: 14 can go out, `levels-5-to-8` waits for its pot. How to add one: `docs/updates/README.md`. Pictures: `node design/posts/render.mjs`.
+- **Owner steps, in order:** X Premium on @goodbuildit; an app and credits at console.x.com while signed in as @goodbuildit (callback `https://goodbuildit.xyz/api/x/callback`); the "Automated" label and a line in the bio; `deploy/set-env.sh X_CLIENT_ID --worker` and `X_CLIENT_SECRET`; then Connect X and Start posting on the owner page.
+- Off until then. Way back: Stop posting on the owner page.
+- **Not verified:** anything against the real X (tests use a stand-in): connecting, the picture upload, a long caption, the Premium check and the AI label. Watch the first post.
+
 ## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
 - Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.
 - **Not automatic:** nothing announces the winners by itself. Someone has to post them once voting closes at midnight WAT.
