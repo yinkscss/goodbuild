@@ -9,6 +9,7 @@ import postgres from "postgres";
 
 import { EMBED_DIM, type Embedder } from "./embed";
 import { passageText, type KbChunk } from "./kb";
+import { KEEP_DAYS, MEMORY_HOURS, MEMORY_TURNS, type Turn } from "./memory";
 
 export type Sql = postgres.Sql;
 
@@ -42,6 +43,16 @@ export async function ensureSchema(sql: Sql) {
       created_at timestamptz not null default now(),
       reported_at timestamptz
     );
+    create table if not exists bot_messages (
+      id bigserial primary key,
+      chat_id bigint not null,
+      user_id bigint not null,
+      role text not null check (role in ('member', 'bot')),
+      body text not null,
+      created_at timestamptz not null default now()
+    );
+    create index if not exists bot_messages_person on bot_messages (chat_id, user_id, id desc);
+    create index if not exists bot_messages_age on bot_messages (created_at);
     create table if not exists bot_state (key text primary key, value text not null, updated_at timestamptz not null default now());
   `);
 }
@@ -115,6 +126,27 @@ export async function takeUnanswered(sql: Sql, max = 30): Promise<string[]> {
     where id in (select id from bot_questions where not answered and reported_at is null order by id limit ${max})
     returning question`;
   return rows.map((r) => r.question);
+}
+
+/** The latest messages between this person and the bot in this chat, oldest first (D274). */
+export async function recentTurns(sql: Sql, chatId: number, userId: number): Promise<Turn[]> {
+  const rows = await sql<{ role: Turn["role"]; body: string; created_at: Date }[]>`
+    select role, body, created_at from bot_messages
+    where chat_id = ${chatId} and user_id = ${userId} and created_at > now() - make_interval(hours => ${MEMORY_HOURS})
+    order by id desc limit ${MEMORY_TURNS}`;
+  return rows.reverse().map((r) => ({ role: r.role, text: r.body, at: r.created_at }));
+}
+
+/** Saves one exchange: what the person asked and what the bot said back. */
+export async function saveExchange(sql: Sql, x: { chatId: number; userId: number; member: string; bot: string }) {
+  await sql`insert into bot_messages (chat_id, user_id, role, body) values
+    (${x.chatId}, ${x.userId}, 'member', ${x.member.slice(0, 1000)}),
+    (${x.chatId}, ${x.userId}, 'bot', ${x.bot.slice(0, 2000)})`;
+}
+
+/** Deletes conversations older than KEEP_DAYS. */
+export async function forgetOldTurns(sql: Sql): Promise<number> {
+  return (await sql`delete from bot_messages where created_at < now() - make_interval(days => ${KEEP_DAYS})`).count;
 }
 
 export async function getState(sql: Sql, key: string): Promise<string | null> {

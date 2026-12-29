@@ -70,6 +70,11 @@ export class Telegram {
     return this.call<boolean>("sendChatAction", { chat_id: chatId, action: "typing" }).catch(() => false);
   }
 
+  /** A small thumbs-up on a message, for a thank-you that needs no words. Fails quietly if the group forbids it. */
+  react(chatId: number, messageId: number, emoji = "👍") {
+    return this.call<boolean>("setMessageReaction", { chat_id: chatId, message_id: messageId, reaction: [{ type: "emoji", emoji }] }).catch(() => false);
+  }
+
   delete(chatId: number, messageId: number) {
     return this.call<boolean>("deleteMessage", { chat_id: chatId, message_id: messageId }).catch(() => false);
   }
