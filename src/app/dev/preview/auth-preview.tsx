@@ -5,6 +5,7 @@ import * as React from "react";
 import { ConnectModal } from "@/components/auth/connect-modal";
 import { WalletButton } from "@/components/auth/wallet-button";
 import { Logo } from "@/components/brand/logo";
+import { QuietCheckInSlot } from "@/components/credits/quiet-check-in-slot";
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
 import type { AuthApi } from "@/lib/auth/types";
 
@@ -19,6 +20,8 @@ const STATES: Record<string, AuthApi> = {
   connecting: { ...base, phase: "connecting" },
   error: { ...base, phase: "error", error: "You cancelled the signature in your wallet." },
   connected: { ...base, user, wallet: { ...wallet, chainId: 11142220 } },
+  /** The quiet check-in's notice (D276). The wallet here can't send, so it ends without a transaction. */
+  "quiet-check-in": { ...base, user: { ...user, walletKind: "embedded", verified: true }, wallet: { ...wallet, kind: "embedded", label: "Email wallet", chainId: 42220 } },
   "wrong-network": { ...base, user, wallet: { ...wallet, chainId: 1 } },
 };
 
@@ -31,6 +34,7 @@ export function AuthPreview({ state }: { state: string }) {
         <Logo />
         <WalletButton />
       </header>
+      <QuietCheckInSlot />
       <ConnectModal open={showModal} onOpenChange={() => {}} reason="send" />
     </AuthContextProvider>
   );

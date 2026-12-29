@@ -8,37 +8,27 @@ import { useAuth } from "@/lib/auth/context";
 import { cn } from "@/lib/utils";
 
 import type { FreeStatusJson } from "./free-credits-card";
+import { SNOOZE_KEY, quietTried, remember, snoozed } from "./quiet-check-in-state";
 import { hasCheckedIn, reportCheckIn, useClaimCheckIn } from "./use-claim-checkin";
-
-/** "Not now" hides the card on this device for a week. */
-const SNOOZE_KEY = "goodbuild:check-in-snoozed:";
-const SNOOZE_MS = 7 * 24 * 3_600_000;
-
-function snoozed(wallet: string) {
-  try {
-    const at = Number(window.localStorage.getItem(SNOOZE_KEY + wallet) ?? 0);
-    return Date.now() - at < SNOOZE_MS;
-  } catch {
-    return false;
-  }
-}
 
 /**
  * Welcome back (D240). People who verified before check-ins worked never sent a transaction to a GoodBuild address, so the
  * GoodDollar Builders board can't count them. This asks them once, in plain words, for one tap. GoodBuild covers the fee the
  * first time. Shown only to verified people whose vote is done (the vote checks in on its own) and who haven't checked in on
- * this device. Never shown again after it works.
+ * this device. Never shown again after it works. An email wallet is checked in quietly instead (D276, QuietCheckIn), so
+ * there this shows only after that was tried and didn't work.
  */
 export function CheckInCard() {
   const auth = useAuth();
   const checkIn = useClaimCheckIn();
   const wallet = auth.user?.wallet.toLowerCase();
+  const quietFirst = auth.user?.walletKind === "embedded";
   const [show, setShow] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState<{ text: string; tone: "ok" | "error" } | null>(null);
 
   React.useEffect(() => {
-    if (!wallet || hasCheckedIn(wallet) || snoozed(wallet)) return;
+    if (!wallet || hasCheckedIn(wallet) || snoozed(wallet) || (quietFirst && !quietTried(wallet))) return;
     let stopped = false;
     void fetch("/api/credits/free", { cache: "no-store", credentials: "same-origin" })
       .then((r) => (r.ok ? (r.json() as Promise<FreeStatusJson>) : null))
@@ -52,7 +42,7 @@ export function CheckInCard() {
     return () => {
       stopped = true;
     };
-  }, [wallet]);
+  }, [wallet, quietFirst]);
 
   if (!show || !wallet) return null;
 
@@ -66,11 +56,7 @@ export function CheckInCard() {
   }
 
   function later() {
-    try {
-      window.localStorage.setItem(SNOOZE_KEY + wallet, String(Date.now()));
-    } catch {
-      // Private mode: it just shows again next visit.
-    }
+    if (wallet) remember(SNOOZE_KEY, wallet);
     reportCheckIn("hello", "snoozed");
     setShow(false);
   }

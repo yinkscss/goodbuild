@@ -3,6 +3,7 @@ import localFont from "next/font/local";
 import "./globals.css";
 import { Providers } from "@/components/providers";
 import { SendGateProvider } from "@/components/auth/send-gate";
+import { QuietCheckInSlot } from "@/components/credits/quiet-check-in-slot";
 import { SITE_URL } from "@/config/site-url";
 
 // Self-hosted variable fonts (OFL), vendored from @fontsource-variable so builds
@@ -53,6 +54,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       <body className="min-h-dvh" suppressHydrationWarning>
         <Providers>
           <SendGateProvider>{children}</SendGateProvider>
+          <QuietCheckInSlot />
         </Providers>
       </body>
     </html>

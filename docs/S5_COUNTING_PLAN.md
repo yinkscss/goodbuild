@@ -45,7 +45,7 @@ Two options. **Owner picks.**
 ## Not doing
 
 - Registering the owner's main wallet (looks like padding).
-- Sending CELO to verified users who didn't ask (an airdrop just to be counted).
+- Sending CELO to verified users who didn't ask (an airdrop just to be counted). D276 checks in people who visit, after a notice; nobody who stays away gets anything.
 - Rerouting airtime through our contract (would take Jara's numbers).
 
 ## Timing

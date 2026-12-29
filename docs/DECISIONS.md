@@ -3180,3 +3180,14 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 **Decided by:** owner (winners announced on 31 Dec, "as promised"). It replaces "early January", a draft date proposed by Claude.
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
+
+### D276. Verified people with an email wallet are checked in quietly when they visit (29 Dec 2026; changes D240 and D244)
+**Decided by:** owner ("in the background... sign a transaction quietly", because GoodBuild has over 1,000 users and GoodData shows about 200). **Design:** Claude. D274 and D275 are in pull requests 315 and 316.
+- **Why the numbers differ:** GoodBuild's public stats on 29 Dec 2026: 1,137 sign-ups, 774 verified with GoodDollar, 359 signed in during the last 7 days. The GoodData board counts only verified people who touched a registered contract, so the 363 unverified can't count until they verify. The "about 200" is the owner's reading of the board.
+- **What:** on their next visit, a small notice says "Your wallet is adding you to the GoodDollar Builders board on Celo. The fee is under ₦1, and we pay it if you're short." After 6 seconds their own wallet sends `claim("hello")` to the registered Claims contract. No tap. "Not now" stops it for a week. Once per wallet on a device.
+- **Not hidden, on purpose:** the sign-in screen tells people that signing in sends no transaction, and it is their wallet and sometimes their CELO. So it always says so first.
+- **Who:** verified, email wallet, wallet already reconnected, not checked in on this device. MetaMask, Valora and similar would open a pop-up, so those people keep the card. Not while in a project or on the daily build page.
+- **If it fails:** the "Count me in" card asks instead, and it tries again after a day. The limits on fee cover are D240's: once per person, 150 a day and 5 CELO a day.
+- **This changes a line D244 drew:** nothing was to be sent for people who didn't act. They now act by visiting and not pressing "Not now". It reaches only people who come back; nobody who stays away gets a transaction.
+- **Tell the S5 organisers:** these check-ins come from a visit, not from building. Funding follows these numbers, so they should hear it from us.
+- **Not verified:** whether an email wallet (Magic) shows its own pop-up. If it does, this isn't quiet and must not ship as it is. Also whether the board counts it as expected.
