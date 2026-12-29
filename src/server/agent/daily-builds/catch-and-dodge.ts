@@ -78,6 +78,9 @@ export function hud(g: G) {
 /** Seconds a drop takes to reach the tray at this top speed. */
 const fallTime = (top: number) => (TRAY_Y - 50 - (top * top - 3600) / 1040) / top + (top - 60) / 520;
 
+/** How far the wind will push something that falls for this long. The wind follows its push about a third of a second late. */
+const blown = (g: G, seconds: number) => (twist(g, "wind") ? Math.sin((g.stageAge + seconds / 2 - 0.33) * 0.9) * 62 * seconds : 0);
+
 /** Is there still somewhere to stand if something hot lands at x then? Looks at everything landing within half a second of it. */
 function dodgeable(g: G, x: number, at: number) {
   const hot = [x, ...g.dangers.filter((d) => Math.abs(d.at - at) < 0.55).map((d) => d.x)];
@@ -136,12 +139,14 @@ export function step(g: G, input: GameInput, dt: number, fx: Fx, spawn: (kind: s
     const golden = g.t >= g.goldenAt;
     if (golden) g.goldenAt += 10 + g.random() * 6;
     const x = g.count === 0 ? 180 : 34 + g.random() * (WIDTH - 68);
-    const lands = g.t + fallTime(g.speed * 1.1);
     const turn = g.count % 3 === 1 || (g.heat > 0.3 && g.count % 4 === 0) || (twist(g, "pepper") && g.count % 5 === 2);
     const drift = (g.random() - 0.5) * 24;
-    const hot = !golden && turn && dodgeable(g, x + drift * fallTime(g.speed * 1.1), lands);
+    const falls = fallTime(g.speed * 1.1);
+    const lands = g.t + falls;
+    const landsAt = clamp(x + drift * falls + blown(g, falls), 20, WIDTH - 20);
+    const hot = !golden && turn && dodgeable(g, landsAt, lands);
     const add = (at: number, y: number, kind: Drop["kind"]) => g.drops.push({ x: at, y, vx: drift, vy: 60, kind, spin: (g.random() - 0.5) * 6, a: 0 });
-    if (hot) g.dangers.push({ x: x + drift * fallTime(g.speed * 1.1), at: lands });
+    if (hot) g.dangers.push({ x: landsAt, at: lands });
     add(x, 40, golden ? 2 : hot ? 1 : 0);
     if (!golden && !hot && twist(g, "rush")) {
       const way = x > 180 ? -1 : 1;
