@@ -9,6 +9,12 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Checked live the same day with the gateway in a throwaway container, under the same restrictions as in `docker-compose.yml`: it starts in about 80 seconds and uses about 390 MB, the script's limits and key commands work, and GoodBuild's own client got a correct tool call and a follow-up answer in about 1.5 seconds each, from a free seller, with no credits.
 - **Not verified:** the setup script itself on the server, a whole build through a seller, a paid seller, and a real G$ payment.
 
+## Generated contracts are tested harder (29 Dec 2026, D280, branch `claude/contract-testing`)
+- `scripts/evm-test.mjs` (repeated runs, clock, untested functions), `scripts/solidity/goodbuild/Test.sol` (`warp`, `bound`), `src/server/agent/test-strength.ts` (deliberate mistakes), the one pass in `runner.ts` (steps `strength` and `strength:fix`), `exploit-gate.ts` and error `tests_failed` at a mainnet deploy, guide `contract-tests`. Off switch: `CONTRACT_TEST_STRENGTH=off`. No migration.
+- Tests: `test-strength.test.ts`, `test-strength-turn.test.ts`, `own-tests-gate.test.ts`.
+- **Not verified:** the new test guide and the extra pass with the live model, what the pass adds to a real build's time and cost, and the new message in a real browser session.
+
+
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.

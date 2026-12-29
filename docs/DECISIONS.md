@@ -3191,6 +3191,18 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
 
+### D280. Generated contracts are tested harder before anyone uses them (29 Dec 2026; extends P16, D270)
+**Decided by:** owner ("how do we improve the smart contracts that come out from our application in terms of making sure that it is well tested"). **Design:** Claude.
+- **What was missing:** the builder wrote tests and they had to pass, but nothing asked whether they tested much. A contract with one easy test counted the same as one checked properly.
+- **Every function:** the test run now says which of the contract's functions no test ever calls, and the builder is told.
+- **Many values, not one:** a test function can take inputs, and is run 24 times with different ones, edge values included. The values are the same each run, so a failure can be repeated. `bound` keeps a value in range.
+- **Time:** `warp` moves the clock, so deadlines, locks and turns can be tested. Each test starts from a fresh block.
+- **Do the tests notice a mistake?** For contracts that hold people's money, GoodBuild puts up to 8 deliberate mistakes in the contract, one at a time (a check removed, a comparison flipped), and runs the tests. A mistake no test notices is a gap, and the builder gets one pass to close it.
+- **It can't break a build:** that pass runs once, after the page review. If it breaks a check or removes a test, everything goes back to how it was. `CONTRACT_TEST_STRENGTH=off` turns it off.
+- **At a mainnet deploy** every contract's own tests must pass, not only those of contracts holding money. If they fail, the owner sees it in plain words with a button that asks the builder to fix it. If the tests can't run at all, that alone doesn't block a deploy.
+- **Older projects:** a test function with inputs used to be skipped and now runs, so an old project that has a failing one is stopped at its next mainnet deploy until it is fixed. What is already live is not touched.
+- **Not an audit**, and nothing may call it one. It finds untested behaviour, not a wrong idea.
+
 ### D281. Builds can run on AI credits bought with G$, with DeepSeek behind them (29 Dec 2026; extends D11, D16)
 **Decided by:** owner ("integrate the good dollar AI credit stuff so we can just buy AI credits using $G easily instead of having to use DeepSeek and all"). **Design:** Claude.
 - **How it works:** GoodDollar has no AI service of its own to call. Its vault on Celo takes G$ and funds a wallet on AntSeed, a network of independent sellers of AI models. GoodBuild runs AntSeed's own gateway on its server, which holds that wallet and speaks DeepSeek's API.
