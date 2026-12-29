@@ -3189,3 +3189,13 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Defaults used, because the owner hasn't answered:** builders keep all sales, and finished games get an optional upgrade, never an automatic one.
 - **Still the owner's to decide before the store ships:** a play counts on Celo only when the person taps "Save my run".
 - **Games already built or started don't change.** They run from their own saved files.
+
+### D277. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
+**Decided by:** owner ("I want to be able to handle conversation history", with a screenshot of the group).
+- **Why:** each message was read on its own. In the group on 29 Dec a member answered the bot with "Alright thanks and glad to hear so"; the bot said it had passed the question to the team, and alerted the owner. The sorting step already had a `smalltalk` answer, but nothing acted on it.
+- **Thanks:** a thank-you, "ok" or good news gets a thumbs-up on the message and nothing else. If it also asks or complains ("thanks but my reward never enter"), it is handled as a question. The word checks used when the model is down know a thank-you too.
+- **Memory:** the bot reads the last 12 messages between that person and itself in that chat, from the last 72 hours, plus the message being replied to. The sorting step rewrites a follow-up as a full question ("how long?" becomes "How long does the 28-day build reward take to arrive?"), and that is what the notes and live facts are searched with.
+- **Facts still come only from the notes and live facts.** Old answers in the conversation can hold old amounts, so the model may use them to understand the person, never as a source.
+- **Private stays private:** memory is kept per person and per chat, so a wallet or reward checked in private can't appear in the group. In private, "check again" reuses the wallet that person sent there, never for a friend's reward.
+- **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
+- **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
