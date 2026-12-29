@@ -1,6 +1,6 @@
 # Games people come back to, with a G$ store (28 Dec 2026)
 
-**Status: level 2 approved by the owner on 28 Dec 2026 (D274). Step 1 is being built; the rest is not.** Asked for by the owner: the 28-day games have no meaningful G$ use, no stores, no power-ups, and aren't endless. Plain-English page for the owner: see the link in the session that wrote this.
+**Status: level 2 approved by the owner on 28 Dec 2026 (D274). Step 1 is built (PR 315). Step 2, the contract, is written and tested on a local chain, not deployed. The rest is not started. On 29 Dec 2026 the owner chose that every play is recorded, not only saved runs (D275).** Asked for by the owner: the 28-day games have no meaningful G$ use, no stores, no power-ups, and aren't endless. Plain-English page for the owner: see the link in the session that wrote this.
 
 ## 1. What is true today (checked 28 Dec 2026)
 
@@ -46,7 +46,7 @@ So: **no G$ in any of the 14: true. No stores: true. No power-ups: true for 13 o
 - **L2. L1 + the GoodBuild Arcade + a store in every game. Recommended.** One place to find and play everyone's games, already signed in, with G$ going to the builder.
 - **L3. L2 + weekly cups with G$ prizes,** on scores our server has checked by replaying the run. Starts with Snake.
 
-**Targets (ours to hit, not forecasts), 4 weeks after the store opens:** 100 verified people saving a run in a week, 50 purchases in a week, 30% of players back within 7 days. Today: about 0.
+**Targets (ours to hit, not forecasts), 4 weeks after the store opens:** 100 verified people with plays recorded in a week, 50 purchases in a week, 30% of players back within 7 days. Today: about 0.
 
 ## 3. Endless and power-ups (L1)
 
@@ -102,9 +102,11 @@ Shared parts, in `game-runtime.ts` and `shell-chrome.ts`, so all 14 get them onc
 A new, small platform contract, registered with S5.
 
 - `buy(owner, gameId, itemId, quantity, maxPrice, permit...)`: moves G$ from the player **straight to the builder's wallet**. The contract holds no G$. A `permit` makes it one signature and one transaction; approve then buy stays as the fallback for wallets that can't sign one (MiniPay forbids sign-in signatures; whether it allows this one is UNVERIFIED).
-- `saveRun(owner, gameId, score, boosted, runs, used[])`: saves the best score (normal and boosted bests are kept apart), counts the runs since the last save, and takes away the items used.
-- **Items used but not saved yet:** the game keeps that count on the phone per wallet and takes it off what the store shows, then settles it at the next save. Limit: clearing the browser before saving gives those items back. That is acceptable because items win no money.
-- **Week pass:** `buy` stores the end date. The contract works out one pack for each day of the pass from that date, less what `saveRun` has used, so there is no daily transaction.
+- `play(builder, game, playsBefore, runs, score, boostedScore, used[])` (D275): sent by the player's own wallet at the end of every play. It counts the play, keeps the best score (normal and boosted bests apart), and takes away the items used.
+- **A play is never counted twice:** the game says how many plays the contract already has, so the same send repeated is refused. The app must first check whether the earlier one landed: re-reading the count and sending again would count it twice. **A failed send isn't lost either:** `runs` is normally 1, and carries up to 50 earlier plays that couldn't be sent (no signal, a refused pop-up, no CELO). Clearing the browser before they are sent does lose them.
+- A play means a finished one. Leaving halfway isn't recorded.
+- Scores and play counts are what the player's browser says. Never pay anyone for them.
+- **Week pass:** `buy` stores the end date. The contract works out one pack for each day of the pass from that date, less what plays have used, so there is no daily transaction.
 - **Which board people see:** the Arcade and the game show the scores on Celo. Scores in app data today stay visible as "Earlier scores" and are not copied, because nobody signed them on Celo.
 - A shop is just `(builder's wallet, game)`. No set-up, no "put on sale" step, no extra transaction on the build day.
 - Items and prices are added by the owner's admin wallet. A price never changes under someone: `maxPrice` refuses it.
@@ -114,9 +116,9 @@ A new, small platform contract, registered with S5.
 
 ### The GoodBuild Arcade (`/arcade`)
 - A page of everyone's games: Popular this week, New, Friends' games. Tap one and it opens full screen inside goodbuildit.xyz.
-- The game asks the page around it to pay or save. **Our page shows the sheet and signs with the person's GoodBuild wallet.** The game never touches the wallet. This does the job of the missing pay screen, for games first.
+- The game asks the page around it to pay or record a play. **Our page shows the sheet and signs with the person's GoodBuild wallet.** The game never touches the wallet. This does the job of the missing pay screen, for games first.
 - Published apps currently refuse to be shown inside any page (`frame-ancestors 'none'`, `src/server/publish/service.ts:261`). Games would allow goodbuildit.xyz only.
-- Safety: check the message's origin against the published game's address, accept only `buy` and `saveRun`, build the transaction on our side from the item number, and show the builder's name, item and price in our own sheet.
+- Safety: check the message's origin against the published game's address, accept only `buy` and `play`, build the transaction on our side from the item number, and show the builder's name, item and price in our own sheet.
 - **Who may buy:** 18+ and no US persons (CLAUDE.md rule 7). The Arcade uses GoodBuild's existing sign-up checks before the first purchase. A store opened from the game's own link needs the same check first.
 - The game's own link still works. There, the store uses the wallets it supports today, or offers "Play in the Arcade".
 
@@ -125,25 +127,24 @@ A new, small platform contract, registered with S5.
 | Tap | Contract | Counts for S5 |
 |---|---|---|
 | Build a game day | `GoodBuildDaily` | yes, registered |
-| Save my run | `GoodBuildArcade` | UNVERIFIED until registered |
+| Finish a play | `GoodBuildArcade` | UNVERIFIED until registered |
 | Buy anything | `GoodBuildArcade` | UNVERIFIED until registered |
-| Play a run without saving | none; the next save counts it | no |
 | Taps during play | none | no: a fee each time |
 
-**This bends the owner's "every tap must count" rule and needs their yes:** a run counts when it is saved. The save is one big button on the game-over screen.
+**Who gets asked:** an email wallet should send without a pop-up (UNVERIFIED: `AUTH.md` and `FLOWSTATE.md` disagree, so check with a real one before step 3). MetaMask, Valora and similar wallets normally ask every time; if the person says no, that play goes with the next one. Someone with no wallet connected can play, but nothing is recorded.
 
 ### Who pays the fees
-Estimates until measured on a local chain: save 90k gas (0.018 CELO), buy 160k gas (0.032 CELO).
+Measured on a local chain (29 Dec 2026), at 202.5 gwei and CELO at N69.8: a play is 33k gas (0.0066 CELO, about N0.46), the first play of a game 50k, a purchase 139k (0.028 CELO, about N2) with a stand-in token; the real G$ may cost more. **10 plays a person a day is a guess**, and so is 1 purchase for every 5 people.
 
-| Players a day | Saves + purchases | CELO a day | About |
+| Players a day | Plays + purchases | CELO a day | About |
 |---|---|---|---|
-| 100 | 100 + 20 | 2.5 | N173 |
-| 346 (everyone so far) | 346 + 69 | 8.5 | N596 |
-| 1,000 | 1,000 + 200 | 24.7 | N1,725 |
+| 100 | 1,000 + 20 | 7.2 | N500 |
+| 346 (everyone so far) | 3,460 + 69 | 24.8 | N1,730 |
+| 1,000 | 10,000 + 200 | 71.7 | N5,000 |
 
 - Not included: the transfer that tops up the person's wallet, about 0.004 CELO each time (21k gas).
 - This comes from the **gas wallet**, which also pays for deploys, check-ins, votes and cash-outs, and which HANDOFF.md puts at about 40 CELO a day. **Nothing comes from the rewards wallet.**
-- Cover one save a person a day, plus purchases, with a daily ceiling. Streak deploys go first when the wallet is low.
+- **At most 10 CELO a day on play fees, everyone together (owner, 29 Dec 2026).** That is about 1,500 plays sent one by one, or about 4 each for 346 players. Past it, plays wait on the phone and go together in the next covered one (up to 50 in one transaction), so they are still recorded, only later. Wallet top-up transfers count towards the 10 CELO. Each verified person also needs a limit, or a script could drain it: to be set in step 3. Streak deploys go first when the wallet is low.
 
 ## 5. Weekly cups (L3)
 - A browser's score can be faked, so **no prize until the score is checked** (D63's flag).
@@ -163,11 +164,11 @@ Estimates until measured on a local chain: save 90k gas (0.018 CELO), buy 160k g
 |---|---|---|
 | 1 | Shared chapters, powers and board tabs; Snake, Shuttle Weave, Tray Catch. Ask the S5 organisers now if they will register the new contract | a bot plays 10 minutes and still meets something new; all current game checks pass |
 | 2 | `GoodBuildArcade`: contract, attack tests, one real G$ purchase on Celo | exact match on Sourcify, the builder's wallet received the G$ |
-| 3 | `/arcade` and the pay sheet, with those 3 games | an email-wallet person buys and saves on a 360 px phone |
+| 3 | `/arcade` and the pay sheet, with those 3 games | an email-wallet person plays and buys on a 360 px phone, with no pop-up for the play |
 | 4 | Look at the numbers for two weeks | people play and buy; if not, fix that before going on |
 | 5 | The other 11 games, words and questions, with their stores | same as step 1, and each fact has a source |
 | 6 | The upgrade card for old games | 10 old games upgraded with names and scores kept, then everyone |
-| 7 | Decide on L3 | 100 verified people saving in a week |
+| 7 | Decide on L3 | 100 verified people with plays recorded in a week |
 
 Three games go all the way to a real purchase first, because the riskiest belief is that anyone will play and pay. Step 1 touches no money and can ship on its own. S5's end date is UNVERIFIED (ROADMAP plans 12 weeks), so registration is asked for at the start.
 

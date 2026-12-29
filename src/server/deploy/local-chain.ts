@@ -43,6 +43,8 @@ export interface LocalReceipt {
 export class LocalChain {
   private constructor(private readonly evm: Awaited<ReturnType<typeof createEVM>>) {}
   private counter = 0;
+  /** The block time (unix seconds). A test moves it on to see what happens later. */
+  now = BLOCK.header.timestamp;
   readonly txs = new Map<Hex, LocalTx>();
   readonly receipts = new Map<Hex, LocalReceipt>();
 
@@ -53,7 +55,7 @@ export class LocalChain {
   private async execute(from: Address, to: Address | null, input: Hex, value: bigint) {
     const caller = createAddressFromString(from);
     return this.evm.runCall({
-      block: BLOCK as never,
+      block: { header: { ...BLOCK.header, timestamp: this.now } } as never,
       caller,
       origin: caller,
       to: to ? createAddressFromString(to) : undefined,
@@ -77,6 +79,9 @@ export class LocalChain {
     const to = tx.to ?? null;
     const result = await this.execute(tx.from, to, tx.data, tx.value ?? BigInt(0));
     await this.bumpNonce(tx.from);
+    // Each transaction pays for its own first reads, as on a real chain.
+    await this.evm.journal.cleanup();
+    this.evm.stateManager.originalStorageCache.clear();
     const hash = keccak256(toHex(`tx-${++this.counter}`));
     const failed = Boolean(result.execResult.exceptionError);
     this.txs.set(hash, { hash, from: getAddress(tx.from), to: to ? getAddress(to) : null, input: tx.data });
