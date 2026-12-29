@@ -8,7 +8,8 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - `LocalChain` (tests only) now has a clock tests can move (`now`), and each transaction pays for its own first reads, so gas is realistic.
 - **Not verified:** a real chain, the real G$ token, a real email wallet. Not audited, not deployed.
 - **Rule for step 3:** on `AlreadyCounted`, or when a send's result is unknown, check whether the earlier transaction landed before sending again. Re-reading the count and resending would count the play twice.
-- **Before step 3:** the owner's daily limit for play fees; whether an email wallet shows a pop-up for each play; the S5 organisers asked about registering the contract.
+- **Play fees:** at most 10 CELO a day for everyone together (owner, 29 Dec 2026). To build in step 3, with a limit for each person.
+- **Before step 3:** whether an email wallet shows a pop-up for each play; the S5 organisers asked about registering the contract.
 
 ## Three games go on until you lose, with power-ups (28 Dec 2026, D274, branch `claude/endless-games`)
 - Step 1 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md): Tray Catch, Shuttle Weave, Garden Snake. The shared part is `shell-endless.ts` (published as `src/play/endless.ts`): a stage every 45 seconds, then the stages again with a second twist, and power-ups that start on pickup. To make another game endless: set `endless: true` and `powerUps` in its spec; export `STAGES` and `POWERS`; spread `...endless()` into `fresh()`; call `advance` first in `step`; call `duePower` to drop a power-up, `pickUp` when it is collected, and `has` or `spend` where its effect applies; draw with `drawPower` and `drawBanner`. `lane-racer.ts` is the example to copy.

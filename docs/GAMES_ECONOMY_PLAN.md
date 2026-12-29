@@ -144,7 +144,7 @@ Measured on a local chain (29 Dec 2026), at 202.5 gwei and CELO at N69.8: a play
 
 - Not included: the transfer that tops up the person's wallet, about 0.004 CELO each time (21k gas).
 - This comes from the **gas wallet**, which also pays for deploys, check-ins, votes and cash-outs, and which HANDOFF.md puts at about 40 CELO a day. **Nothing comes from the rewards wallet.**
-- **Needs the owner's number:** a daily ceiling for everyone together. Also a limit for each verified person, or a script could drain it. Past either limit, plays wait on the phone and go with the next covered one. Streak deploys go first when the wallet is low.
+- **At most 10 CELO a day on play fees, everyone together (owner, 29 Dec 2026).** That is about 1,500 plays sent one by one, or about 4 each for 346 players. Past it, plays wait on the phone and go together in the next covered one (up to 50 in one transaction), so they are still recorded, only later. Wallet top-up transfers count towards the 10 CELO. Each verified person also needs a limit, or a script could drain it: to be set in step 3. Streak deploys go first when the wallet is low.
 
 ## 5. Weekly cups (L3)
 - A browser's score can be faked, so **no prize until the score is checked** (D63's flag).

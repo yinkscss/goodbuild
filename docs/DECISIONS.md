@@ -3200,4 +3200,4 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Cost:** a play is 33k gas, about N0.46, measured on a local chain. The plan's 90k was a guess.
 - **Limit:** scores and play counts come from the player's browser and can be made up, so nothing may be paid for them.
 - **Not verified:** a real chain, the real G$ token, and whether an email wallet sends without a pop-up. Not audited. Not deployed: that needs the owner's yes.
-- **Still the owner's to decide:** the most CELO a day GoodBuild spends on play fees.
+- **Play fees: at most 10 CELO a day for everyone together** (owner, 29 Dec 2026; Claude had suggested 25). About 1,500 plays sent one by one. Past it, plays wait on the phone and go together with a later one. Not built yet: it belongs to step 3, with a limit for each person.
