@@ -7,6 +7,8 @@ import { useAuth } from "@/lib/auth/context";
 import { AlreadySentError } from "@/lib/auth/already-sent";
 import { walletTransactionError, writeWalletContract } from "@/lib/auth/wallet-transactions";
 
+import { checkInSettled } from "./use-claim-checkin";
+
 /** GoodDollar's UBI contract on Celo mainnet (same as GOODDOLLAR_UBI in server/goodid.ts). */
 export const GOODDOLLAR_UBI = "0x43d72Ff17701B2DA814620735C39C620Ce0ea4A1" as const;
 
@@ -41,6 +43,7 @@ export function useClaimUbi() {
       if (auth.wallet?.chainId !== celo.id) await auth.switchChain(celo.id);
       const connectedWallet = auth.wallet ?? await auth.ensureWallet();
       const client = await auth.getWalletClient();
+      await checkInSettled();
       const hash = await writeWalletContract(client, connectedWallet, { account: wallet, chain: celo, address: GOODDOLLAR_UBI, abi: UBI_ABI, functionName: "claim" });
       await reader.waitForTransactionReceipt({ hash, timeout: 120_000 });
     } catch (error) {

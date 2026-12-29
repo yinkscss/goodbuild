@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ checkIn: vi.fn(), checked: vi.fn() }));
 const wallet = "0x00000000000000000000000000000000000000aa";
+vi.mock("next/navigation", () => ({ usePathname: () => "/home" }));
 vi.mock("@/lib/auth/context", () => ({ useAuth: () => ({ user: { wallet } }) }));
 vi.mock("./use-claim-checkin", () => ({ useClaimCheckIn: () => mocks.checkIn, hasCheckedIn: (w: string) => mocks.checked(w), reportCheckIn: vi.fn() }));
 import { CheckInCard } from "./check-in-card";

@@ -2,6 +2,13 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Verified people are checked in quietly when they visit (29 Dec 2026, D276, branch `claude/quiet-sign-in-check-in`)
+- `quiet-check-in.tsx` (the notice and the timer), `quiet-check-in-slot.tsx` (in the root layout; downloaded only by verified people with an email wallet), `quiet-check-in-state.ts` (what the device remembers, shared with the card, and the short list of pages it may run on). It uses the existing `hello` check-in, so no migration and no new contract. `/api/credits/free` now also says `checkedIn` (a confirmed check-in on any device).
+- Check-ins on a page now wait for each other (`checkInSettled`), and the G$ claim waits for a running one.
+- See it without a wallet: `/dev/preview?state=quiet-check-in`.
+- **Before merging:** try it with a real verified email wallet. If Magic opens its own window, don't ship it like this.
+- **After a week:** `pnpm s5:uncounted` shows whether the gap closed, and how the check-ins ended.
+
 ## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
 - Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.
 - **Not automatic:** nothing announces the winners by itself. Someone has to post them once voting closes at midnight WAT.

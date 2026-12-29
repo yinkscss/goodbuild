@@ -15,7 +15,7 @@ import { OnboardPreview } from "./onboard-preview";
 /**
  * Development-only design preview of the auth UI with a mocked adapter, so the
  * connect modal and wallet states can be reviewed without a Magic key.
- * Try ?state=modal | code | connecting | error | connected | wrong-network.
+ * Try ?state=modal | code | connecting | error | connected | quiet-check-in | wrong-network.
  * MiniPay guide (D88): ?minipay=deploy | publish | ready.
  * Chat next steps (D176): ?next=logo | logo-added | publish | publish-contract.
  * Phone header (D195): ?header=signed-in | signed-out | wrong-network | named | profile-unnamed | profile-named | profile-edit-name | profile-picker | profile-save-fails.

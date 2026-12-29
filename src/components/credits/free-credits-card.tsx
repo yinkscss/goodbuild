@@ -19,6 +19,8 @@ export interface FreeStatusJson {
   welcomeDone: boolean;
   /** The welcome waits for a FlowState vote (D125). */
   welcomeNeedsVote?: boolean;
+  /** A check-in was confirmed on any device (D276). */
+  checkedIn?: boolean;
   welcomeCredits: number;
   refillCredits: number;
   refill: {
