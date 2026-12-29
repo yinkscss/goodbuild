@@ -83,7 +83,9 @@ export interface ExploitTest {
 function withoutTestInputs(code: string): string {
   let out = "";
   let from = 0;
-  for (let at = code.indexOf("function testExploit"); at >= 0; at = code.indexOf("function testExploit", from)) {
+  for (let at = code.indexOf("testExploit"); at >= 0; at = code.indexOf("testExploit", at + 1)) {
+    // Any space or new line may sit between the keyword and the name. A call to one is left as it is.
+    if (at < from || !code.slice(0, at).trimEnd().endsWith("function")) continue;
     const open = code.indexOf("(", at);
     const close = code.indexOf(")", open);
     if (open < 0 || close < 0) break;

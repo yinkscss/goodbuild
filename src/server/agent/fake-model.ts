@@ -6,6 +6,8 @@ export interface ScriptedReply {
   usage?: { input: number; output: number };
   /** Override the finish reason (e.g. "length" for a response cut off at the token limit). */
   finish?: string;
+  /** The provider fails on this call instead of answering. */
+  fails?: Error;
 }
 
 /**
@@ -24,6 +26,7 @@ export function scriptedModel(replies: ScriptedReply[], model: Partial<Record<Mo
         yield { type: "done", finishReason: "stop" };
         return;
       }
+      if (reply.fails) throw reply.fails;
       if (reply.text) {
         for (const chunk of reply.text.match(/[\s\S]{1,12}/g) ?? []) yield { type: "text", delta: chunk };
       }

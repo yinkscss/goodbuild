@@ -9,6 +9,7 @@ import { createProjectFromPrompt } from "@/server/projects";
 
 import { scriptedModel, type ScriptedReply } from "./fake-model";
 import { setV1HarnessForTests } from "./harness";
+import { ProviderFundsError } from "./model";
 import { runTurn } from "./runner";
 import { loadFiles } from "./store";
 import { lostTests } from "./test-strength";
@@ -71,6 +72,15 @@ describe("the contract test pass in a build (D280)", { timeout: 120_000 }, () =>
     expect(step("strength:fix")?.detail).toMatch(/left as it was/);
   });
 
+  it("keeps the finished build when the model stops working half-way through the extra step", async () => {
+    const wrong = FINISH.replace("c.best(), n,", "c.best(), n + 1,");
+    const { record, files, step } = await build([...change(testFile(ADD)), { tools: [write(TEST_FILE, testFile(ADD + wrong))] }, { fails: new ProviderFundsError("402 Insufficient Balance") }]);
+    expect(record).toMatchObject({ status: "ready", checks: { errors: 0, warnings: 0 } });
+    expect(files[TEST_FILE]).toBe(testFile(ADD));
+    expect(step("strength:fix")).toMatchObject({ status: "done", detail: expect.stringMatching(/cut short/) });
+    expect(record.steps.filter((s) => s.status === "running")).toEqual([]);
+  });
+
   it("puts everything back when a test was taken away", async () => {
     const { files } = await build([...change(testFile(ADD)), { tools: [write(TEST_FILE, testFile(FINISH))] }, { text: "Added." }]);
     expect(files[TEST_FILE]).toBe(testFile(ADD));
@@ -90,5 +100,8 @@ describe("the contract test pass in a build (D280)", { timeout: 120_000 }, () =>
 
   it("knows which tests are gone", () => {
     expect(lostTests({ [TEST_FILE]: testFile(ADD + FINISH) }, { "contracts/test/Other.t.sol": testFile(ADD) })).toEqual(["testFinish"]);
+    // Commented out is gone, and so is one of two suites that share a name.
+    expect(lostTests({ [TEST_FILE]: testFile(ADD + FINISH) }, { [TEST_FILE]: testFile(`${ADD}/* ${FINISH} */`) })).toEqual(["testFinish"]);
+    expect(lostTests({ [TEST_FILE]: testFile(ADD), "contracts/test/Other.t.sol": testFile(ADD) }, { [TEST_FILE]: testFile(ADD) })).toEqual(["testAdd"]);
   });
 });

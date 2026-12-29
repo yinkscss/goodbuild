@@ -5,6 +5,7 @@ import { isTestFile } from "@/lib/deploy/test-file";
 import { checkContracts, runSolc, type CheckReport, type ContractCheckOptions } from "./checks";
 import { isTemplatePath } from "./contract-templates";
 import { runContractTests, type UntestedFunctions } from "./contract-tests";
+import { stripSolidity } from "./solidity-text";
 
 /**
  * Are the contract tests any good? (D280) The same model writes a contract and its tests, so "every test passes" can
@@ -45,7 +46,7 @@ export const MAX_MUTANTS = 8;
 /** Compiles and test runs side by side. Each is a process of its own on the server that also runs builds. */
 const SIDE_BY_SIDE = 2;
 
-const NONE: TestStrength = { measured: false, untested: [], survived: [], tried: 0 };
+export const UNMEASURED: TestStrength = { measured: false, untested: [], survived: [], tried: 0 };
 
 function visit(node: unknown, seen: (n: Json, fn: Json | undefined) => void, fn?: Json) {
   if (Array.isArray(node)) {
@@ -124,12 +125,12 @@ export function pickMutants(files: Record<string, string>, asts: Record<string, 
   return ranked.slice(0, max).map(({ m }) => ({ file: m.file, line: m.line, what: m.what, where: m.where, content: m.content }));
 }
 
-/** Did the tests notice this mistake? A mistake that doesn't compile says nothing, so it isn't counted. */
+/** Did a test fail on this mistake? One that doesn't compile, or tests that couldn't run, say nothing, so it isn't counted. */
 async function noticed(files: Record<string, string>, mutant: Mutant, options: ContractCheckOptions, deps: Deps): Promise<boolean | null> {
   const report = await deps.check({ ...files, [mutant.file]: mutant.content }, options);
   if (!report.tests?.length || report.errors.some((e) => e.source === "solc")) return null;
-  const { issues } = await deps.run(report);
-  return issues.length > 0;
+  const { results } = await deps.run(report);
+  return results.length ? results.some((r) => !r.ok) : null;
 }
 
 type Deps = { check: typeof checkContracts; run: typeof runContractTests; solc: typeof runSolc };
@@ -141,13 +142,13 @@ type Deps = { check: typeof checkContracts; run: typeof runContractTests; solc: 
 export async function testStrength(files: Record<string, string>, options: ContractCheckOptions = {}, deps: Partial<Deps> = {}): Promise<TestStrength> {
   const d: Deps = { check: checkContracts, run: runContractTests, solc: runSolc, ...deps };
   const report: CheckReport = await d.check(files, options);
-  if (!report.ok || !report.contracts.length) return NONE;
+  if (!report.ok || !report.contracts.length) return UNMEASURED;
   if (!report.tests?.length) {
     const untested = (report.targets ?? []).map((t) => ({ contract: t.name, file: t.file, functions: t.functions.map((f) => f.name) }));
     return { measured: true, untested, survived: [], tried: 0 };
   }
   const base = await d.run(report);
-  if (base.issues.length) return NONE;
+  if (base.issues.length) return UNMEASURED;
   const untested = base.untested ?? [];
   if (!report.custody?.length) return { measured: true, untested, survived: [], tried: 0 };
 
@@ -185,10 +186,19 @@ Add the missing tests to the files in contracts/test/ (read_guide "contract-test
 
 const TEST_NAME = /\bfunction\s+(test\w*)\s*\(/g;
 
-/** Test functions that were there before and are gone now, by name. */
+/**
+ * Test functions that were there before and are gone now, by name. Commented-out ones are gone, and two suites (or two
+ * versions with different inputs) that share a name count as two. Moving a test to another file is fine.
+ */
 export function lostTests(before: Record<string, string>, after: Record<string, string>): string[] {
-  const names = (files: Record<string, string>) =>
-    new Set(Object.entries(files).filter(([p]) => p.startsWith("contracts/") && isTestFile(p)).flatMap(([, text]) => [...text.matchAll(TEST_NAME)].map((m) => m[1])));
-  const now = names(after);
-  return [...names(before)].filter((n) => !now.has(n));
+  const count = (files: Record<string, string>) => {
+    const out = new Map<string, number>();
+    for (const [path, text] of Object.entries(files)) {
+      if (!path.startsWith("contracts/") || !isTestFile(path)) continue;
+      for (const [, name] of stripSolidity(text).matchAll(TEST_NAME)) out.set(name, (out.get(name) ?? 0) + 1);
+    }
+    return out;
+  };
+  const now = count(after);
+  return [...count(before)].filter(([name, n]) => (now.get(name) ?? 0) < n).map(([name]) => name);
 }

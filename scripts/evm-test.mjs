@@ -1,5 +1,5 @@
 // Run generated contract tests in a local in-memory EVM (P16), in a child process so a
-// looping test can't block the web server. Reads {tests, abis, targets} JSON on stdin and writes
+// looping test can't block the web server. Reads {tests, abis, targets, enums} JSON on stdin and writes
 // {results, untested} JSON. Each test contract's `test*()` functions run in a fresh EVM: deploy the
 // test contract, call setUp() if present, then the test. A test passes when it doesn't revert.
 //
@@ -55,17 +55,22 @@ function randomFrom(seed) {
   return () => (state = BigInt(keccak256(`0x${state.toString(16).padStart(64, "0")}`)));
 }
 
-/** A value for one parameter: `run` 0 to 2 are the edges (zero, one, the largest), later runs are random at every size. */
-function fuzzValue(input, run, next) {
+/**
+ * A value for one parameter: `run` 0 to 2 are the edges (zero, one, the largest), later runs are random at every size.
+ * `enums` is how many choices each enum has: the ABI calls an enum uint8, and Solidity refuses a number past its last choice.
+ */
+function fuzzValue(input, run, next, enums) {
   const array = /^(.*)\[(\d*)\]$/.exec(input.type);
   if (array) {
     const length = array[2] ? Number(array[2]) : run === 0 ? 0 : Number(next() % 4n);
-    return Array.from({ length }, () => fuzzValue({ ...input, type: array[1] }, run, next));
+    return Array.from({ length }, () => fuzzValue({ ...input, type: array[1] }, run, next, enums));
   }
   if (input.type === "tuple") {
-    const values = (input.components ?? []).map((c) => fuzzValue(c, run, next));
+    const values = (input.components ?? []).map((c) => fuzzValue(c, run, next, enums));
     return (input.components ?? []).every((c) => c.name) ? Object.fromEntries(input.components.map((c, i) => [c.name, values[i]])) : values;
   }
+  const choices = enums[(input.internalType ?? "").replace(/^enum /, "").replace(/\[.*$/, "")];
+  if (choices && input.type === "uint8") return [0n, 1n % BigInt(choices), BigInt(choices) - 1n][run] ?? next() % BigInt(choices);
   const int = /^(u?)int(\d*)$/.exec(input.type);
   if (int) {
     const bits = BigInt(int[2] || 256) - (int[1] ? 0n : 1n);
@@ -81,7 +86,7 @@ function fuzzValue(input, run, next) {
   if (fixed) return run === 0 ? `0x${"00".repeat(Number(fixed[1]))}` : `0x${word.slice(0, Number(fixed[1]) * 2)}`;
   if (input.type === "bytes") return run === 0 ? "0x" : `0x${word}`;
   if (input.type === "string") return run === 0 ? "" : word.slice(0, 1 + Number(next() % 40n));
-  throw new Error(`can't make a random ${input.type}`);
+  throw new Error(`this test never ran: GoodBuild can't make up a ${input.type} to pass in. Give the test numbers, addresses, bytes, strings, arrays or structs of those, and make the ${input.type} inside it`);
 }
 
 const showValue = (v) => (typeof v === "bigint" ? v.toString() : JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x)));
@@ -183,7 +188,7 @@ async function runOnce(t, fn, args, errors, targets) {
   return r.execResult.exceptionError ? { called: [], gasUsed, reason: describeRevert(r.execResult.returnValue, errors) } : { called, gasUsed };
 }
 
-async function main({ tests, abis, targets = [] }) {
+async function main({ tests, abis, targets = [], enums = {} }) {
   const errors = errorAbi(abis);
   const results = [];
   const covered = new Set();
@@ -198,10 +203,17 @@ async function main({ tests, abis, targets = [] }) {
       const next = randomFrom(`${t.name}.${fn.name}(${inputs.map((i) => i.type).join(",")})`);
       const runs = inputs.length ? FUZZ_RUNS : 1;
       let last;
+      let ran = 0;
       for (let run = 0; run < runs; run++) {
-        let args = [];
+        let args;
         try {
-          args = inputs.map((i) => fuzzValue(i, run, next));
+          args = inputs.map((i) => fuzzValue(i, run, next, enums));
+        } catch (e) {
+          last = { called: [], reason: String(e?.message ?? e).split("\n")[0] };
+          break;
+        }
+        ran++;
+        try {
           last = await runOnce(t, fn, args, errors, targets);
         } catch (e) {
           if (!inputs.length) throw e;
@@ -213,7 +225,7 @@ async function main({ tests, abis, targets = [] }) {
           break;
         }
       }
-      results.push({ contract: t.name, file: t.file, test: fn.name, ok: !last.reason, ...(last.gasUsed === undefined ? {} : { gasUsed: last.gasUsed }), ...(inputs.length ? { runs } : {}), ...(last.reason ? { reason: last.reason } : {}) });
+      results.push({ contract: t.name, file: t.file, test: fn.name, ok: !last.reason, ...(last.gasUsed === undefined ? {} : { gasUsed: last.gasUsed }), ...(inputs.length ? { runs: ran } : {}), ...(last.reason ? { reason: last.reason } : {}) });
     }
   }
   const untested = targets
