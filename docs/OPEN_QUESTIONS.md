@@ -280,3 +280,8 @@ These are the vote gates:
 - **Saving (UNVERIFIED, a guess until measured):** 10 to 30%, about 2 to 5 CELO a day. Small code change, nothing changes for users or S5. Worth doing only if A has to wait.
 
 **Recommendation: A.** It keeps nearly all the saving of B while nothing changes for users or for the S5 counting, and the streak contract stays as it is. Do A one app at a time, starting with the most used and most expensive days, measuring gas in the local test chain before each one ships. **Decision needed from the owner:** A, B, C, or keep it as it is.
+
+## Q-GAMES1. Endless games, power-ups, a G$ store and a GoodBuild Arcade (raised 28 Dec 2026, asked for by the owner)
+- Plan: [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). The owner chose level 2 on 28 Dec 2026 (D274).
+- **For the owner:** who gets the sales (the builder, all of it, recommended), whether old games get an optional upgrade (recommended). Answered on 29 Dec 2026: every play is recorded, not only saved runs, and play fees cost GoodBuild at most 10 CELO a day (D275).
+- **UNVERIFIED:** whether S5 will register the new contract, whether MiniPay can sign a G$ `permit`, whether an email wallet sends a play without a pop-up, how many times a day people play, and prize rules in Nigeria.

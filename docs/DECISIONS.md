@@ -3181,6 +3181,27 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
 
+### D274. Endless games, power-ups, a store and the GoodBuild Arcade (28 Dec 2026)
+**Decided by:** owner ("Store and Arcade"), choosing level 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). **Design:** Claude.
+- **Rule for every daily game:** it goes on until you lose, and something new arrives about every 45 seconds. After the last stage they come round again with two twists at once.
+- **Step 1, this change:** Tray Catch, Shuttle Weave and Garden Snake. Stages and power-ups are shared (`src/play/endless.ts`), and power-ups start when you pick them up. No money yet.
+- **Moved to the store step:** the "Boosted" board tab. Nothing can be boosted until there is a store, so it would always be empty. Daily missions, the shared daily course and the best-run ghost (plan section 3) aren't in this step either.
+- **Defaults used, because the owner hasn't answered:** builders keep all sales, and finished games get an optional upgrade, never an automatic one.
+- **Asked, and answered on 29 Dec 2026:** a play counts by itself, not only when the person taps "Save my run" (D275).
+- **Games already built or started don't change.** They run from their own saved files.
+
+### D275. Every play is recorded on Celo, and the Arcade contract (29 Dec 2026)
+**Decided by:** owner ("No, every play", to "Should a play be recorded on Celo only when the player taps Save my run?"). **Design:** Claude.
+- **What it means:** the player's own wallet sends one transaction to `GoodBuildArcade` at the end of each finished play, with no button. A play left halfway isn't recorded, and nor is one with no wallet connected.
+- **Not a relay:** if our wallet sent the plays, S5 would see one user (the D256 reason).
+- **Not through GoodBuildTap:** it adds gas to every play, and its logic can be upgraded, so its admin key could pose as a player in the store.
+- **`contracts/GoodBuildArcade.sol`:** `play` and `buy`. G$ goes straight from the player to the builder; the contract holds none. The same play sent twice is refused. Plays that couldn't be sent go with the next one, up to 50. Pausing stops buying, never playing. No upgrade, no withdraw. An item's price can change, but never what it is.
+- **Added to the approved design:** you can't buy from your own shop, and packs a pass still owes are kept when it ends.
+- **Cost:** a play is 33k gas, about N0.46, measured on a local chain. The plan's 90k was a guess.
+- **Limit:** scores and play counts come from the player's browser and can be made up, so nothing may be paid for them.
+- **Not verified:** a real chain, the real G$ token, and whether an email wallet sends without a pop-up. Not audited. Not deployed: that needs the owner's yes.
+- **Play fees: at most 10 CELO a day for everyone together** (owner, 29 Dec 2026; Claude had suggested 25). About 1,500 plays sent one by one. Past it, plays wait on the phone and go together with a later one. Not built yet: it belongs to step 3, with a limit for each person.
+
 ### D277. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
 **Decided by:** owner ("I want to be able to handle conversation history", with a screenshot of the group).
 - **Why:** each message was read on its own. In the group on 29 Dec a member answered the bot with "Alright thanks and glad to hear so"; the bot said it had passed the question to the team, and alerted the owner. The sorting step already had a `smalltalk` answer, but nothing acted on it.
