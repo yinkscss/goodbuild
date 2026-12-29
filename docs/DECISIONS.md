@@ -3181,6 +3181,15 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
 
+### D274. Endless games, power-ups, a store and the GoodBuild Arcade (28 Dec 2026)
+**Decided by:** owner ("Store and Arcade"), choosing level 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). **Design:** Claude.
+- **Rule for every daily game:** it goes on until you lose, and something new arrives about every 45 seconds. After the last stage they come round again with two twists at once.
+- **Step 1, this change:** Tray Catch, Shuttle Weave and Garden Snake. Stages and power-ups are shared (`src/play/endless.ts`), and power-ups start when you pick them up. No money yet.
+- **Moved to the store step:** the "Boosted" board tab. Nothing can be boosted until there is a store, so it would always be empty. Daily missions, the shared daily course and the best-run ghost (plan section 3) aren't in this step either.
+- **Defaults used, because the owner hasn't answered:** builders keep all sales, and finished games get an optional upgrade, never an automatic one.
+- **Still the owner's to decide before the store ships:** a play counts on Celo only when the person taps "Save my run".
+- **Games already built or started don't change.** They run from their own saved files.
+
 ### D277. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
 **Decided by:** owner ("I want to be able to handle conversation history", with a screenshot of the group).
 - **Why:** each message was read on its own. In the group on 29 Dec a member answered the bot with "Alright thanks and glad to hear so"; the bot said it had passed the question to the team, and alerted the owner. The sorting step already had a `smalltalk` answer, but nothing acted on it.
