@@ -46,6 +46,8 @@ export const compileCashout = () => compileFile("contracts/GoodBuildCashout.sol"
 export const compileTap = () => compileFile("contracts/GoodBuildTap.sol", "GoodBuildTap");
 /** Its fixed address: an upgradeable proxy whose admin is the owner's wallet (D256). */
 export const compileTapProxy = () => compileFile("contracts/GoodBuildTapProxy.sol", "GoodBuildTapProxy");
+/** Every play of a GoodBuild game, and the G$ store in it (D275). */
+export const compileArcade = () => compileFile("contracts/GoodBuildArcade.sol", "GoodBuildArcade");
 /** Test apps for the tap router: one that trusts it, one that doesn't. */
 export const compileTapTestApp = (name) => compileFile("scripts/solidity/goodbuild/TapTestApps.sol", name);
 /** Test stand-ins for the cash out's token, broker and router. */
@@ -76,4 +78,7 @@ if (process.argv[1] === import.meta.filename) {
   const tapProxy = compileTapProxy();
   fs.writeFileSync(path.join(root, "contracts/build/GoodBuildTapProxy.json"), JSON.stringify(tapProxy));
   console.log(`GoodBuildTapProxy compiled: ${(tapProxy.bytecode.length - 2) / 2} bytes`);
+  const arcade = compileArcade();
+  fs.writeFileSync(path.join(root, "contracts/build/GoodBuildArcade.json"), JSON.stringify(arcade));
+  console.log(`GoodBuildArcade compiled: ${(arcade.bytecode.length - 2) / 2} bytes`);
 }

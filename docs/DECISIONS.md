@@ -3181,6 +3181,27 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **When:** submissions and voting still close at the end of 31 Dec, West Africa Time, so the site says winners are announced as soon as voting closes at midnight. The midnight wording is Claude's, to fit both dates.
 - **Unchanged:** the close, the ranking and the prizes.
 
+### D274. Endless games, power-ups, a store and the GoodBuild Arcade (28 Dec 2026)
+**Decided by:** owner ("Store and Arcade"), choosing level 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). **Design:** Claude.
+- **Rule for every daily game:** it goes on until you lose, and something new arrives about every 45 seconds. After the last stage they come round again with two twists at once.
+- **Step 1, this change:** Tray Catch, Shuttle Weave and Garden Snake. Stages and power-ups are shared (`src/play/endless.ts`), and power-ups start when you pick them up. No money yet.
+- **Moved to the store step:** the "Boosted" board tab. Nothing can be boosted until there is a store, so it would always be empty. Daily missions, the shared daily course and the best-run ghost (plan section 3) aren't in this step either.
+- **Defaults used, because the owner hasn't answered:** builders keep all sales, and finished games get an optional upgrade, never an automatic one.
+- **Asked, and answered on 29 Dec 2026:** a play counts by itself, not only when the person taps "Save my run" (D275).
+- **Games already built or started don't change.** They run from their own saved files.
+
+### D275. Every play is recorded on Celo, and the Arcade contract (29 Dec 2026)
+**Decided by:** owner ("No, every play", to "Should a play be recorded on Celo only when the player taps Save my run?"). **Design:** Claude.
+- **What it means:** the player's own wallet sends one transaction to `GoodBuildArcade` at the end of each finished play, with no button. A play left halfway isn't recorded, and nor is one with no wallet connected.
+- **Not a relay:** if our wallet sent the plays, S5 would see one user (the D256 reason).
+- **Not through GoodBuildTap:** it adds gas to every play, and its logic can be upgraded, so its admin key could pose as a player in the store.
+- **`contracts/GoodBuildArcade.sol`:** `play` and `buy`. G$ goes straight from the player to the builder; the contract holds none. The same play sent twice is refused. Plays that couldn't be sent go with the next one, up to 50. Pausing stops buying, never playing. No upgrade, no withdraw. An item's price can change, but never what it is.
+- **Added to the approved design:** you can't buy from your own shop, and packs a pass still owes are kept when it ends.
+- **Cost:** a play is 33k gas, about N0.46, measured on a local chain. The plan's 90k was a guess.
+- **Limit:** scores and play counts come from the player's browser and can be made up, so nothing may be paid for them.
+- **Not verified:** a real chain, the real G$ token, and whether an email wallet sends without a pop-up. Not audited. Not deployed: that needs the owner's yes.
+- **Play fees: at most 10 CELO a day for everyone together** (owner, 29 Dec 2026; Claude had suggested 25). About 1,500 plays sent one by one. Past it, plays wait on the phone and go together with a later one. Not built yet: it belongs to step 3, with a limit for each person.
+
 ### D277. The helper bot remembers the conversation, and a thank-you never goes to the team (29 Dec 2026; extends D249, D255)
 **Decided by:** owner ("I want to be able to handle conversation history", with a screenshot of the group).
 - **Why:** each message was read on its own. In the group on 29 Dec a member answered the bot with "Alright thanks and glad to hear so"; the bot said it had passed the question to the team, and alerted the owner. The sorting step already had a `smalltalk` answer, but nothing acted on it.
@@ -3191,6 +3212,20 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
 
+### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
+**Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
+- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.
+- **One list instead of special cases:** `src/lib/auth/partners.ts` holds each partner's name, logo, key, default switch, networks and wording. The sign-in sheet, the Magic provider, the verify route and the wallet labels read it. A third partner is one entry, its logo and its build settings. GoodDrops and our own email sign-in behave as before.
+- **Off until GoodCash says yes:** the row shows only with `NEXT_PUBLIC_GOODCASH_SIGNIN=1`. Magic refuses a sign-in from a domain that isn't on the partner's list, so showing it earlier would show people an error.
+- **Switches now reach production:** the Dockerfile and compose file passed only four `NEXT_PUBLIC_` values to the build, so GoodDrops' documented off switch (D234) could never work there. Both partners' switches and key overrides are wired now. Empty keeps today's behaviour. They are build values: set, then deploy.
+- **Base is set up for GoodCash wallets,** so the top-up approval (D122) can move to Base. GoodDrops wallets stay without it.
+- **Server:** `wallet_kind` stores `goodcash`. It is a plain text column, so no migration. It comes from the browser and must never decide rewards or attribution.
+- **Wording:** it doesn't promise "no second face check", because not every GoodCash member is face-verified.
+- **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
+- **Also fixed:** signing out failed halfway when the person's partner was switched off.
+- **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
+- **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
+
 ### D282. `pnpm walk`: one command that uses the app like a person (29 Dec 2026)
 **Decided by:** owner ("Yes, build it", asked whether to build one command that opens the app, goes through the main user paths and saves screenshots as proof).
 - **Why:** passing tests and a page that answers 200 have both been called "done" while the screen was broken. The walk opens the real, production-built app on a phone (360 px) and a laptop, taps and types, and after each step checks the screen and what the server saved.
@@ -3199,3 +3234,5 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **It can't go out of date quietly:** `src/walk/feature-map.test.ts` fails when a page is neither walked nor listed with a reason in `scripts/walk/paths.mjs`.
 - **Not a required check yet.** It runs on every pull request as its own job ("Walk the app") and keeps the pictures for a week, but it doesn't block a merge or a deploy until it has proved steady.
 - **What it can't prove** is printed in every report: email sign-in, real wallets, real AI builds, the GoodDollar face check, and anything that moves real money.
+- **It found a real fault on its first run:** the signed-in side menu was prebuilt without "28-day build" and served with it, because `DAILY_BUILD` isn't set when the page is built (the trap D205 warns about). React hit an error and redrew every signed-in page on each full load. The link is now read per request in `app-shell.tsx`.
+- **X post:** none, it is a tool for us, not something people see.

@@ -6,11 +6,37 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - `scripts/walk.mjs` (build, throwaway server, report), `scripts/walk/walker.mjs` (browser, stand-in wallet, the checks every step gets), `scripts/walk/paths.mjs` (the feature map: add a step here with a new screen), `src/walk/feature-map.test.ts` (fails when a page is missing from the map), `.github/workflows/walk.yml` (its own job, not required). `PGLITE_DIR` in `src/server/db/client.ts` lets it use its own database. No migration.
 - Report: `.data/walk/latest/report.html`. Options are at the top of `scripts/walk.mjs`. In an agent's sandbox the browser can't start, so run it outside.
 - **Not verified:** what each report lists under "What this doesn't prove". Sharing and remix (`/s/[code]`) aren't walked yet.
+- Also fixed: the side menu's "28-day build" link in `app-shell.tsx` (React error 418 on every signed-in page). Don't read a runtime variable in a prebuilt part of a page.
+- **Out of date:** the scripted builder's tip jar (`demoModel`) writes its contract first, which the server now refuses for a first build, so the demo ends in "Your app isn't finished yet". The walk builds a plain website instead.
+
+## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
+- One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
+- **To switch on:** GoodCash confirms its key and allows our domains (`docs/partners/goodcash-signin.md`), then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
+- **New in production builds:** `NEXT_PUBLIC_GOODDROPS_SIGNIN` and `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` now reach the build. If either was ever set in `.env.production`, it starts to work with this deploy.
+- **Not verified:** a real GoodCash sign-in, the top-up signature on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz.
+
+## The Arcade contract, which records every play (29 Dec 2026, D275, branch `claude/games-arcade-contract`)
+- Step 2 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md). `contracts/GoodBuildArcade.sol` (`play` and `buy`), `src/lib/arcade/contract.ts` (what the app will use), `scripts/deploy-arcade.mjs` (dry run unless `--send`). Nothing in the app calls it yet.
+- `src/server/arcade/arcade-contract.test.ts`: a play sent twice, items you don't have, wrong price, someone else's or a used signature, buying while paused, pass days to the second.
+- `LocalChain` (tests only) now has a clock tests can move (`now`), and each transaction pays for its own first reads, so gas is realistic.
+- **Not verified:** a real chain, the real G$ token, a real email wallet. Not audited, not deployed.
+- **Rule for step 3:** on `AlreadyCounted`, or when a send's result is unknown, check whether the earlier transaction landed before sending again. Re-reading the count and resending would count the play twice.
+- **Play fees:** at most 10 CELO a day for everyone together (owner, 29 Dec 2026). To build in step 3, with a limit for each person.
+- **Before step 3:** whether an email wallet shows a pop-up for each play; the S5 organisers asked about registering the contract.
+
+## Three games go on until you lose, with power-ups (28 Dec 2026, D274, branch `claude/endless-games`)
+- Step 1 of [GAMES_ECONOMY_PLAN.md](GAMES_ECONOMY_PLAN.md): Tray Catch, Shuttle Weave, Garden Snake. The shared part is `shell-endless.ts` (published as `src/play/endless.ts`): a stage every 45 seconds, then the stages again with a second twist, and power-ups that start on pickup. To make another game endless: set `endless: true` and `powerUps` in its spec; export `STAGES` (at least two) and `POWERS`; spread `...endless()` into `fresh()`; call `advance` first in `step`; call `duePower` to drop a power-up, `pickUp` when it is collected, and `has` or `spend` where its effect applies; draw with `drawPower` and `drawBanner`. `lane-racer.ts` is the example to copy.
+- `endless.test.ts` plays the published engines without a browser. A robot that can't lose checks ten minutes of new stages, and that no crash (Weave) or pepper (Tray) was impossible to avoid. A robot that plays like a person checks the pace. New games built from now on get this; games already started keep their saved files. No migration, no money, no contract.
+- **Pace, from robots:** middle run in seconds: Shuttle Weave 69 (52 for a clumsier robot), Tray Catch 119, Garden Snake 86.
+- **Slow phones:** in a headless browser slowed four times, in a stage with two twists, Shuttle Weave ran at 14 frames a second (the old version ran at 17 to 20), Tray Catch 34, Snake 46. That browser draws without a graphics chip, so a real phone should do better, but none has been tried.
+- **Not verified:** real people playing, and a real slow phone.
+- **Next:** step 2, the `GoodBuildArcade` contract (D275, above).
 
 ## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
 - `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
 - Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.
 - **Not verified, check before merging:** the new sorting and answering prompts have never run with the live DeepSeek model (tests use stand-in replies). Also not seen: a thumbs-up in the real group (Telegram refuses it quietly if the group doesn't allow reactions).
+
 
 ## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
 - Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.

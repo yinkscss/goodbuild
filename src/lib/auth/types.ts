@@ -1,5 +1,7 @@
 import type { Chain, TypedDataDefinition, WalletClient } from "viem";
 
+import type { PartnerId } from "./partners";
+
 /**
  * Provider-agnostic auth contract. UI code only talks to this (via useAuth / useWallet);
  * the Magic implementation lives in ./magic (D22), so swapping providers touches one folder.
@@ -20,8 +22,8 @@ export interface SessionUser {
   id: string;
   wallet: string;
   walletKind: WalletKind;
-  /** For an email wallet: the Magic app that made it (D234). Absent means ours. */
-  magicApp?: "gooddrops";
+  /** For an email wallet: the partner whose Magic app made it (D234). Absent means ours. */
+  magicApp?: PartnerId;
   verified: boolean;
   /** What the person asked to be called (D204). Never the email or wallet. Null until they set it. */
   displayName?: string | null;
@@ -70,10 +72,10 @@ export interface AuthApi {
    */
   sessionEnded?: { email: string | null } | null;
 
-  /** Emails a one-time code. `via: "gooddrops"` signs in with the person's GoodDrops wallet instead (D234). */
-  sendEmailCode(email: string, via?: "gooddrops"): Promise<void>;
-  /** True when "Continue with GoodDrops" is offered on this deployment (D234). */
-  goodDrops?: boolean;
+  /** Emails a one-time code. `via` signs in with the person's wallet from that partner's Magic app instead (D234). */
+  sendEmailCode(email: string, via?: PartnerId): Promise<void>;
+  /** The partners whose "Continue with ..." row is offered on this deployment (D234, D279). */
+  partners?: PartnerId[];
   /** Verifies the OTP; once the embedded wallet exists, signs in with SIWE. */
   verifyEmailCode(code: string, attestation: Attestation): Promise<void>;
   /** Connects an external wallet, then signs in with SIWE. */

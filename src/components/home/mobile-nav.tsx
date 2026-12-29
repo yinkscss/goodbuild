@@ -29,6 +29,7 @@ import { useSendGate } from "@/components/auth/send-gate";
 import { Logo } from "@/components/brand/logo";
 import { Button } from "@/components/ui/button";
 import { useAuth, useWallet } from "@/lib/auth/context";
+import { emailWalletLabel } from "@/lib/auth/partners";
 import type { SessionUser } from "@/lib/auth/types";
 import { AvatarPicker } from "@/components/profile/avatar-picker";
 import { NameField } from "@/components/profile/profile-editor";
@@ -284,7 +285,7 @@ export function ProfileSheet({ open, onOpenChange, balanceMicro, initial }: { op
   const chainId = wallet?.chainId ?? DEFAULT_EXPECTED_CHAIN_ID;
   const explorer = explorerAddressUrl(chainId, address);
   const wrong = isWrongNetwork(DEFAULT_EXPECTED_CHAIN_ID);
-  const kind = auth.user.walletKind === "embedded" ? (auth.user.magicApp === "gooddrops" ? "GoodDrops wallet" : "Email wallet") : "Wallet";
+  const kind = auth.user.walletKind === "embedded" ? emailWalletLabel(auth.user.magicApp) : "Wallet";
   const title = auth.user.displayName ?? kind;
 
   return (

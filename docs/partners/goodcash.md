@@ -1,6 +1,6 @@
 # GoodCash: top-ups and cash out
 
-For GoodCash's engineers. GoodBuild uses GoodCash in two places, and there is one open question about FlowState voting at the end.
+For GoodCash's engineers. Shared sign-in has its own page: [goodcash-signin.md](goodcash-signin.md). GoodBuild uses GoodCash in two places, and there is one open question about FlowState voting at the end.
 
 Code: `src/server/goodcash/client.ts` (API client), `src/server/goodcash/webhook.ts` (signature check), `src/app/api/goodcash/webhook/route.ts`, `src/lib/goodcash/cashout.ts` (transaction check), `src/server/ambassador/cashout.ts` (flow), `src/components/referral/cash-out.tsx` (signing). Decisions: D63, D81, D122, D179.
 

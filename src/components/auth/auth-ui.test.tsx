@@ -1,6 +1,6 @@
 import * as React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { AuthContextProvider, unconfiguredAuth } from "@/lib/auth/context";
@@ -164,7 +164,7 @@ describe("connect modal", () => {
 
   it("offers Continue with GoodDrops and sends the code through GoodDrops' Magic app (D234)", async () => {
     localStorage.clear();
-    const auth = makeAuth({ goodDrops: true });
+    const auth = makeAuth({ partners: ["gooddrops"] });
     await openModal(auth);
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: /continue with goodDrops/i }));
@@ -178,6 +178,67 @@ describe("connect modal", () => {
   it("hides Continue with GoodDrops when it is switched off", async () => {
     await openModal(makeAuth());
     expect(screen.queryByRole("button", { name: /continue with gooddrops/i })).toBeNull();
+  });
+
+  it("offers Continue with GoodCash next to GoodDrops and sends the code through GoodCash's Magic app (D279)", async () => {
+    localStorage.clear();
+    const auth = makeAuth({ partners: ["gooddrops", "goodcash"] });
+    await openModal(auth);
+    expect(screen.getByRole("button", { name: /continue with gooddrops/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
+    expect(screen.getByText(/sign in with your goodcash wallet/i)).toBeInTheDocument();
+    // Not every GoodCash member is face-checked, so the words never promise it.
+    expect(screen.queryByText(/face check/i)).toBeNull();
+    // Passkey and wallet-app members can't use an email code, and the form says so.
+    expect(screen.getByText(/not a passkey/i)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText(/your goodcash email/i), "ada@lagosbuilders.xyz");
+    await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+    expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz", "goodcash");
+  });
+
+  it("brings the 18+ box into view when someone continues without ticking it", async () => {
+    localStorage.clear();
+    const seen: string[] = [];
+    const before = Element.prototype.scrollIntoView;
+    // The message must already be on the page, or it would push the box back out of view.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      seen.push(`${this.textContent} | ${screen.queryByRole("alert")?.textContent}`);
+    };
+    try {
+      const auth = makeAuth({ partners: ["gooddrops", "goodcash"] });
+      await openModal(auth);
+      await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
+      await userEvent.type(screen.getByLabelText(/your goodcash email/i), "ada@lagosbuilders.xyz");
+      await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
+      expect(seen).toHaveLength(1);
+      expect(seen[0]).toMatch(/18 or older.*\| Please confirm you're 18/);
+      expect(auth.sendEmailCode).not.toHaveBeenCalled();
+    } finally {
+      Element.prototype.scrollIntoView = before;
+    }
+  });
+
+  it("shows only the partners that are switched on", async () => {
+    localStorage.clear();
+    await openModal(makeAuth({ partners: ["gooddrops"] }));
+    expect(screen.queryByRole("button", { name: /continue with goodcash/i })).toBeNull();
+  });
+
+  it("opens on the partner used last time, but not once that partner is switched off", async () => {
+    localStorage.setItem("gb:login", "goodcash");
+    await openModal(makeAuth({ partners: ["gooddrops", "goodcash"] }));
+    expect(screen.getByLabelText(/your goodcash email/i)).toBeInTheDocument();
+    cleanup();
+    await openModal(makeAuth({ partners: ["gooddrops"] }));
+    expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
+    localStorage.clear();
+  });
+
+  it("names a partner's wallet on the wallet button", async () => {
+    render(<Harness auth={makeAuth({ user: { id: "u1", wallet: "0x7a3c91d0b5e2f4a6c8e0d2b4f6a8c0e2d4b6e41c", walletKind: "embedded", magicApp: "goodcash", verified: false } })} />);
+    await userEvent.click(screen.getByRole("button", { name: /0x7a3c|wallet/i }));
+    expect(await screen.findByText(/GoodCash wallet/)).toBeInTheDocument();
   });
 
   it("verifies a 6-digit code with the attestation", async () => {

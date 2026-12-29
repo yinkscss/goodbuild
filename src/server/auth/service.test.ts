@@ -42,6 +42,12 @@ describe("signInUser", () => {
     expect(publicUser(own).walletKind).toBe("embedded");
     expect(publicUser(own)).not.toHaveProperty("magicApp");
   });
+
+  it("stores a GoodCash wallet as its own kind too, with no migration (D279)", async () => {
+    const user = await signInUser(db, { wallet: WALLET, walletKind: "goodcash", attestation: yes });
+    expect(user.walletKind).toBe("goodcash");
+    expect(publicUser(user)).toMatchObject({ walletKind: "embedded", magicApp: "goodcash" });
+  });
 });
 
 describe("sessions", () => {
