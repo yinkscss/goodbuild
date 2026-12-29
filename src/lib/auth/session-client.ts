@@ -1,6 +1,7 @@
 import { keccak256, toHex } from "viem";
 import { createSiweMessage } from "viem/siwe";
 
+import type { MagicApp } from "./partners";
 import type { Attestation, SessionUser, WalletKind } from "./types";
 
 /** Chains a sign-in message may name. Sign-in costs nothing on either. */
@@ -69,8 +70,8 @@ export interface SignInArgs {
   attestation: Attestation;
   /** Signs a plain-text message with the wallet and returns the hex signature. */
   sign: (message: string) => Promise<`0x${string}`>;
-  /** For email wallets: which Magic app made it (D234). GoodDrops wallets send no DID token. */
-  magicApp?: "own" | "gooddrops";
+  /** For email wallets: which Magic app made it (D234). A partner's wallet sends no DID token. */
+  magicApp?: MagicApp;
   /** Magic only (D22): mints a DID token carrying `attachment`, so it can't be replayed for another sign-in. */
   didToken?: (attachment: string) => Promise<string>;
   /** Defaults to window.location. */

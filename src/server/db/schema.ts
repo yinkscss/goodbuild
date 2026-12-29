@@ -18,7 +18,7 @@ export const users = pgTable("users", {
   ageOk: boolean("age_ok").notNull().default(false),
   countryOk: boolean("country_ok").notNull().default(false),
   attestedAt: timestamp("attested_at", { withTimezone: true }),
-  /** "embedded" (email login), "external", or "gooddrops" (email login through GoodDrops' Magic app, D234). */
+  /** "embedded" (email login), "external", or a partner id such as "gooddrops" or "goodcash" (email login through that partner's Magic app, D234, D279). Comes from the browser: never use it for rewards. */
   email: text("email"),
   walletKind: text("wallet_kind").notNull().default("external"),
   /** GoodID root, filled when face verification lands (CREDITS.md §5). */

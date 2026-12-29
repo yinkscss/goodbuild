@@ -2,6 +2,7 @@ import "server-only";
 
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 
+import { isPartner, type PartnerId } from "@/lib/auth/partners";
 import type { Db } from "@/server/db/client";
 import { sessions, users, type User } from "@/server/db/schema";
 import { SESSION_ROTATE_AFTER_SECONDS, SESSION_ROTATE_GRACE_SECONDS, SESSION_TTL_SECONDS } from "./config";
@@ -17,8 +18,11 @@ export interface Attestation {
 }
 
 export type WalletKind = "embedded" | "external";
-/** What `users.wallet_kind` holds: "gooddrops" is an email wallet from GoodDrops' Magic app (D234). */
-export type StoredWalletKind = WalletKind | "gooddrops";
+/**
+ * What `users.wallet_kind` holds: a partner id is an email wallet from that partner's Magic app (D234). It comes from
+ * the browser, so any wallet can claim one. Never use it for rewards or to count a partner's people.
+ */
+export type StoredWalletKind = WalletKind | PartnerId;
 
 /**
  * Find or create the user for a verified wallet. A user who hasn't attested yet
@@ -145,9 +149,9 @@ export function publicUser(user: User) {
     id: user.id,
     email: user.email,
     wallet: user.wallet,
-    // The browser treats a GoodDrops wallet as an email wallet that lives in GoodDrops' Magic app (D234).
-    walletKind: (user.walletKind === "gooddrops" ? "embedded" : user.walletKind) as WalletKind,
-    ...(user.walletKind === "gooddrops" ? { magicApp: "gooddrops" as const } : {}),
+    // The browser treats a partner's wallet as an email wallet that lives in the partner's Magic app (D234).
+    walletKind: (isPartner(user.walletKind) ? "embedded" : user.walletKind) as WalletKind,
+    ...(isPartner(user.walletKind) ? { magicApp: user.walletKind } : {}),
     verified: Boolean(user.verifiedAt),
     displayName: user.displayName,
     avatar: user.avatar,

@@ -3211,3 +3211,17 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Private stays private:** memory is kept per person and per chat, so a wallet or reward checked in private can't appear in the group. In private, "check again" reuses the wallet that person sent there, never for a friend's reward.
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
+
+### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
+**Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
+- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.
+- **One list instead of special cases:** `src/lib/auth/partners.ts` holds each partner's name, logo, key, default switch, networks and wording. The sign-in sheet, the Magic provider, the verify route and the wallet labels read it. A third partner is one entry, its logo and its build settings. GoodDrops and our own email sign-in behave as before.
+- **Off until GoodCash says yes:** the row shows only with `NEXT_PUBLIC_GOODCASH_SIGNIN=1`. Magic refuses a sign-in from a domain that isn't on the partner's list, so showing it earlier would show people an error.
+- **Switches now reach production:** the Dockerfile and compose file passed only four `NEXT_PUBLIC_` values to the build, so GoodDrops' documented off switch (D234) could never work there. Both partners' switches and key overrides are wired now. Empty keeps today's behaviour. They are build values: set, then deploy.
+- **Base is set up for GoodCash wallets,** so the top-up approval (D122) can move to Base. GoodDrops wallets stay without it.
+- **Server:** `wallet_kind` stores `goodcash`. It is a plain text column, so no migration. It comes from the browser and must never decide rewards or attribution.
+- **Wording:** it doesn't promise "no second face check", because not every GoodCash member is face-verified.
+- **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
+- **Also fixed:** signing out failed halfway when the person's partner was switched off.
+- **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
+- **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
