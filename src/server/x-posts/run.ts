@@ -21,6 +21,9 @@ export const POST_UNTIL_HOUR = 18;
 /** Tell the owner to add more when this many are left. */
 export const LOW_QUEUE = 3;
 const STALE_MS = 10 * 60_000;
+/** Asking X about the account costs money each time, so a post waiting for Premium looks again once an hour. */
+const PREMIUM_WAIT_MS = 60 * 60_000;
+let premiumAsked = 0;
 
 /** Lagos is one hour ahead of UTC all year. */
 export function lagos(now: Date): { day: string; hour: number } {
@@ -45,6 +48,9 @@ export interface XPostDeps {
 }
 
 const title = (p: UpdatePost) => p.text.split("\n")[0].slice(0, 120);
+
+/** Tests only: forget when Premium was last looked for. */
+export const forgetPremiumWait = () => { premiumAsked = 0; };
 
 /** Saves a fresh sign-in and gives the access token. One caller at a time, because X kills the old refresh token. */
 async function signIn(db: Db, fetcher: typeof fetch): Promise<string> {
@@ -101,6 +107,8 @@ export async function xPostTick(deps: XPostDeps): Promise<XTick> {
     return "problem";
   }
 
+  if (now.getTime() - premiumAsked < PREMIUM_WAIT_MS && now.getTime() >= premiumAsked && xLength(next.text) > SHORT_LIMIT) return "problem";
+
   // Nothing here can put anything on X, so a failure is safe to try again in a few minutes.
   let accessToken: string;
   let mediaId: string;
@@ -108,11 +116,13 @@ export async function xPostTick(deps: XPostDeps): Promise<XTick> {
     accessToken = await signIn(db, fetcher);
     const me = await getMe(accessToken, fetcher);
     if (me.username.toLowerCase() !== X_USERNAME) {
-      await db.update(xAccount).set({ posting: false }).where(eq(xAccount.id, 1));
+      // Told first: once posting is off, nothing here runs again to repeat it. The owner page says it too.
       await tell("account", `Daily X posts are off: the connected account is @${me.username}, not @${X_USERNAME}. Nothing was posted. Connect the right one on https://goodbuildit.xyz/hackathon/admin/x-posts`);
+      await db.update(xAccount).set({ posting: false, username: me.username }).where(eq(xAccount.id, 1));
       return "problem";
     }
     if (!me.premium && xLength(next.text) > SHORT_LIMIT) {
+      premiumAsked = now.getTime();
       await tell("premium", `No X post yet: "${next.id}" is longer than ${SHORT_LIMIT} characters and @${X_USERNAME} has no X Premium. It goes out by itself once Premium is on.`);
       return "problem";
     }

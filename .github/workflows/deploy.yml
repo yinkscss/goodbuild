@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
     # .dockerignore leaves docs out of the image, so a docs-only push can't change production.
-    # Notes don't need a release. The daily X posts do: they are read from inside it (D278).
+    # The daily X posts are the exception: the worker reads them from inside the image (D278).
     paths:
       - "**"
       - "!docs/**"

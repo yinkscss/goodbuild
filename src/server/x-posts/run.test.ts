@@ -9,12 +9,12 @@ import { xAccount, xPosts } from "@/server/db/x-posts-schema";
 import { decryptToken } from "@/server/github/crypto";
 
 import type { Need, UpdatePost } from "./posts";
-import { lagos, saveXAccount, X_TOKEN_PURPOSE, xPostAct, xPostTick, type XPostDeps } from "./run";
+import { forgetPremiumWait, lagos, saveXAccount, X_TOKEN_PURPOSE, xPostAct, xPostTick, type XPostDeps } from "./run";
 
 const at = (iso: string) => new Date(iso);
 const TEN = at("2027-01-05T10:00:00Z"); // 11:00 a.m. in Lagos
 const NEXT_DAY = at("2027-01-06T10:00:00Z");
-const allOn: Record<Need, boolean> = { "reward-bank": true, "top-levels": true, airtime: true, github: true, "cash-out-780": true };
+const allOn: Record<Need, boolean> = { "reward-bank": true, "top-levels": true, airtime: true, github: true, "cash-out-780": true, "grow-days": true };
 const post = (id: string, over: Partial<UpdatePost> = {}): UpdatePost => ({ id, text: `${id} words`, order: 1, decisions: [], aiArt: true, ...over });
 const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 
@@ -22,7 +22,7 @@ let db: Db;
 let notify: ReturnType<typeof vi.fn<(text: string) => Promise<boolean>>>;
 
 /** X, with a refresh token that works once, as the real one does. */
-function fakeX(over: { username?: string; premium?: string; create?: () => Response | Promise<Response>; media?: () => Response } = {}) {
+function fakeX(over: { username?: string; premium?: string | null; create?: () => Response | Promise<Response>; media?: () => Response } = {}) {
   const x = { good: "r0", n: 0, created: [] as { text: string; made_with_ai?: boolean; media: { media_ids: string[] } }[], calls: [] as string[] };
   const fetcher = vi.fn(async (input: unknown, init?: RequestInit) => {
     const path = new URL(String(input)).pathname;
@@ -33,7 +33,7 @@ function fakeX(over: { username?: string; premium?: string; create?: () => Respo
       x.good = `r${++x.n}`;
       return reply({ access_token: `a${x.n}`, refresh_token: x.good });
     }
-    if (path === "/2/users/me") return reply({ data: { id: "9", username: over.username ?? "goodbuildit", subscription_type: over.premium ?? "Basic" } });
+    if (path === "/2/users/me") return reply({ data: { id: "9", username: over.username ?? "goodbuildit", ...(over.premium === null ? {} : { subscription_type: over.premium ?? "Basic" }) } });
     if (path === "/2/media/upload") return over.media?.() ?? reply({ data: { id: "77" } });
     if (path === "/2/tweets") {
       if (over.create) return over.create();
@@ -52,6 +52,7 @@ beforeEach(async () => {
   vi.stubEnv("X_CLIENT_ID", "id");
   vi.stubEnv("X_CLIENT_SECRET", "secret");
   db = await createTestDb();
+  forgetPremiumWait();
   notify = vi.fn(async () => true);
   await saveXAccount(db, { id: "9", username: "goodbuildit" }, "r0");
   await xPostAct(db, { action: "start" });
@@ -137,7 +138,8 @@ describe("the account", () => {
     expect(await run(fetcher)).toBe("problem");
     expect(x.created).toEqual([]);
     expect(await rows()).toEqual([]);
-    expect((await db.select().from(xAccount))[0].posting).toBe(false);
+    expect(notify.mock.calls[0][0]).toContain("@boysod_");
+    expect((await db.select().from(xAccount))[0]).toMatchObject({ posting: false, username: "boysod_" });
   });
 
   it("holds a long post until the account has Premium, and lets a short one through", async () => {
@@ -147,6 +149,24 @@ describe("the account", () => {
     expect(free.x.created).toEqual([]);
     expect(notify.mock.calls[0][0]).toContain("Premium");
     expect(await run(free.fetcher)).toBe("sent");
+  });
+
+  it("asks X about Premium once an hour while it waits, then posts", async () => {
+    const long = [post("long", { text: "a".repeat(281) })];
+    const { x, fetcher } = fakeX({ premium: "None" });
+    await run(fetcher, { posts: long });
+    const asked = x.calls.length;
+    await run(fetcher, { posts: long, now: () => new Date(TEN.getTime() + 30 * 60_000) });
+    expect(x.calls).toHaveLength(asked);
+    const paid = fakeX();
+    paid.x.good = x.good;
+    expect(await run(paid.fetcher, { posts: long, now: () => new Date(TEN.getTime() + 61 * 60_000) })).toBe("sent");
+  });
+
+  it("tries a long post when X doesn't say whether there is Premium", async () => {
+    const { x, fetcher } = fakeX({ premium: null });
+    expect(await run(fetcher, { posts: [post("long", { text: "a".repeat(281) })] })).toBe("sent");
+    expect(x.created).toHaveLength(1);
   });
 
   it("asks for a new sign-in when X refuses the old one", async () => {

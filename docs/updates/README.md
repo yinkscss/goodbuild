@@ -19,7 +19,7 @@ One folder per post. GoodBuild posts one a day to @goodbuildit by itself, from 1
 ## Settings
 - `decisions`: the decisions it announces, or `none` for a tip.
 - `ai_art`: `yes` when the picture has AI-made artwork, such as anything from `public/daily/art`. X is told.
-- `needs` (optional): `reward-bank`, `top-levels`, `airtime`, `github` or `cash-out-780`. The post waits until that is really on.
+- `needs` (optional): `reward-bank`, `top-levels`, `airtime`, `github`, `cash-out-780` or `grow-days`. The post waits until that is really on.
 - `from` and `until` (optional): the first and last day it may go out, like `2027-01-05`.
 
 ## Words

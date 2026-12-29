@@ -76,14 +76,14 @@ export const refreshX = (refreshToken: string, fetcher: typeof fetch = fetch) =>
 export interface XMe {
   id: string;
   username: string;
-  /** Has X Premium of any kind, so posts may be longer than 280 characters. */
+  /** False only when X says the account has no Premium. If X leaves it out, we try: a post X refuses is not on X. */
   premium: boolean;
 }
 
 export async function getMe(accessToken: string, fetcher: typeof fetch = fetch): Promise<XMe> {
   const r = await call<{ data?: { id: string; username: string; subscription_type?: string } }>(`${API}/users/me?user.fields=subscription_type`, { headers: { Authorization: `Bearer ${accessToken}` } }, fetcher);
   if (!r.data?.id || !r.data.username) throw new XError(200, "X didn't say which account this is", true);
-  return { id: r.data.id, username: r.data.username, premium: Boolean(r.data.subscription_type && r.data.subscription_type.toLowerCase() !== "none") };
+  return { id: r.data.id, username: r.data.username, premium: r.data.subscription_type?.toLowerCase() !== "none" };
 }
 
 export async function uploadImage(accessToken: string, png: Buffer, fetcher: typeof fetch = fetch): Promise<string> {

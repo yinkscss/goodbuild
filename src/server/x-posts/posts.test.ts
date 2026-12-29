@@ -6,6 +6,10 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
+import { createTestDb } from "@/server/db/client";
+import { dailyBankSettings } from "@/server/db/daily-build-schema";
+
+import { whatIsOn } from "./needs";
 import { loadPosts, LONG_LIMIT, parsePost, readGraphic, SHORT_LIMIT, xLength } from "./posts";
 
 const posts = loadPosts();
@@ -48,6 +52,22 @@ describe("nothing shipped is forgotten", () => {
       .filter(({ id, s }) => !announced.has(id) && !/^- \*\*X post:\*\* none, because \S/m.test(s))
       .map(({ id }) => id);
     expect(forgotten, 'Add a post in docs/updates (see its README), or write "- **X post:** none, because ..." in the decision').toEqual([]);
+  });
+});
+
+describe("what is on", () => {
+  it("is all off until it is really switched on, and the top levels need both the bank and their pot", async () => {
+    for (const k of ["JARA_PARTNER_KEY", "GITHUB_CLIENT_ID", "DAILY_GROW_FROM"]) vi.stubEnv(k, "");
+    const db = await createTestDb();
+    const now = new Date("2027-01-05T14:00:00Z");
+    expect(await whatIsOn(db, now)).toEqual({ "reward-bank": false, "top-levels": false, airtime: false, github: false, "cash-out-780": true, "grow-days": false });
+    await db.insert(dailyBankSettings).values({ id: 1, startDay: "2026-12-23", bankGd: 100_000, potGd: 0 });
+    vi.stubEnv("DAILY_GROW_FROM", "2027-01-06");
+    expect(await whatIsOn(db, now)).toMatchObject({ "reward-bank": true, "top-levels": false, "grow-days": false });
+    await db.update(dailyBankSettings).set({ potGd: 150_000 });
+    vi.stubEnv("DAILY_GROW_FROM", "2027-01-05");
+    vi.stubEnv("DAILY_CASHOUT_MIN_NAIRA", "1000");
+    expect(await whatIsOn(db, now)).toMatchObject({ "top-levels": true, "grow-days": true, "cash-out-780": false });
   });
 });
 

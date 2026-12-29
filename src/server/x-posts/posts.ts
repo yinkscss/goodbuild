@@ -9,7 +9,7 @@ import { z } from "zod";
 export const POSTS_DIR = path.join(process.cwd(), "docs/updates");
 
 /** Things that must be on before a post may go out. Checked just before posting, in needs.ts. */
-export const NEEDS = ["reward-bank", "top-levels", "airtime", "github", "cash-out-780"] as const;
+export const NEEDS = ["reward-bank", "top-levels", "airtime", "github", "cash-out-780", "grow-days"] as const;
 export type Need = (typeof NEEDS)[number];
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);

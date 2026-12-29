@@ -35,7 +35,8 @@ export function XPosts({ data, result }: { data: XPostsData; result: string | nu
   const router = useRouter();
   const [busy, setBusy] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const note = result ? RESULTS[result] : undefined;
+  const note = result && !(result === "connected" && data.posting) ? RESULTS[result] : undefined;
+  const wrong = data.connected !== null && data.connected.toLowerCase() !== "goodbuildit";
 
   async function act(action: string, id?: string) {
     setBusy(action + (id ?? ""));
@@ -62,6 +63,8 @@ export function XPosts({ data, result }: { data: XPostsData; result: string | nu
         <p className="text-base">
           {!data.connected
             ? "Not connected. Sign in to X as @goodbuildit in this browser first."
+            : wrong
+              ? `Posting is off: X says this account is @${data.connected}, not @goodbuildit. Sign in to X as @goodbuildit, then press Connect again.`
             : data.posting
               ? `On. One post a day goes to @${data.connected} from 11:00 a.m. Nigeria time.`
               : `Connected to @${data.connected}. Nothing goes out until you start.`}
@@ -83,7 +86,7 @@ export function XPosts({ data, result }: { data: XPostsData; result: string | nu
           </div>
         )}
         <div className="flex flex-wrap gap-2">
-          {data.connected && (data.posting ? button(quiet, "stop", "Stop posting") : button(main, "start", "Start posting"))}
+          {data.connected && !wrong && (data.posting ? button(quiet, "stop", "Stop posting") : button(main, "start", "Start posting"))}
           {data.configured && (
             // A plain link: it leaves the site, and the page must not be fetched ahead of a click.
             <a href="/api/x/connect" className={data.connected ? quiet : main}>{data.connected ? "Connect again" : "Connect X"}</a>
