@@ -43,17 +43,18 @@ function load<T>(build: DailyBuild, seed: number): T {
   return open("./engine") as T;
 }
 
-const fx = { burst() {}, ring() {}, pop() {}, shake() {}, flash() {} };
+const nothing: (word: string) => void = () => {};
+const fx = { burst() {}, ring() {}, pop: nothing, shake() {}, flash() {} };
 const idle = (): Input => ({ left: false, right: false, up: false, down: false, action: false, actionPressed: false, pointer: { x: 0, y: 0, down: false } });
 const tapAt = (x: number, y = 600): Input => ({ ...idle(), action: true, actionPressed: true, pointer: { x, y, down: true } });
 
 /** Plays until it is over or the time is up. each() runs before every step and says what to press. */
-function play<G extends Run>(engine: Engine<G>, seconds: number, each: (g: G) => Input, seen: (kind: string) => void = () => {}) {
+function play<G extends Run>(engine: Engine<G>, seconds: number, each: (g: G) => Input, seen: (kind: string) => void = () => {}, effects: typeof fx = fx) {
   const g = engine.fresh();
   while (g.t < seconds && !g.over) {
     const input = each(g);
     g.t += DT;
-    engine.step(g, input, DT, fx, seen);
+    engine.step(g, input, DT, effects, seen);
   }
   return g;
 }
@@ -130,7 +131,7 @@ describe("Shuttle Weave without an end", () => {
       const { windows, look } = watcher();
       const plan = planner();
       let bumps = 0, most = 0, fastest = 0;
-      play(engine, 600, (g) => {
+      const end = play(engine, 600, (g) => {
         look(g);
         if (g.lives < 3) { bumps += 3 - g.lives; g.lives = 3; }
         // Without the shield, so it can't hide a crash.
@@ -138,7 +139,8 @@ describe("Shuttle Weave without an end", () => {
         most = Math.max(most, g.cars.length + g.tickets.length);
         if (!g.powers.some((p) => p.id === "turbo")) fastest = Math.max(fastest, g.speed);
         return plan(g);
-      }, (k) => kinds.add(k));
+      }, (k) => kinds.add(k), { ...fx, pop: (word) => { if (word === "Shield used") bumps++; } });
+      bumps += 3 - end.lives;
       expectNews(windows, 600);
       for (const p of engine.POWERS) expect(kinds).toContain(p.name.toLowerCase());
       expect(kinds).toContain("barrier");
@@ -190,7 +192,7 @@ describe("A run nobody is steering", () => {
 
 describe("Tray Catch without an end", () => {
   type Drop = { x: number; y: number; vx: number; vy: number; kind: number };
-  type G = Run & { lives: number; drops: Drop[]; splash: { x: number; at: number }; wind: number };
+  type G = Run & { lives: number; drops: Drop[]; splash: { x: number; at: number }; wind: number; stageAge: number };
   const hold = (x: number): Input => ({ ...idle(), action: true, pointer: { x, y: 600, down: true } });
   /** About how many seconds until a drop is at the tray. */
   const lands = (g: G, d: Drop) => (618 - d.y) / Math.max(d.vy, g.speed * 0.8);
@@ -202,8 +204,13 @@ describe("Tray Catch without an end", () => {
   function plan(g: G) {
     const REACH = 340;
     const hot = g.drops.filter((d) => d.kind === 1 && d.y < 618).map((d) => {
-      let { x, y, vy } = d, after = 0;
-      while (y < 618) { vy = Math.min(g.speed * 1.1, vy + 520 * DT); y += vy * DT; x += (d.vx + g.wind) * DT; after += DT; }
+      let { x, y, vy } = d, after = 0, wind = g.wind;
+      while (y < 618) {
+        vy = Math.min(g.speed * 1.1, vy + 520 * DT); y += vy * DT; after += DT;
+        // Sees the wind turning, as a player does from the way things fall.
+        wind += ((g.twists.includes("wind") ? Math.sin((g.stageAge + after) * 0.9) * 62 : 0) - wind) * DT * 3;
+        x += (d.vx + wind) * DT;
+      }
       return { x: Math.max(20, Math.min(340, x)), after };
     });
     if (g.splash.at > g.t - DT) hot.push({ x: g.splash.x, after: Math.max(0, g.splash.at - g.t) });
@@ -229,15 +236,18 @@ describe("Tray Catch without an end", () => {
       const kinds = new Set<string>();
       const { windows, look } = watcher();
       let burns = 0, most = 0, fastest = 0;
-      play(engine, 600, (g) => {
+      const end = play(engine, 600, (g) => {
         look(g);
         if (g.lives < 3) { burns += 3 - g.lives; g.lives = 3; }
         // Without the guard, so it can't hide a burn.
         g.powers = g.powers.filter((p) => p.id !== "guard");
         most = Math.max(most, g.drops.length);
         fastest = Math.max(fastest, g.speed);
-        return hold(plan(g));
-      }, (k) => kinds.add(k));
+        // With the arrow keys, the slowest way to move the tray.
+        const way = plan(g) - g.x;
+        return { ...idle(), left: way < -3, right: way > 3 };
+      }, (k) => kinds.add(k), { ...fx, pop: (word) => { if (word === "Guard used") burns++; } });
+      burns += 3 - end.lives;
       expectNews(windows, 600);
       for (const p of engine.POWERS) expect(kinds).toContain(p.name.toLowerCase());
       expect(kinds).toContain("hot oil");
