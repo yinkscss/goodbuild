@@ -58,6 +58,30 @@ describe("POST /api/auth/verify", () => {
     expect((await res.json()).user).toMatchObject({ verified: false });
   });
 
+  it("signs a GoodCash wallet in the same way, stored as a GoodCash wallet (D279)", async () => {
+    const res = await post({ walletKind: "embedded", magicApp: "goodcash" });
+    expect(res.status).toBe(200);
+    expect(mocks.assertMagicLogin).not.toHaveBeenCalled();
+    expect(mocks.getMetadataByToken).not.toHaveBeenCalled();
+    expect(mocks.signInUser).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ walletKind: "goodcash", email: undefined }));
+    expect((await res.json()).user).toMatchObject({ walletKind: "embedded", magicApp: "goodcash", verified: true });
+  });
+
+  it("refuses a partner it doesn't know, and our own app still needs the DID token", async () => {
+    for (const magicApp of ["someoneelse", "toString", ""]) {
+      const res = await post({ walletKind: "embedded", magicApp });
+      expect(res.status).not.toBe(200);
+    }
+    expect(mocks.signInUser).not.toHaveBeenCalled();
+    await post({ walletKind: "embedded", magicApp: "own", didToken: "x".repeat(40) });
+    expect(mocks.assertMagicLogin).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a partner name on a browser wallet", async () => {
+    await post({ walletKind: "external", magicApp: "goodcash" });
+    expect(mocks.signInUser).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ walletKind: "external" }));
+  });
+
   it("still requires the DID token for our own email wallets", async () => {
     mocks.assertMagicLogin.mockImplementationOnce(() => {
       throw Object.assign(new Error("magic_invalid"), { code: "magic_invalid" });

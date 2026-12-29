@@ -6,7 +6,7 @@ import { ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
-import { GOODDROPS, lastMagicApp } from "@/lib/auth/partners";
+import { lastMagicApp, PARTNERS, type PartnerId } from "@/lib/auth/partners";
 import type { Attestation, ExternalWalletId } from "@/lib/auth/types";
 import { shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -80,9 +80,11 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
   const [code, setCode] = React.useState("");
   const [attested, setAttested] = React.useState(false);
   const [localError, setLocalError] = React.useState<string | null>(null);
-  // "Continue with GoodDrops" (D234): the email form signs in with the person's GoodDrops wallet. Someone who came in
-  // that way last time lands on it again.
-  const [viaGoodDrops, setViaGoodDrops] = React.useState(() => Boolean(auth.goodDrops) && lastMagicApp() === "gooddrops");
+  const offered = auth.partners ?? [];
+  // "Continue with <partner>" (D234, D279): the email form signs in with the person's wallet from that partner. Someone
+  // who came in that way last time lands on it again, while the partner is still offered.
+  const [via, setVia] = React.useState<PartnerId | null>(() => offered.find((id) => id === lastMagicApp()) ?? null);
+  const partner = via ? PARTNERS[via] : null;
   const attestRef = React.useRef<HTMLInputElement>(null);
 
   const attestation: Attestation = { ageOk: attested, notUsPerson: attested };
@@ -102,7 +104,7 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
     if (!awaitingCode) {
       if (!EMAIL_RE.test(email.trim())) return setLocalError("Enter a valid email address.");
       if (!requireAttestation()) return;
-      if (viaGoodDrops) await auth.sendEmailCode(email.trim(), "gooddrops");
+      if (via) await auth.sendEmailCode(email.trim(), via);
       else await auth.sendEmailCode(email.trim());
     } else {
       if (!/^\d{6}$/.test(code)) return setLocalError("Enter the 6-digit code from your email.");
@@ -111,11 +113,11 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
     }
   }
 
-  function chooseGoodDrops(next: boolean) {
+  function choosePartner(next: PartnerId | null) {
     auth.reset();
     setLocalError(null);
     setCode("");
-    setViaGoodDrops(next);
+    setVia(next);
   }
 
   function onWallet(id: ExternalWalletId) {
@@ -154,20 +156,20 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
               </Button>
             )}
 
-            {viaGoodDrops && (
+            {partner && (
               <div className="mt-5 flex items-center gap-3 rounded-block bg-tint px-3 py-2.5">
                 {/* eslint-disable-next-line @next/next/no-img-element -- a small static partner mark */}
-                <img src={GOODDROPS.logo} alt="" className="size-8 rounded-[10px] bg-white p-1" />
+                <img src={partner.logo} alt="" className="size-8 rounded-[10px] bg-white p-1" />
                 <span className="flex-1 text-sm text-violet-ink">
-                  <b className="font-semibold">Sign in with your GoodDrops wallet.</b> Same wallet and face check as on GoodDrops.
+                  <b className="font-semibold">Sign in with your {partner.name} wallet.</b> {partner.line}
                 </span>
-                <button type="button" className="shrink-0 text-xs text-violet hover:underline" disabled={busy} onClick={() => chooseGoodDrops(false)}>
+                <button type="button" className="shrink-0 text-xs text-violet hover:underline" disabled={busy} onClick={() => choosePartner(null)}>
                   Back
                 </button>
               </div>
             )}
 
-            <form onSubmit={onEmailSubmit} className={viaGoodDrops ? "mt-3" : "mt-5"} noValidate>
+            <form onSubmit={onEmailSubmit} className={partner ? "mt-3" : "mt-5"} noValidate>
               <div className="flex gap-1.5 rounded-block bg-canvas p-1.5 focus-within:shadow-focus">
                 {awaitingCode ? (
                   <input
@@ -189,8 +191,8 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
                     autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    aria-label={viaGoodDrops ? "Your GoodDrops email" : "Email address"}
-                    placeholder={viaGoodDrops ? "Your GoodDrops email" : "you@example.com"}
+                    aria-label={partner ? `Your ${partner.name} email` : "Email address"}
+                    placeholder={partner ? `Your ${partner.name} email` : "you@example.com"}
                     className="min-w-0 flex-1 bg-transparent px-3 focus-visible:shadow-none text-sm outline-none placeholder:text-grey-400"
                   />
                 )}
@@ -198,7 +200,7 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
                   {auth.phase === "sending-code" || auth.phase === "verifying-code" || auth.phase === "awaiting-device" ? (
                     <Loader2 className="animate-spin" aria-label="Working" />
                   ) : null}
-                  {awaitingCode ? "Verify code" : viaGoodDrops ? "Continue" : "Continue with email"}
+                  {awaitingCode ? "Verify code" : partner ? "Continue" : "Continue with email"}
                 </Button>
               </div>
               <p className="mt-2 px-1 text-[11px] text-grey-400">
@@ -209,8 +211,8 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
                       Use a different email
                     </button>
                   </>
-                ) : viaGoodDrops ? (
-                  "Use the email you sign in to GoodDrops with. We'll email a 6-digit code and open that same wallet."
+                ) : partner ? (
+                  partner.emailHelp
                 ) : (
                   "We'll email a 6-digit code and create a wallet for you. You can export the key at any time."
                 )}
@@ -224,24 +226,26 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
             </div>
 
             <ul className="space-y-1">
-              {auth.goodDrops && !viaGoodDrops && (
-                <li>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => chooseGoodDrops(true)}
-                    className="flex w-full items-center gap-3 rounded-block px-3 py-3 text-left transition-colors duration-200 ease-gb outline-none hover:bg-tint focus-visible:shadow-focus disabled:opacity-55"
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element -- a small static partner mark */}
-                    <img src={GOODDROPS.logo} alt="" className="size-9 rounded-[12px] bg-canvas p-1.5" />
-                    <span className="flex-1">
-                      <span className="block text-sm font-semibold">Continue with GoodDrops</span>
-                      <span className="block text-xs text-grey-600">Already play GoodDrops? Use that wallet, no second face check</span>
-                    </span>
-                    <ChevronRight className="size-4 text-grey-400" aria-hidden />
-                  </button>
-                </li>
-              )}
+              {/* While one partner's email form is open, only the wallets are listed under it. */}
+              {!via &&
+                offered.map((id) => (
+                  <li key={id}>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => choosePartner(id)}
+                      className="flex w-full items-center gap-3 rounded-block px-3 py-3 text-left transition-colors duration-200 ease-gb outline-none hover:bg-tint focus-visible:shadow-focus disabled:opacity-55"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element -- a small static partner mark */}
+                      <img src={PARTNERS[id].logo} alt="" className="size-9 rounded-[12px] bg-canvas p-1.5" />
+                      <span className="flex-1">
+                        <span className="block text-sm font-semibold">Continue with {PARTNERS[id].name}</span>
+                        <span className="block text-xs text-grey-600">{PARTNERS[id].hint}</span>
+                      </span>
+                      <ChevronRight className="size-4 text-grey-400" aria-hidden />
+                    </button>
+                  </li>
+                ))}
               {WALLETS.map((w) => {
                 const isDetected = Boolean(auth.detected[w.id]);
                 return (
