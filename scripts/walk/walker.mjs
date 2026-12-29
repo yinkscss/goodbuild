@@ -127,9 +127,13 @@ export class Walker {
   async built() {
     const deadline = Date.now() + 75_000;
     let s;
+    let skipped = false;
     while (Date.now() < deadline) {
       const skip = this.page.getByRole("button", { name: "Skip, just build it" });
-      if (await skip.isEnabled({ timeout: 500 }).catch(() => false)) await this.tap(skip).catch(() => {});
+      if (!skipped && (await skip.isEnabled({ timeout: 500 }).catch(() => false))) {
+        await this.tap(skip);
+        skipped = true; // once, like a person: a second tap would ask for a second build
+      }
       s = await this.json(`/api/projects/${this.projectId}`);
       const busy = s.jobs?.length || s.messages.some((m) => ["queued", "streaming"].includes(m.status));
       if (!busy && s.project.currentVersion > 0) {

@@ -115,7 +115,8 @@ const people = Object.fromEntries(screens.map((s) => [s, privateKeyToAccount(gen
 async function start() {
   const port = await freePort();
   database = mkdtempSync(path.join(os.tmpdir(), "goodbuild-walk-"));
-  server = spawn("node", [NEXT, "start", "-p", String(port)], {
+  // By default it hangs up on a quiet connection after 5 seconds, sometimes just as a step asks it something.
+  server = spawn("node", [NEXT, "start", "-p", String(port), "--keepAliveTimeout", "300000"], {
     detached: true,
     env: cleanEnv({
       ...BUILD_ENV,
