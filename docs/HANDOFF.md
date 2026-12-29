@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Generated contracts are tested harder (29 Dec 2026, D280, branch `claude/contract-testing`)
+- `scripts/evm-test.mjs` (repeated runs, clock, untested functions), `scripts/solidity/goodbuild/Test.sol` (`warp`, `bound`), `src/server/agent/test-strength.ts` (deliberate mistakes), the one pass in `runner.ts` (steps `strength` and `strength:fix`), `exploit-gate.ts` and error `tests_failed` at a mainnet deploy, guide `contract-tests`. Off switch: `CONTRACT_TEST_STRENGTH=off`. No migration.
+- Tests: `test-strength.test.ts`, `test-strength-turn.test.ts`, `own-tests-gate.test.ts`.
+- **Not verified:** the new test guide and the extra pass with the live model, what the pass adds to a real build's time and cost, and the new message in a real browser session.
+
 ## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
 - One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
 - **To switch on:** GoodCash confirms its key and allows our domains (`docs/partners/goodcash-signin.md`), then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.

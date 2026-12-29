@@ -1,5 +1,6 @@
 import type { CheckIssue } from "./checks";
 import { readRange } from "./codebase";
+import { isTemplatePath } from "./contract-templates";
 import { unifiedDiff } from "./edits";
 import { PLATFORM_DIR } from "./template";
 
@@ -50,6 +51,12 @@ export function fixContext(input: FixContextInput): string {
 export function reviewFixContext(input: { request: string; message: string; files: Record<string, string>; changed: string[] }): string {
   const seen = input.changed.filter((p) => /^(src\/.*\.(tsx|jsx|css)|public\/index\.html)$/.test(p) && p in input.files);
   return `The person asked for: ${input.request.trim().slice(0, 600)}\n\n${input.message}\n\n${filesBlock(input.files, seen)}`;
+}
+
+/** The pass that adds missing contract tests (D280): what they miss, and the contracts and tests as they are. */
+export function testFixContext(input: { request: string; message: string; files: Record<string, string> }): string {
+  const contracts = Object.keys(input.files).filter((p) => p.startsWith("contracts/") && p.endsWith(".sol") && !isTemplatePath(p)).sort();
+  return `The person asked for: ${input.request.trim().slice(0, 600)}\n\n${input.message}\n\n${filesBlock(input.files, contracts)}`;
 }
 
 function filesBlock(files: Record<string, string>, named: string[]): string {

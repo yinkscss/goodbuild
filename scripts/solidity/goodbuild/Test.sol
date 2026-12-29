@@ -5,6 +5,7 @@ pragma solidity ^0.8.24;
 // Import as "@goodbuild/Test.sol". Tests run in a local EVM only and are never deployed.
 // Each public or external function whose name starts with "test" runs in a fresh deploy of
 // the test contract, after setUp() if there is one. A test passes when it doesn't revert.
+// A test with parameters is a fuzz test: it runs many times with edge and random values.
 
 /// @notice A stand-in user. Tests call contracts through actors to act as different wallets.
 contract Actor {
@@ -48,6 +49,21 @@ abstract contract Test {
     function fund(Actor actor, uint256 amount) internal {
         (bool ok,) = address(actor).call{value: amount}("");
         if (!ok) revert AssertionFailed("fund: the test contract has too little CELO");
+    }
+
+    /// @notice Move the clock forward by `secs` seconds (and as many blocks). Only GoodBuild's test runner does this.
+    function warp(uint256 secs) internal {
+        (bool ok,) = address(0x000000000000000000000000000000000c10c000).call(abi.encode(secs));
+        if (!ok) revert AssertionFailed("warp: the clock didn't move");
+    }
+
+    /// @notice Bring a fuzz value into min..max, both included, so a random number is a sensible amount.
+    function bound(uint256 value, uint256 min, uint256 max) internal pure returns (uint256) {
+        if (min > max) revert AssertionFailed("bound: min is over max");
+        if (value >= min && value <= max) return value;
+        uint256 size = max - min;
+        if (size == type(uint256).max) return value;
+        return min + (value % (size + 1));
     }
 
     function assertTrue(bool condition, string memory message) internal pure {
