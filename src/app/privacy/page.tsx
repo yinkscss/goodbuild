@@ -10,6 +10,7 @@ export default function PrivacyPage() {
         <li>Your wallet address, and that you confirmed you are 18 or over and not a US person.</li>
         <li>Your prompts, chat, uploaded files and the code generated for your projects.</li>
         <li>Your deployments and published apps, and how much AI each build used.</li>
+        <li>What you ask our Telegram helper bot and what it answers, so it can follow the conversation. These chats are deleted after 7 days. We keep a list of the questions people ask it for longer, so we can improve the answers.</li>
       </ul>
       <h2>Who else sees it</h2>
       <ul>
@@ -19,7 +20,7 @@ export default function PrivacyPage() {
         <li>GitHub, if you connect it: we keep your GitHub username and an encrypted access token, and send an app&apos;s files to a public repository in your account. That repository is public, so anyone can read it. You can disconnect in Settings.</li>
         <li>Sourcify receives your contract&apos;s source code when it is verified.</li>
         <li>Resend sends sign-in codes for apps that offer email sign-in, so it receives the email address and the code. It also sends the support tickets you submit, so it receives your email, your message and your country.</li>
-        <li>Telegram receives the same support ticket, because we read tickets there.</li>
+        <li>Telegram receives the same support ticket, because we read tickets there. It also carries your messages with our helper bot, and DeepSeek receives them to write the answers.</li>
         <li>Cloudflare sits in front of GoodBuild and its published apps, so it handles every request, including your IP address.</li>
       </ul>
       <h2>What is public</h2>

@@ -19,6 +19,11 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Not verified:** real people playing, and a real slow phone.
 - **Next:** step 2, the `GoodBuildArcade` contract (D275, above).
 
+## The helper bot remembers the conversation (29 Dec 2026, D277, branch `claude/bot-memory`)
+- `src/server/community-bot/memory.ts` (what a conversation is, last wallet), `recentTurns`, `saveExchange` and `forgetOldTurns` in `store.ts`, `standalone` in `interpret.ts`, `say` and `reply` in `bot.ts`, `react` in `telegram.ts`. Table `bot_messages` in the bot's own database, made on start; no app migration. The bot restarts with the deploy.
+- Tests: `memory.test.ts` (the 29 Dec chat, follow-ups, private and group kept apart). The three queries were run on a real local Postgres 16.
+- **Not verified, check before merging:** the new sorting and answering prompts have never run with the live DeepSeek model (tests use stand-in replies). Also not seen: a thumbs-up in the real group (Telegram refuses it quietly if the group doesn't allow reactions).
+
 ## Hackathon winners are announced on 31 Dec (28 Dec 2026, D273, branch `claude/hackathon-winners-31-dec`)
 - Copy only: the timeline in `src/components/hackathon/content.ts` and `src/app/hackathon/page.tsx`. The close and the ranking are unchanged. No migration.
 - **Not automatic:** nothing announces the winners by itself. Someone has to post them once voting closes at midnight WAT.
