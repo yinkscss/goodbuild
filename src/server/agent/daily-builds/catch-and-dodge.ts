@@ -403,7 +403,7 @@ export function draw(ctx: CanvasRenderingContext2D, g: G, accent: string, clock:
     puff(ctx, 200, 280 + Math.sin(clock * 2 + 1) * 8, 18, clock + 1, true);
     pepper(ctx, 270, 360 + Math.sin(clock * 2 + 2) * 8, Math.sin(clock) * 0.4, clock);
   }
-  if (g.look === "wind") {
+  if (g.twists.includes("wind")) {
     ctx.strokeStyle = "rgba(190,225,255,.4)";
     ctx.lineWidth = 2;
     ctx.beginPath();
