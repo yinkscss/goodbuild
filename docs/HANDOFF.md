@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## A second reader for contracts that hold money (30 Dec 2026, D284, branch `claude/opus-contract-review`)
+- `src/server/agent/contract-review.ts` (question, answer, client, saved result), the step after the contract-test step in `runner.ts`, the warning in `deploy/service.ts`. The answer is saved in the build's call list, so a restarted build doesn't ask twice.
+- **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).
+- **Found on the way, not fixed:** `GoodStaking` loses the rewards that stream while nobody is staking. They stay in the contract for good. People's stakes are safe.
+
 ## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)
 - `game-rules.test.ts` only: "Medium and Hard answer within their time budgets" runs on a pretend clock. `chess.ts` is unchanged.
 - **Same weakness, not changed:** "Hard searches at least depth 8 inside its time budget" (four-in-a-row, same file) still times the real search. It reached exactly 8 in the run that failed.
