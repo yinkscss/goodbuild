@@ -109,6 +109,7 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
   function review() {
     setError(null);
     if (!status) return;
+    if (!amount) return setError("Type how much G$ to spend first.");
     if (amount < status.minGd) return setError(`The smallest top-up is ${n(status.minGd)} G$.`);
     if (amount > status.maxGd) return setError(`The most the credits can take right now is ${n(status.maxGd)} G$.`);
     setPhase({ name: "confirm" });
@@ -162,9 +163,9 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
             inputMode="numeric"
             value={text}
             disabled={phase.name !== "idle" && phase.name !== "done"}
-            placeholder={n(status.minGd)}
+            placeholder="Type an amount"
             onChange={(e) => { setError(null); setText(digits(e.target.value) ? n(Number(digits(e.target.value))) : ""); }}
-            className="min-h-14 w-full min-w-0 rounded-[16px] bg-tint px-4 font-display text-[24px] text-violet outline-none focus-visible:shadow-focus"
+            className="min-h-14 w-full min-w-0 rounded-[16px] bg-tint px-4 font-display text-[24px] text-violet outline-none placeholder:font-sans placeholder:text-base placeholder:text-grey-600 focus-visible:shadow-focus"
           />
           <span className="text-xs font-normal text-grey-600">{amount > 0 ? `Buys about ${usd(amount * status.usdPerGd)} of AI.` : `From ${n(status.minGd)} to ${n(status.maxGd)} G$ right now.`}</span>
         </label>
@@ -181,7 +182,7 @@ export function TopUpForm({ setUp, status: first, gateway, pollMs = 4_000 }: { s
         </div>
       ) : (
         status && status.maxGd > 0 && phase.name !== "waiting" && (
-          <button type="button" disabled={busy || !amount} onClick={review} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45">
+          <button type="button" disabled={busy} onClick={review} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-violet px-5 text-sm font-semibold text-white outline-none focus-visible:shadow-focus disabled:opacity-45">
             {busy && <Loader2 className="size-4 animate-spin motion-reduce:animate-none" aria-hidden />}
             {phase.name === "signing" ? "Check your wallet" : phase.name === "adding" ? "Adding your credits" : "Buy AI credits"}
           </button>
