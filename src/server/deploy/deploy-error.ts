@@ -5,6 +5,7 @@ export type DeployErrorCode =
   | "manifest_invalid"
   | "compile_failed"
   | "exploit_tests_failed"
+  | "tests_failed"
   // D270: a known way to lose or trap people's money, whatever the tests say
   | "money_at_risk"
   // GB-02: money-holding code outside the known vault/DAO shapes, and a mainnet record with no passed gate

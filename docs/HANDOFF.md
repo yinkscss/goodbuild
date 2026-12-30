@@ -2,6 +2,23 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)
+- `game-rules.test.ts` only: "Medium and Hard answer within their time budgets" runs on a pretend clock. `chess.ts` is unchanged.
+- **Same weakness, not changed:** "Hard searches at least depth 8 inside its time budget" (four-in-a-row, same file) still times the real search. It reached exactly 8 in the run that failed.
+- **Not verified:** nothing measures how long one position takes on a real phone.
+
+## AI credits bought with G$ (29 Dec 2026, D281, branch `claude/gd-ai-credits`)
+- `src/server/agent/ai-credits.ts` (credits first, then DeepSeek), `src/server/ai-credits/topup.ts` (balance, limits, telling GoodDollar), `/api/ai-credits`, `/hackathon/admin/ai-credits`, pause rules in `provider-status.ts`, the skipped look in `runner.ts`. Server: service `ai-credits` in `deploy/docker-compose.yml`, `deploy/setup-ai-credits.sh`, steps in `docs/DEPLOY.md`. No migration. Preview: `/dev/preview?daily=ai-credits|ai-credits-full`.
+- Checked read-only on 29 Dec 2026: GoodDollar's vault accepts a simulated payment of 100,000 G$ naming a buyer and refuses one that names none, and GoodDollar funds the same AntSeed contract the gateway spends from.
+- **Switched on in production on 30 Dec 2026** (owner's yes). GoodBuild's own client, run inside the live worker, got a tool call from a free seller in 1.9 seconds, and usage kept DeepSeek's name, so billing is unchanged. A simulated payment of 45,600 G$ (about 5 dollars) to the real credits wallet was accepted. No credits bought yet.
+- Checked live the same day with the gateway in a throwaway container, under the same restrictions as in `docker-compose.yml`: it starts in about 80 seconds and uses about 390 MB, the script's limits and key commands work, and GoodBuild's own client got a correct tool call and a follow-up answer in about 1.5 seconds each, from a free seller, with no credits.
+- **Not verified:** a whole build through a seller, a paid seller, a real G$ payment, and the wallet backup.
+
+## Generated contracts are tested harder (29 Dec 2026, D280, branch `claude/contract-testing`)
+- `scripts/evm-test.mjs` (repeated runs, clock, untested functions), `scripts/solidity/goodbuild/Test.sol` (`warp`, `bound`), `src/server/agent/test-strength.ts` (deliberate mistakes), the one pass in `runner.ts` (steps `strength` and `strength:fix`), `exploit-gate.ts` and error `tests_failed` at a mainnet deploy, guide `contract-tests`. Off switch: `CONTRACT_TEST_STRENGTH=off`. No migration.
+- Tests: `test-strength.test.ts`, `test-strength-turn.test.ts`, `own-tests-gate.test.ts`.
+- **Not verified:** the new test guide and the extra pass with the live model, what the pass adds to a real build's time and cost, and the new message in a real browser session.
+
 ## `pnpm walk` uses the app like a person (29 Dec 2026, D282, branch `claude/walk-check`)
 - `scripts/walk.mjs` (build, throwaway server, report), `scripts/walk/walker.mjs` (browser, stand-in wallet, the checks every step gets), `scripts/walk/paths.mjs` (the feature map: add a step here with a new screen), `src/walk/feature-map.test.ts` (fails when a page is missing from the map), `.github/workflows/walk.yml` (its own job, not required). `PGLITE_DIR` in `src/server/db/client.ts` lets it use its own database. No migration.
 - Report: `.data/walk/latest/report.html`. Options are at the top of `scripts/walk.mjs`. In an agent's sandbox the browser can't start, so run it outside.
@@ -11,8 +28,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 
 ## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
 - One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
-- **To switch on:** GoodCash confirms its key and allows our domains (`docs/partners/goodcash-signin.md`), then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
+- **Next, in its own pull request: a new sign-in sheet for everyone, with no switch** (`connect-modal.tsx`): the ways in, then the partner's email, then the code. On phones it sits on the bottom edge and lifts above the keyboard. Look at every state at `/dev/preview?state=modal` (development only).
+- **To switch GoodCash on:** GoodCash confirmed its key. It still has to finish its safety check and allow our domains (`docs/partners/goodcash-signin.md`). Then set `NEXT_PUBLIC_GOODCASH_SIGNIN=1` on the server and run a full deploy. It is a build value, so a restart isn't enough.
 - **New in production builds:** `NEXT_PUBLIC_GOODDROPS_SIGNIN` and `NEXT_PUBLIC_GOODDROPS_MAGIC_KEY` now reach the build. If either was ever set in `.env.production`, it starts to work with this deploy.
+- **Open:** GoodCash asked if every payment shows the amount and who gets it. Not today; the partner guide lists each payment.
 - **Not verified:** a real GoodCash sign-in, the top-up signature on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz.
 
 ## The Arcade contract, which records every play (29 Dec 2026, D275, branch `claude/games-arcade-contract`)

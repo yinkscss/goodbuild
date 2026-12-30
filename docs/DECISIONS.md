@@ -3212,10 +3212,35 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Kept for 7 days** in the bot's own database (`bot_messages`, made on start), then deleted. Only exchanges the bot answered are saved, not the group's other chat. Messages that look like secret words or a private key are never saved. The backups don't include this database. The privacy page says so, and says the list of questions asked (`bot_questions`, D249) is kept longer.
 - **The team** now sees the last few messages with each question handed over, and the full question when it was a follow-up.
 
+### D280. Generated contracts are tested harder before anyone uses them (29 Dec 2026; extends P16, D270)
+**Decided by:** owner ("how do we improve the smart contracts that come out from our application in terms of making sure that it is well tested"). **Design:** Claude.
+- **What was missing:** the builder wrote tests and they had to pass, but nothing asked whether they tested much. A contract with one easy test counted the same as one checked properly.
+- **Every function:** the test run now says which of the contract's functions no test ever calls, and the builder is told.
+- **Many values, not one:** a test function can take inputs, and is run 24 times with different ones, edge values included. The values are the same each run, so a failure can be repeated. `bound` keeps a value in range.
+- **Time:** `warp` moves the clock, so deadlines, locks and turns can be tested. Each test starts from a fresh block.
+- **Do the tests notice a mistake?** For contracts that hold people's money, GoodBuild puts up to 8 deliberate mistakes in the contract, one at a time (a check removed, a comparison flipped), and runs the tests. A mistake no test notices is a gap, and the builder gets one pass to close it.
+- **It can't break a build:** that pass runs once, after the page review. If it breaks a check, removes a test or breaks off (the AI provider fails, credits run out), everything goes back to how it was and the build still finishes. `CONTRACT_TEST_STRENGTH=off` turns it off.
+- **At a mainnet deploy** every contract's own tests must pass, not only those of contracts holding money. If they fail, the owner sees it in plain words with a button that asks the builder to fix it. If the tests can't run at all, that alone doesn't block a deploy.
+- **Older projects:** a test function with inputs used to be skipped and now runs, so an old project that has a failing one is stopped at its next mainnet deploy until it is fixed. What is already live is not touched.
+- **Not an audit**, and nothing may call it one. It finds untested behaviour, not a wrong idea.
+
+### D281. Builds can run on AI credits bought with G$, with DeepSeek behind them (29 Dec 2026; extends D11, D16)
+**Decided by:** owner ("integrate the good dollar AI credit stuff so we can just buy AI credits using $G easily instead of having to use DeepSeek and all"). **Design:** Claude.
+- **How it works:** GoodDollar has no AI service of its own to call. Its vault on Celo takes G$ and funds a wallet on AntSeed, a network of independent sellers of AI models. GoodBuild runs AntSeed's own gateway on its server, which holds that wallet and speaks DeepSeek's API.
+- **Why now:** D11 set this aside because it needed a wallet key per person. One wallet that belongs to GoodBuild avoids that. No user's key or G$ is involved, and D1 stands: we don't sell AI access. What people pay for a build is unchanged.
+- **Order:** the cheap model's text calls go to the credits first. A call that fails before saying anything moves to DeepSeek, and the next two minutes go straight there. One that breaks off halfway is repeated by the builder as before. Claude calls are unchanged.
+- **DeepSeek is still needed:** it reads pictures (whether AntSeed's sellers do is not known), answers for the helper bot, and catches failures. With DeepSeek empty and the credits working, builds carry on instead of pausing: the look at the finished page is skipped, and someone who uploaded a picture is told it couldn't be seen.
+- **Price:** the gateway is limited to one model, to prices that make a build call cheaper than at DeepSeek, to sellers with a trust score of 60 or more, and to 10 dollars a day. Usage is recorded under DeepSeek's name, so a seller's spelling of the model can't bill someone at the price for unknown models.
+- **Buying:** `/hackathon/admin/ai-credits`, admin wallets only, one signature. The amount is held inside AntSeed's limit for the wallet: over it, the G$ would be spent and no credits arrive. The payment is tried read-only first, one that Celo refuses is forgotten, and one whose page was closed is finished on the next visit.
+- **Who sees the text:** requests and app code go to independent sellers on AntSeed. The privacy page says so.
+- **Off until set up:** `deploy/setup-ai-credits.sh` on the server, then a first top-up. Before that, nothing changes.
+
 ### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
 **Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
-- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.
+- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash confirmed it is theirs.
 - **One list instead of special cases:** `src/lib/auth/partners.ts` holds each partner's name, logo, key, default switch, networks and wording. The sign-in sheet, the Magic provider, the verify route and the wallet labels read it. A third partner is one entry, its logo and its build settings. GoodDrops and our own email sign-in behave as before.
+- **New sign-in sheet, for everyone (a later pull request, after 320):** the owner didn't like the first look ("make it look better on mobile screens"). It is now one job per step: the ways in, then the partner's email, then the code. On phones it sits on the bottom edge, full width, and lifts above the keyboard. The 18+ box is above the button, not under the wallets. It is still unticked and still required (D10). **Unlike the GoodCash row, this has no switch:** it changes sign-in for all users on the next deploy.
+- **Payments are not all approved one by one:** GoodCash asked. Buying credits allows up to 1,000,000 G$ the first time without saying so on screen, and names no recipient. The facts for each payment are in `docs/partners/goodcash-signin.md`. **Open, for the owner:** one approval screen before every payment, showing the amount and who gets it.
 - **Off until GoodCash says yes:** the row shows only with `NEXT_PUBLIC_GOODCASH_SIGNIN=1`. Magic refuses a sign-in from a domain that isn't on the partner's list, so showing it earlier would show people an error.
 - **Switches now reach production:** the Dockerfile and compose file passed only four `NEXT_PUBLIC_` values to the build, so GoodDrops' documented off switch (D234) could never work there. Both partners' switches and key overrides are wired now. Empty keeps today's behaviour. They are build values: set, then deploy.
 - **Base is set up for GoodCash wallets,** so the top-up approval (D122) can move to Base. GoodDrops wallets stay without it.
@@ -3223,7 +3248,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Wording:** it doesn't promise "no second face check", because not every GoodCash member is face-verified.
 - **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
 - **Also fixed:** signing out failed halfway when the person's partner was switched off.
-- **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
+- **X post:** none, because GoodCash is switched off until it agrees, and the new sheet is only a change of look. Post it when the row goes live.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
 
 ### D282. `pnpm walk`: one command that uses the app like a person (29 Dec 2026)
@@ -3236,3 +3261,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **What it can't prove** is printed in every report: an app with a contract, changing a built app, email sign-in, real wallets, real AI builds, the GoodDollar face check, and anything that moves real money.
 - **It found a real fault on its first run:** the signed-in side menu was prebuilt without "28-day build" and served with it, because `DAILY_BUILD` isn't set when the page is built (the trap D205 warns about). React hit an error and redrew every signed-in page on each full load. The link is now read per request in `app-shell.tsx`.
 - **X post:** none, it is a tool for us, not something people see.
+
+### D283. The chess time test runs on a pretend clock (30 Dec 2026)
+**Decided by:** Claude, after deploy run 52619815583 was stopped by this one test. The game is unchanged.
+- **Cause:** the test timed the real search. Depth 3 takes 7,044 positions in the test's position, and the slow CI runner managed 6,784 in Medium's 550 ms. The next run managed 19,713 and passed.
+- **Now:** the test hands the published rules a clock that moves 3 ms each time the search yields (every 64 positions), about 21 positions a millisecond. The result is the same on every machine, and still uses the real levels and budgets.
+- **It still fails when** the search wastes positions (no move ordering, no cutoffs, no narrowing at the root), ignores its budget, yields or checks the time less often, or gets a much smaller budget. Each was tried.
+- **Limit:** it can't notice each position becoming slower to work out, because that depends on the machine. Losing only the killer moves or the re-sorting between depths barely changes the count here, so it doesn't notice those either.

@@ -5,6 +5,9 @@ import { and, eq, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "@/server/db/client";
 import { providerStatus } from "@/server/db/provider-schema";
 import { sendTelegram } from "@/server/support/ticket";
+import { buyerWallet, creditsBalance, LOW_CREDITS_USD } from "@/server/ai-credits/topup";
+import { checkAiCredits } from "@/server/alerts/wallet-low";
+import { aiCreditsConfig, probeAiCredits } from "./ai-credits";
 import { MODEL_IDS } from "./model";
 
 /**
@@ -74,6 +77,8 @@ async function ensureRow(db: Db, provider: Provider) {
  */
 export async function pauseProvider(db: Db, provider: Provider, reason: string, env: Env = process.env, fetcher: typeof fetch = fetch): Promise<boolean> {
   await ensureRow(db, provider);
+  // D281: an empty DeepSeek account stops nothing while the AI credits bought with G$ still answer.
+  if (provider === "deepseek" && (await probeAiCredits(env, fetcher)) === true) return false;
   const rows = await db
     .update(providerStatus)
     .set({ pausedAt: new Date(), reason: reason.slice(0, 500), updatedAt: new Date() })
@@ -200,7 +205,7 @@ export function lowBalanceLine(currency: "USD" | "CNY", env: Env = process.env):
  *   and `is_available: false` pauses builds before any of them fails.
  * Returns whether builds were resumed, so the worker can look for held jobs straight away.
  */
-export async function runProviderChecks(db: Db, env: Env = process.env, fetcher: typeof fetch = fetch, now = new Date()): Promise<{ resumed: boolean }> {
+export async function runProviderChecks(db: Db, env: Env = process.env, fetcher: typeof fetch = fetch, now = new Date(), readCredits: typeof creditsBalance = creditsBalance): Promise<{ resumed: boolean }> {
   let resumed = false;
   const paused = await db.select().from(providerStatus).where(isNotNull(providerStatus.pausedAt));
   for (const row of paused) {
@@ -211,6 +216,7 @@ export async function runProviderChecks(db: Db, env: Env = process.env, fetcher:
       if (b) await recordBalance(db, b, now);
       if (b?.available && b.amount >= RESUME_FLOOR[b.currency]) resumed = (await resumeProvider(db, provider, `balance ${b.amount} ${b.currency}`, env, fetcher)) || resumed;
       else if (!b && (await probeDeepSeek(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "a test call worked", env, fetcher)) || resumed;
+      else if ((await probeAiCredits(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "the AI credits work", env, fetcher)) || resumed;
     } else if ((await probeAnthropic(env, fetcher)) === true) {
       resumed = (await resumeProvider(db, provider, "a test call worked", env, fetcher)) || resumed;
     }
@@ -236,6 +242,13 @@ export async function runProviderChecks(db: Db, env: Env = process.env, fetcher:
         await db.update(providerStatus).set({ lowAlertSentAt: null }).where(and(eq(providerStatus.provider, "deepseek"), isNotNull(providerStatus.lowAlertSentAt)));
       }
     }
+  }
+  // D281: the AI credits bought with G$. Reading them is a contract call on Base, so it runs at the
+  // balance check's pace. The claim sits on the Anthropic row, whose balance nothing reads: no table change for one reminder.
+  const buyer = buyerWallet(env);
+  if (buyer && aiCreditsConfig(env) && (await claim(db, "anthropic", "lastBalanceCheckAt", BALANCE_EVERY_MS, now))) {
+    const credits = await readCredits(buyer, env).catch(() => null);
+    if (credits) await checkAiCredits(db, credits.availableUsd, LOW_CREDITS_USD, (text) => sendTelegram(text, env, fetcher), now);
   }
   return { resumed };
 }

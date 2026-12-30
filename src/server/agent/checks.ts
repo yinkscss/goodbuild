@@ -6,6 +6,7 @@ import "server-only";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import ts from "typescript";
+import { toFunctionSelector, type AbiFunction } from "viem";
 
 import * as Lucide from "lucide-react";
 
@@ -43,6 +44,14 @@ export interface CompiledContract {
   bytecodeBytes: number;
 }
 
+/** A project contract as the test runner recognises it, with the functions its own source declares (D280). */
+export interface TestTarget {
+  name: string;
+  file: string;
+  bytecode: string;
+  functions: Array<{ name: string; selector: string }>;
+}
+
 /** A compiled test contract (contracts/test/*.t.sol), run in a local EVM, never deployed. */
 export interface CompiledTest {
   name: string;
@@ -65,6 +74,10 @@ export interface CheckReport {
   contracts: CompiledContract[];
   /** Test contracts to run after a clean compile. */
   tests?: CompiledTest[];
+  /** The project's own contracts and their state-changing functions, so the test run can say which nothing tested (D280). */
+  targets?: TestTarget[];
+  /** How many choices each enum has, by its name in an ABI's internalType, so a test is only given real ones (D280). */
+  enums?: Record<string, number>;
   /** Every ABI from the compile (project, tests, OpenZeppelin), for decoding reverts. */
   abis?: unknown[][];
   compilerVersion?: string;
@@ -581,6 +594,8 @@ export async function checkContracts(files: Record<string, string>, options: Con
   const contracts: CompiledContract[] = [];
   const tests: CompiledTest[] = [];
   const abis: unknown[][] = [];
+  const targets: TestTarget[] = [];
+  const ownSelectors = declaredSelectors(projectAsts);
   for (const [file, byName] of Object.entries(output.contracts ?? {})) {
     for (const c of Object.values(byName)) abis.push(c.abi);
     if (!file.startsWith("contracts/")) continue;
@@ -593,6 +608,8 @@ export async function checkContracts(files: Record<string, string>, options: Con
         continue;
       }
       contracts.push({ name, file, abi: c.abi, bytecodeBytes: bytecode.length / 2 });
+      const functions = changingFunctions(c.abi).filter((f) => ownSelectors.has(f.selector));
+      if (functions.length) targets.push({ name, file, bytecode, functions });
       // EIP-170: EVM chains (Celo included) refuse to deploy runtime code over 24,576 bytes.
       const runtime = (c.evm?.deployedBytecode?.object ?? bytecode).length / 2;
       if (runtime > MAX_CONTRACT_BYTES) {
@@ -618,7 +635,39 @@ export async function checkContracts(files: Record<string, string>, options: Con
   }
   // Only worth running on code that compiled and follows the rules: the agent fixes those first.
   if (options.upgradeChecks && !errors.length && contracts.length) errors.push(...(await options.upgradeChecks(files)));
-  return { ok: errors.length === 0, errors, warnings, contracts, tests, abis, compilerVersion: result.version, custody, money, otherChains: custody.length ? otherChains(projectAsts) : [] };
+  return { ok: errors.length === 0, errors, warnings, contracts, tests, abis, targets, enums: enumSizes(output.sources ?? {}), compilerVersion: result.version, custody, money, otherChains: custody.length ? otherChains(projectAsts) : [] };
+}
+
+/** Two files may each have an enum of the same name: the smaller count is safe for both. */
+function enumSizes(sources: Record<string, { ast: Json }>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const { ast } of Object.values(sources)) {
+    eachNode(ast, (n) => {
+      if (n.nodeType !== "EnumDefinition") return;
+      const name = String(n.canonicalName ?? n.name);
+      const count = ((n.members as unknown[]) ?? []).length;
+      out[name] = Math.min(out[name] ?? count, count);
+    });
+  }
+  return out;
+}
+
+/** Selectors of the external and public functions written in the project's own files, not in GoodBuild's templates or OpenZeppelin. */
+function declaredSelectors(asts: Array<{ file: string; ast: Json }>): Set<string> {
+  const out = new Set<string>();
+  for (const { file, ast } of asts) {
+    if (isTemplatePath(file)) continue;
+    eachNode(ast, (n) => {
+      if (n.nodeType === "FunctionDefinition" && n.implemented && typeof n.functionSelector === "string") out.add(`0x${n.functionSelector}`);
+    });
+  }
+  return out;
+}
+
+function changingFunctions(abi: unknown[]): Array<{ name: string; selector: string }> {
+  return (abi as AbiFunction[])
+    .filter((i) => i.type === "function" && (i.stateMutability === "nonpayable" || i.stateMutability === "payable"))
+    .map((f) => ({ name: f.name, selector: toFunctionSelector(f) }));
 }
 
 /**

@@ -274,6 +274,7 @@ export const NOT_WALKED = {
   "/dev/test-gd": "Only exists for developers.",
   "/f/[slug]": "The friend steps end in a real G$ vote.",
   "/hackathon/admin": "Owner only.",
+  "/hackathon/admin/ai-credits": "Owner only, and it spends G$.",
   "/hackathon/admin/follow-claims": "Owner only.",
   "/hackathon/admin/reward-bank": "Owner only, and it pays people.",
   "/home/referrals/admin": "Owner only, and it pays people.",

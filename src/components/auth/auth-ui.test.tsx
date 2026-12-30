@@ -138,7 +138,6 @@ describe("connect modal", () => {
     const auth = makeAuth({ detected: { okx: true } });
     await openModal(auth);
     const okx = screen.getByRole("button", { name: /okx wallet/i });
-    expect(okx).toHaveTextContent("Extension or OKX app browser");
     expect(okx).toHaveTextContent("Detected");
     // Only OKX is detected here, so the other rows show no chip.
     expect(screen.getAllByText("Detected")).toHaveLength(1);
@@ -187,11 +186,13 @@ describe("connect modal", () => {
     expect(screen.getByRole("button", { name: /continue with gooddrops/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
-    expect(screen.getByText(/sign in with your goodcash wallet/i)).toBeInTheDocument();
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Sign in with GoodCash");
+    // One job per step: the other ways in wait behind Back.
+    expect(screen.queryByRole("button", { name: /metamask/i })).toBeNull();
     // Not every GoodCash member is face-checked, so the words never promise it.
     expect(screen.queryByText(/face check/i)).toBeNull();
     // Passkey and wallet-app members can't use an email code, and the form says so.
-    expect(screen.getByText(/not a passkey/i)).toBeInTheDocument();
+    expect(screen.getByText(/passkey won't work here/i)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText(/your goodcash email/i), "ada@lagosbuilders.xyz");
     await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz", "goodcash");
@@ -217,6 +218,40 @@ describe("connect modal", () => {
     } finally {
       Element.prototype.scrollIntoView = before;
     }
+  });
+
+  it("goes back from GoodCash to the wallets for someone who uses a wallet app there", async () => {
+    localStorage.clear();
+    await openModal(makeAuth({ partners: ["goodcash"] }));
+    await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
+    await userEvent.click(screen.getByRole("button", { name: /connect it instead/i }));
+    expect(screen.getByRole("button", { name: /metamask/i })).toBeInTheDocument();
+  });
+
+  it("shows only the code on the code step, and asks for the tick again only if it wasn't given", async () => {
+    localStorage.clear();
+    const auth = makeAuth({ partners: ["goodcash"] });
+    const view = render(<Harness auth={auth} />);
+    await userEvent.click(screen.getByRole("button", { name: /connect wallet/i }));
+    await userEvent.click(await screen.findByRole("checkbox"));
+    await userEvent.type(screen.getByLabelText(/email address/i), "ada@lagosbuilders.xyz");
+    await userEvent.click(screen.getByRole("button", { name: /continue with email/i }));
+    const verifyEmailCode = vi.fn(async () => {});
+    view.rerender(<Harness auth={{ ...auth, phase: "awaiting-code", verifyEmailCode }} />);
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("Check your email");
+    expect(screen.getByText("ada@lagosbuilders.xyz")).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: /metamask|goodcash/i })).toBeNull();
+    await userEvent.type(screen.getByLabelText(/6-digit code/i), "123456");
+    await userEvent.click(screen.getByRole("button", { name: /verify code/i }));
+    expect(verifyEmailCode).toHaveBeenCalledWith("123456", { ageOk: true, notUsPerson: true });
+  });
+
+  it("doesn't raise the keyboard over the ways in when it opens on a touch screen", async () => {
+    localStorage.clear();
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query === "(pointer: coarse)" }));
+    const dialog = await openModal(makeAuth());
+    expect(dialog).toHaveFocus();
   });
 
   it("shows only the partners that are switched on", async () => {
@@ -291,7 +326,7 @@ describe("sign-in sheet title (D242)", () => {
 
   it.each([
     ["remix", "Sign in to remix", "Your copy is made as soon as you're in."],
-    ["connect", "Sign in to GoodBuild", "Use your email or a wallet. Signing in is free and gasless."],
+    ["connect", "Sign in to GoodBuild", "Use your email or a wallet. It's free."],
     ["invite", "Sign in to start", "The next step opens as soon as you're in."],
     ["approve", "Sign in to approve", "Your approvals open as soon as you're in."],
   ])("%s gets its own title and line", async (reason, title, line) => {
