@@ -46,5 +46,10 @@ mv "$ENV_FILE.new" "$ENV_FILE"
 "${C[@]}" up -d web worker
 echo "Done. GoodBuild's AI credits wallet is $WALLET"
 echo "Sellers that fit the limits right now (if there are none, don't add credits yet: see docs/DEPLOY.md, AI credits):"
-"${GW[@]}" routing preview --model deepseek-v4-flash || true
+# A gateway that has just started finds its sellers over the first minutes.
+for i in $(seq 1 18); do
+  sellers=$("${GW[@]}" routing preview --model deepseek-v4-flash </dev/null 2>&1 || true)
+  case "$sellers" in *"No eligible seller"*) sleep 10 ;; *) break ;; esac
+done
+printf '%s\n' "$sellers"
 echo "Next: open /hackathon/admin/ai-credits and add credits with G\$. Then back up the wallet: docs/DEPLOY.md, AI credits."
