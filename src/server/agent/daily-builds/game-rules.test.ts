@@ -23,19 +23,19 @@ type Chess = {
   LEVELS: { depth: number; budgetMs: number; noise: number }[];
 };
 
-function loadGenerated<T>(path: string, source: string, dependencies: Record<string, unknown> = {}): T {
+function loadGenerated<T>(path: string, source: string, dependencies: Record<string, unknown> = {}, clock: { now(): number } = performance): T {
   const { code } = transformSync(source, { format: "cjs", loader: path.endsWith(".tsx") ? "tsx" : "ts" });
-  const load = runInThisContext("(function(module, require) {\n" + code + "\n})", { filename: path });
+  const load = runInThisContext("(function(module, require, performance) {\n" + code + "\n})", { filename: path });
   const generated = { exports: {} };
   load(generated, (id: string) => {
     if (!Object.hasOwn(dependencies, id)) throw new Error("Unexpected generated import " + id);
     return dependencies[id];
-  });
+  }, clock);
   return generated.exports as T;
 }
 
 const rules = loadGenerated<Chess>("rules.ts", chess.files["src/play/rules.ts"]);
-const { initial, fromFen, indexOfSquare: at, legalMoves, apply, inCheck, outcome, computerMoves, LEVELS } = rules;
+const { initial, fromFen, indexOfSquare: at, legalMoves, apply, inCheck, outcome, computerMoves } = rules;
 function computerMove(g: Position, depth: number): Move {
   const search = computerMoves(g, depth);
   let part = search.next();
@@ -129,17 +129,36 @@ describe("published chess move generator", () => {
     expect(legalMoves(trap)).toContainEqual(computerMove(trap, 2));
     expect(computerMove(trap, 2)).not.toEqual(move(trap, "d6", "d4"));
   });
+  // Runs on a pretend clock, so the speed of the machine running the test can't change the result (D283).
+  // The search yields every 64 positions. Each yield counts as 3 ms, about 21 positions a millisecond: a
+  // healthy CI runner manages about 36, and the slow one that stopped a release managed 12.
+  // Depth 3 takes 7,044 positions here. Medium's budget allows about 11,700 and Hard's about 21,300, so a
+  // search that wastes positions, or a smaller budget, falls short of depth 3.
   it("Medium and Hard answer within their time budgets and reach at least depth 3 in a busy middlegame", () => {
+    const msPerYield = 3;
+    let clock = 0;
+    const timed = loadGenerated<Chess>("rules.ts", chess.files["src/play/rules.ts"], {}, { now: () => clock });
     const busy = fromFen("r1bqk2r/pppp1ppp/2n2n2/2b1p3/2B1P3/2N2N2/PPPP1PPP/R1BQK2R b KQkq - 2 10");
-    for (const [name, level] of [["medium", LEVELS[1]], ["hard", LEVELS[2]]] as const) {
+    for (const [name, level] of [["medium", timed.LEVELS[1]], ["hard", timed.LEVELS[2]]] as const) {
       const report = { depth: 0, nodes: 0, ms: 0 };
-      const search = computerMoves(busy, level.depth, { budgetMs: level.budgetMs, report });
+      const latest = level.budgetMs + 2 * msPerYield;
+      clock = 0;
+      let yields = 0;
+      const search = timed.computerMoves(busy, level.depth, { budgetMs: level.budgetMs, report });
       let part = search.next();
-      while (!part.done) part = search.next();
-      console.info("chess " + name, { depth: report.depth, nodes: report.nodes, ms: Math.round(report.ms) });
+      while (!part.done) {
+        yields++;
+        clock += msPerYield;
+        // Checked inside the loop: a search that ignores its budget would otherwise run for minutes.
+        if (clock > latest) expect.fail(name + " was still searching after its " + level.budgetMs + " ms budget");
+        part = search.next();
+      }
+      console.info("chess " + name, report);
       expect(legalMoves(busy)).toContainEqual(part.value);
-      expect(report.ms).toBeLessThan(level.budgetMs + 250);
+      expect(report.ms).toBeLessThanOrEqual(latest);
       expect(report.depth).toBeGreaterThanOrEqual(3);
+      // The pretend clock only holds if the search really yields, and checks the time, every 64 positions.
+      expect(report.nodes).toBeLessThan((yields + 1) * 64);
     }
   });
 

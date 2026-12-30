@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)
+- `game-rules.test.ts` only: "Medium and Hard answer within their time budgets" runs on a pretend clock. `chess.ts` is unchanged.
+- **Same weakness, not changed:** "Hard searches at least depth 8 inside its time budget" (four-in-a-row, same file) still times the real search. It reached exactly 8 in the run that failed.
+- **Not verified:** nothing measures how long one position takes on a real phone.
+
 ## AI credits bought with G$ (29 Dec 2026, D281, branch `claude/gd-ai-credits`)
 - `src/server/agent/ai-credits.ts` (credits first, then DeepSeek), `src/server/ai-credits/topup.ts` (balance, limits, telling GoodDollar), `/api/ai-credits`, `/hackathon/admin/ai-credits`, pause rules in `provider-status.ts`, the skipped look in `runner.ts`. Server: service `ai-credits` in `deploy/docker-compose.yml`, `deploy/setup-ai-credits.sh`, steps in `docs/DEPLOY.md`. No migration. Preview: `/dev/preview?daily=ai-credits|ai-credits-full`.
 - Checked read-only on 29 Dec 2026: GoodDollar's vault accepts a simulated payment of 100,000 G$ naming a buyer and refuses one that names none, and GoodDollar funds the same AntSeed contract the gateway spends from.
