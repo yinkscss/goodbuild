@@ -114,3 +114,11 @@ it("says so when it isn't set up, is full, or can't be read", () => {
   show({ status: null, gateway: "down" });
   expect(screen.getByText(/couldn't read the credits/)).toBeInTheDocument();
 });
+
+it("says to type an amount instead of a greyed-out button when the box is empty", async () => {
+  show();
+  expect(screen.getByPlaceholderText("Type an amount")).toHaveValue("");
+  await userEvent.click(screen.getByRole("button", { name: "Buy AI credits" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Type how much G$ to spend first.");
+  expect(m.write).not.toHaveBeenCalled();
+});

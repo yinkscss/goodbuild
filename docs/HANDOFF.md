@@ -10,9 +10,9 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 ## AI credits bought with G$ (29 Dec 2026, D281, branch `claude/gd-ai-credits`)
 - `src/server/agent/ai-credits.ts` (credits first, then DeepSeek), `src/server/ai-credits/topup.ts` (balance, limits, telling GoodDollar), `/api/ai-credits`, `/hackathon/admin/ai-credits`, pause rules in `provider-status.ts`, the skipped look in `runner.ts`. Server: service `ai-credits` in `deploy/docker-compose.yml`, `deploy/setup-ai-credits.sh`, steps in `docs/DEPLOY.md`. No migration. Preview: `/dev/preview?daily=ai-credits|ai-credits-full`.
 - Checked read-only on 29 Dec 2026: GoodDollar's vault accepts a simulated payment of 100,000 G$ naming a buyer and refuses one that names none, and GoodDollar funds the same AntSeed contract the gateway spends from.
-- **Switched off until the owner runs the setup script and tops up.**
+- **Switched on in production on 30 Dec 2026** (owner's yes). GoodBuild's own client, run inside the live worker, got a tool call from a free seller in 1.9 seconds, and usage kept DeepSeek's name, so billing is unchanged. A simulated payment of 45,600 G$ (about 5 dollars) to the real credits wallet was accepted. No credits bought yet.
 - Checked live the same day with the gateway in a throwaway container, under the same restrictions as in `docker-compose.yml`: it starts in about 80 seconds and uses about 390 MB, the script's limits and key commands work, and GoodBuild's own client got a correct tool call and a follow-up answer in about 1.5 seconds each, from a free seller, with no credits.
-- **Not verified:** the setup script itself on the server, a whole build through a seller, a paid seller, and a real G$ payment.
+- **Not verified:** a whole build through a seller, a paid seller, a real G$ payment, and the wallet backup.
 
 ## Generated contracts are tested harder (29 Dec 2026, D280, branch `claude/contract-testing`)
 - `scripts/evm-test.mjs` (repeated runs, clock, untested functions), `scripts/solidity/goodbuild/Test.sol` (`warp`, `bound`), `src/server/agent/test-strength.ts` (deliberate mistakes), the one pass in `runner.ts` (steps `strength` and `strength:fix`), `exploit-gate.ts` and error `tests_failed` at a mainnet deploy, guide `contract-tests`. Off switch: `CONTRACT_TEST_STRENGTH=off`. No migration.
