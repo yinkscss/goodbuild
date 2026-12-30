@@ -3251,6 +3251,20 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **X post:** none, because GoodCash is switched off until it agrees, and the new sheet is only a change of look. Post it when the row goes live.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
 
+### D284. A second reader checks contracts that hold money, paid with the G$ credits (30 Dec 2026; extends D280, D281)
+**Decided by:** owner ("I want the $G to use the Opus"). **Design:** Claude. **Off until the owner agrees to switch it on:** see "What the owner should know".
+- **Why:** the model that writes a contract also writes its tests, so one wrong idea can be in both. D280 can't see that. A stronger model that didn't write it can.
+- **When:** the end of a build that changed a contract which takes in other people's money, or uses a vault, savings or DAO template. Not for GoodBuild's own daily contracts, and not again for contracts already looked at.
+- **What happens:** Opus looks for a concrete way to lose money. What it reports gets one repair pass by the usual builder, kept only if every check passes and no test is gone. Then Opus looks once more.
+- **What stays open** is shown to the owner before a deploy to Celo, in one plain sentence, with a button that asks the builder to fix it and the box they already tick for unusual contracts. It warns and doesn't refuse, because a report can be wrong.
+- **It can't break or slow down a build for long:** no answer, an unreadable one or no credits means the usual checks decide alone. It never moves to another paid account. After a failure, builds skip it for five minutes.
+- **Who pays:** GoodBuild, from the credits. The look isn't charged to the person. The repair pass is an ordinary build step and is.
+- **Templates:** reports about files in `contracts/goodbuild/` are left out, because the builder can't change them. How the app uses them is checked.
+- **Measured (30 Dec 2026):** 12 contracts, 8 with a hidden mistake (`contract-review.cases.ts`). Opus found 8 of 8 and raised no false alarm on the 4 correct ones, in 4 to 16 seconds. DeepSeek with the same question missed 3 and raised 2 false alarms. A small set written by us: it shows Opus is clearly better, not that it finds everything.
+- **Cost:** 1 to 2 cents a look. About 900 different money contracts were built in a week, so roughly 11 to 21 dollars a week before second looks. The key stops at 5 dollars a day.
+- **What the owner should know:** no agreement between AntSeed and Anthropic was found. AntSeed's own guide for sellers says reselling raw API access may break the terms of the company behind the model. Nobody can prove that the seller's "Opus" is Opus: only its answers were tested. The contract's code goes to that seller.
+- **Not an audit**, and the product never says "audited" or names the model.
+
 ### D283. The chess time test runs on a pretend clock (30 Dec 2026)
 **Decided by:** Claude, after deploy run 52619815583 was stopped by this one test. The game is unchanged.
 - **Cause:** the test timed the real search. Depth 3 takes 7,044 positions in the test's position, and the slow CI runner managed 6,784 in Medium's 550 ms. The next run managed 19,713 and passed.

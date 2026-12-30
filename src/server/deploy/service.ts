@@ -13,6 +13,7 @@ import type { ProxyInfo, UpgradeableStep } from "@/lib/deploy/upgradeable";
 import { loadFiles } from "@/server/agent/store";
 import { PLATFORM_DIR } from "@/server/agent/template";
 import type { Db } from "@/server/db/client";
+import { savedContractReview } from "@/server/agent/contract-review";
 import { custodyText } from "@/server/agent/custody";
 import { deployReviews, deployments, type Deployment } from "@/server/db/deploy-schema";
 import { messages, projectFiles, projects } from "@/server/db/schema";
@@ -154,7 +155,10 @@ export async function prepareDeploy(
     // D270: a contract that names another blockchain can't keep that promise by itself, whatever its functions are called.
     const chains = gate.otherChains ?? [];
     const promises = chains.length > 0 && !(await matchesShippedSource(db, input.projectId, files));
-    const needsReview = (unknownShape && !shipped) || promises;
+    // D284: the second reader reported a way to lose money in exactly these contracts, and it is still open.
+    const open = (await savedContractReview(db, input.projectId, files)) ?? [];
+    const needsReview = (unknownShape && !shipped) || promises || open.length > 0;
+    if (open.length && !input.ownerReviewed) throw new DeployError("open_findings", OPEN_FINDINGS, open);
     if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", promises ? otherChainReview(chains) : OWNER_REVIEW, gate.custody.map(custodyText).slice(0, 12));
     review = { exploitTests: gate.exploitTests, custody: gate.custody.map(custodyText), ownerReviewed: needsReview };
   }
@@ -253,6 +257,10 @@ export async function prepareDeploy(
     proxies: routes?.proxies ?? {},
   };
 }
+
+/** D284. Plain words for the owner; what was reported is in the details. */
+const OPEN_FINDINGS =
+  "GoodBuild's extra check reported a way this contract could lose people's money, and it hasn't been fixed. The report can be wrong, and it isn't an audit. Ask the builder to look at it before you put this on Celo.";
 
 const OWNER_REVIEW =
   "This contract takes in other people's money in a way GoodBuild's vault and DAO tests weren't written for. Its general exploit tests passed, but that isn't an audit: nobody has checked its design. Review where the money goes in and out before you put it on Celo.";
@@ -410,7 +418,7 @@ export async function recordDeployment(
       // run the gate now. It records only if the gate passes and nothing needs the owner's review.
       const gate = await (deps.exploitGate ?? exploitGate)(files);
       const unknownShape = gate.custody.length > 0 && !gate.knownShape;
-      const needsReview = unknownShape || (gate.otherChains ?? []).length > 0;
+      const needsReview = unknownShape || (gate.otherChains ?? []).length > 0 || Boolean((await savedContractReview(db, input.projectId, files))?.length);
       if (gate.problems.length || (needsReview && !(await matchesShippedSource(db, input.projectId, files)))) {
         throw new DeployError("not_reviewed", "This code didn't go through GoodBuild's checks for Celo, so GoodBuild won't record it. Start the deploy again from GoodBuild.", gate.problems);
       }
