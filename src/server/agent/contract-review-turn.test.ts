@@ -1,12 +1,13 @@
 // @vitest-environment node
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { celo } from "viem/chains";
 
 import { signInUser } from "@/server/auth/service";
 import { createTestDb, type Db } from "@/server/db/client";
-import { messages } from "@/server/db/schema";
+import { messages, turnJobCalls, turnJobs, usageEvents } from "@/server/db/schema";
 import { prepareDeploy } from "@/server/deploy/service";
+import { claimJob, enqueueTurn, jobContext } from "@/server/jobs/jobs";
 import { createProjectFromPrompt } from "@/server/projects";
 import { setMainnetMode } from "@/server/settings/mainnet-access";
 import { savedContractReview, type ContractReviewer } from "./contract-review";
@@ -16,6 +17,7 @@ import { setV1HarnessForTests } from "./harness";
 import { ProviderFundsError } from "./model";
 import { runTurn } from "./runner";
 import { loadFiles } from "./store";
+import { LeaseLostError, type LoggedCall } from "./turn-progress";
 
 const BAD = REVIEW_CASES.find((c) => c.id === "seller-releases")!.source;
 const GOOD = REVIEW_CASES.find((c) => c.id === "ok-escrow")!.source;
@@ -96,5 +98,67 @@ describe("the second reader in a build (D284)", { timeout: 120_000 }, () => {
   it("doesn't ask about a contract that holds nobody's money", async () => {
     const counter = "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.24;\ncontract Escrow {\n  uint256 public n;\n  function add() external { n += 1; }\n}\n";
     expect((await build(first(counter), [FINDING])).asked).not.toHaveBeenCalled();
+  });
+});
+
+/** Every build in this file saves the reviewer's answers in the same list as the model's. */
+const isAnswer = (c: LoggedCall) => c.deltas[0]?.startsWith('{"findings"') || (c.tier === "strong" && !c.usage.length);
+
+describe("the second reader after a restart", { timeout: 240_000 }, () => {
+  afterEach(() => setV1HarnessForTests(true));
+
+  const start = async () => {
+    setV1HarnessForTests(false);
+    const db = await createTestDb();
+    const userId = (await signInUser(db, { wallet: "0x1111111111111111111111111111111111111111", walletKind: "external", attestation: { ageOk: true, notUsPerson: true } })).id;
+    const projectId = (await createProjectFromPrompt(db, userId, { prompt: "An escrow", network: "celo-sepolia" })).id;
+    const job = await enqueueTurn(db, { projectId, userId, mode: "build", prompt: "An escrow" });
+    return { db, userId, projectId, job };
+  };
+  type World = Awaited<ReturnType<typeof start>>;
+  const run = async ({ db, projectId, userId, job }: World, replies: ScriptedReply[], answers: Array<string | null>, crashAfter?: number) => {
+    const owner = `w-${Math.random()}`;
+    const claimed = await claimJob(db, owner);
+    if (claimed?.id !== job.id) throw new Error("not claimed");
+    const ctx = await jobContext(db, claimed, owner, new AbortController().signal);
+    let saves = 0;
+    const { client, requests } = scriptedModel(replies);
+    const asked = vi.fn<ContractReviewer>(async () => answers.shift() ?? null);
+    const record = await runTurn(
+      { db, model: client, testStrength: false, contractReviewer: asked, job: { ...ctx, commit: async (fn) => {
+        const out = await ctx.commit(fn);
+        if (++saves === crashAfter) throw new LeaseLostError();
+        return out;
+      } } },
+      { projectId, userId, mode: "build", userMessageId: claimed.userMessageId },
+      () => {},
+    );
+    return { record, saves, requests, asked };
+  };
+
+  it.each([["an answer", [FINDING, NOTHING]], ["no answer", [null]]] as Array<[string, Array<string | null>]>)("carries on to the same result from every save point, with %s", async (_n, answers) => {
+    const script = answers.length > 1 ? [...first(BAD), { tools: [write(SOL, GOOD)] }, { text: "Fixed." }] : first(BAD);
+    const straight = await start();
+    const ref = await run(straight, script, [...answers]);
+    const files = await loadFiles(straight.db, straight.projectId);
+    const billed = (await straight.db.select().from(usageEvents)).length;
+    // The review is GoodBuild's cost: only the builder's own calls are billed.
+    expect(billed).toBe(script.length);
+    const from = Math.max(1, ref.saves - 6);
+    for (let crashAfter = from; crashAfter < ref.saves; crashAfter++) {
+      const label = `crash after save ${crashAfter}`;
+      const w = await start();
+      await expect(run(w, script, [...answers], crashAfter), label).rejects.toBeInstanceOf(LeaseLostError);
+      await w.db.update(turnJobs).set({ leaseExpiresAt: sql`now() - interval '1 second'` }).where(eq(turnJobs.id, w.job.id));
+      const saved = (await w.db.select().from(turnJobCalls).where(eq(turnJobCalls.jobId, w.job.id))).map((r) => r.data as unknown as LoggedCall);
+      const reviews = saved.filter(isAnswer).length;
+      const again = await run(w, script.slice(saved.length - reviews), answers.slice(reviews));
+      expect(again.record.status, label).toBe("ready");
+      expect(again.record.contractReview, label).toEqual(ref.record.contractReview);
+      expect(await loadFiles(w.db, w.projectId), label).toEqual(files);
+      expect(again.asked.mock.calls.length, label).toBe(answers.length - reviews);
+      expect(again.requests.length, label).toBe(script.length - (saved.length - reviews));
+      expect((await w.db.select().from(usageEvents)).length, label).toBe(billed);
+    }
   });
 });

@@ -417,7 +417,7 @@ export async function recordDeployment(
       // run the gate now. It records only if the gate passes and nothing needs the owner's review.
       const gate = await (deps.exploitGate ?? exploitGate)(files);
       const unknownShape = gate.custody.length > 0 && !gate.knownShape;
-      const needsReview = unknownShape || (gate.otherChains ?? []).length > 0;
+      const needsReview = unknownShape || (gate.otherChains ?? []).length > 0 || Boolean((await savedContractReview(db, input.projectId, files))?.length);
       if (gate.problems.length || (needsReview && !(await matchesShippedSource(db, input.projectId, files)))) {
         throw new DeployError("not_reviewed", "This code didn't go through GoodBuild's checks for Celo, so GoodBuild won't record it. Start the deploy again from GoodBuild.", gate.problems);
       }

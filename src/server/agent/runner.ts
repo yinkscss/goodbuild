@@ -35,7 +35,7 @@ import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
 import { aiCreditsConfig } from "./ai-credits";
 import { fixContext, reviewFixContext, testFixContext } from "./focused";
-import { contractReviewMessage, contractReviewPrompt, creditsReviewer, findingText, holdsMoney, parseContractReview, reviewedHash, savedContractReview, type ContractReviewer } from "./contract-review";
+import { aboutThisApp, contractReviewMessage, contractReviewPrompt, creditsReviewer, findingText, holdsMoney, parseContractReview, reviewedHash, savedContractReview, type ContractReviewer } from "./contract-review";
 import { lostTests, strengthMessage, testStrength, UNMEASURED, weakSpots } from "./test-strength";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
@@ -1398,7 +1398,10 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     if (v2 && contractReviewer && !strengthCut && report.ok && contractChanged && holdsMoney(ws.files, report.custody) && calls < limits.maxCalls - 4 && !budgetStopped && !(await matchesShippedSource(db, input.projectId, ws.files))) {
       const label = "Checking for ways the contract could lose money";
       const known = await savedContractReview(db, input.projectId, ws.files);
-      const look = async () => parseContractReview(await askReviewer(contractReviewPrompt(ws.files, setup.request)));
+      const look = async () => {
+        const answer = parseContractReview(await askReviewer(contractReviewPrompt(ws.files, setup.request)));
+        return answer && aboutThisApp(answer, ws.files);
+      };
       if (!known) step({ id: "money", label, status: "running" });
       const found = known ? null : await look();
       if (known) {
@@ -1413,7 +1416,8 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         log("✓ contract review: nothing found");
         step({ id: "money", label, detail: "nothing found", status: "done" });
       } else {
-        let open = found;
+        // null: repaired, and nobody could look again. Nothing is recorded then, so the next build asks.
+        let open: typeof found | null = found;
         for (const f of found) log(`! contract review: ${findingText(f)}`);
         step({ id: "money", label, detail: `${plural(found.length, "thing")} to look at`, status: "done" });
         if (record.chargedMicro - fixStartMicro < FIX_BUDGET_MICRO && !atFreeCeiling()) {
@@ -1443,10 +1447,9 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           if (!cutShort && !untouched && after.ok && !lostTests(before, ws.files).length) {
             report = after;
             const again = reviewedHash(ws.files) === reviewedHash(before) ? found : await look();
-            // No second answer: the repair passed every check, so only what is known to be open is kept open.
-            open = again ?? [];
-            log(open.length ? `! contract review: ${plural(open.length, "thing")} still open` : "✓ contract review: fixed, and every check still passes");
-            step({ id: "money:fix", label: fixLabel, detail: open.length ? `${plural(open.length, "thing")} still to look at` : "fixed, and every check still passes", status: "done" });
+            open = again;
+            log(!open ? "· contract review: repaired, every check passes, and no second answer" : open.length ? `! contract review: ${plural(open.length, "thing")} still open` : "✓ contract review: fixed, and every check still passes");
+            step({ id: "money:fix", label: fixLabel, detail: open?.length ? `${plural(open.length, "thing")} still to look at` : "fixed, and every check still passes", status: "done" });
           } else {
             for (const path of Object.keys(ws.files)) delete ws.files[path];
             Object.assign(ws.files, before);
@@ -1456,7 +1459,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
             step({ id: "money:fix", label: fixLabel, detail: untouched && !cutShort ? "nothing was changed" : "left as it was: the changes didn't pass the checks", status: "done" });
           }
         }
-        record.contractReview = { hash: reviewedHash(ws.files), open: open.map(findingText) };
+        if (open) record.contractReview = { hash: reviewedHash(ws.files), open: open.map(findingText) };
       }
     }
     keepTheme();

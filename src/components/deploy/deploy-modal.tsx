@@ -375,7 +375,7 @@ function OwnerReview({ deploy }: { deploy: Deploy }) {
       <p className="mt-1 text-sm text-grey-600">{error.message}</p>
       {error.logs.length > 0 && (
         <>
-          <p className="mt-3 text-sm font-medium">Where it takes in money</p>
+          <p className="mt-3 text-sm font-medium">What to check</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-grey-600">
             {error.logs.map((line) => (
               <li key={line} className="break-words">{line}</li>

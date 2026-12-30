@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { moneyProblems } from "@/server/deploy/exploit-gate";
 import { checkContracts } from "./checks";
-import { contractReviewPrompt, creditsReviewer, holdsMoney, parseContractReview, REVIEW_COOLDOWN_MS, reviewedSources } from "./contract-review";
+import { aboutThisApp, contractReviewPrompt, creditsReviewer, holdsMoney, parseContractReview, REVIEW_COOLDOWN_MS, reviewedSources } from "./contract-review";
 import { REVIEW_CASES } from "./contract-review.cases";
 
 const files = (source: string) => ({ [`contracts/${/contract (\w+)/.exec(source)![1]}.sol`]: source });
@@ -29,6 +29,11 @@ describe("reading the review's answer", () => {
     const prompt = contractReviewPrompt({ "contracts/A.sol": "contract A {}", "contracts/test/A.t.sol": "contract ATest {}", "src/App.tsx": "app" });
     expect(prompt).toContain("contract A {}");
     expect(prompt).not.toMatch(/ATest|src\/App/);
+  });
+  it("leaves out a report about a template, and keeps one about its use", () => {
+    const files = { "contracts/goodbuild/GoodStaking.sol": "", "contracts/A.sol": "" };
+    const f = (contract: string) => ({ contract, fn: "", attack: "x", fix: "" });
+    expect(aboutThisApp([f("GoodStaking (inherited by A)"), f("A"), f("GoodStakingPlus")], files).map((x) => x.contract)).toEqual(["A", "GoodStakingPlus"]);
   });
   it("counts a GoodBuild template only when the app uses it", () => {
     const template = { "contracts/goodbuild/GoodEscrow.sol": "import {X} from './X.sol'; abstract contract GoodEscrow {}", "contracts/goodbuild/X.sol": "contract X {}" };
