@@ -1,6 +1,6 @@
 # GoodCash: shared Magic sign-in
 
-**Status (29 Dec 2026):** GoodBuild's side is built (D279) and **switched off**. It can't be tested or switched on until GoodCash confirms its key and allows our domains. Nothing here has run against GoodCash's real Magic app yet.
+**Status (29 Dec 2026):** GoodBuild's side is built (D279) and **switched off**. GoodCash confirmed its key. It can't be tested or switched on until GoodCash finishes its safety check and allows our domains. Nothing here has run against GoodCash's real Magic app yet.
 
 This page is about signing in. Top-ups and cash out are in [goodcash.md](goodcash.md).
 
@@ -14,7 +14,7 @@ This page is about signing in. Top-ups and cash out are in [goodcash.md](goodcas
 - **GoodCash uses Magic.** `goodcash.xyz` and `pay.goodcash.xyz` both ship `VITE_MAGIC_PUBLISHABLE_KEY = pk_live_A00E3B635C27F3C1` in their public JavaScript.
 - GoodDrops' public code (`dapp/src/lib/partner.ts` in `Oshioke-Salaki/gooddropss`) lists GoodCash with the same key.
 - GoodCash's email sign-in uses Magic's email code (`loginWithEmailOTP`), the same call we use.
-- **GoodCash hasn't confirmed the key to us, or agreed to its use.** Both must happen before we switch this on.
+- **GoodCash confirmed the key is theirs** (Otowo's reply, passed on by the owner). They will allow our domains after a safety check: see "What GoodCash asked".
 - This key is not `GOODCASH_PUBLISHABLE_KEY` or `GOODCASH_SECRET_KEY`. Those are GoodCash's payment keys (`gc_pk_`, `gc_sk_`). The code refuses anything that isn't a `pk_live_` or `pk_test_` key.
 
 ## Who can use it
@@ -28,11 +28,12 @@ An email that GoodCash has never seen would most likely get a new, empty GoodCas
 
 ## What GoodCash must do
 **So their members can sign in here:**
-1. Confirm that `pk_live_A00E3B635C27F3C1` is the right publishable key, and that we may use it.
+1. ~~Confirm that `pk_live_A00E3B635C27F3C1` is the right publishable key.~~ Done.
 2. In the Magic dashboard, under Settings, Allowed Origins & Redirects, add:
    - `https://goodbuildit.xyz`
    - `https://www.goodbuildit.xyz`
    - `http://localhost:3000`, only while we test. Remove it afterwards.
+   - **Never `*.goodbuildit.xyz`.** Apps people build here are published on subdomains of it, so a wildcard would let any of them use GoodCash's key.
 3. In the same dashboard's content security policy, allow these addresses:
    - `https://forno.celo.org` (Celo, needed)
    - `https://mainnet.base.org` (Base, for the top-up approval below)
@@ -46,6 +47,31 @@ An email that GoodCash has never seen would most likely get a new, empty GoodCas
 4. Their site already allows `*.magic.link`, so it needs no new rule for that.
 
 Code to start from: GoodDrops' guide, `PARTNER_SHARED_LOGIN.md` in `Oshioke-Salaki/gooddropss`.
+
+## What GoodCash asked before allowing our domains
+**1. Will every payment show the amount and who gets it, and ask the member to approve?** Not today. From reading the code (nothing here was run with a real GoodCash wallet):
+
+| Payment | Amount shown first | Who gets it shown first | Member taps to pay | Wider permission given |
+|---|---|---|---|---|
+| Cash out (streak and ambassador) | Yes. Ambassador shows "about" an amount | Yes, the bank account | Yes | None with GoodCash, the default provider. The older Paycrest path asks for an unlimited G$ permit; check `CASHOUT_PROVIDER` on the server is not `paycrest` |
+| Airtime | In naira. The exact G$ comes after the tap | The phone number, not the company paid | Yes | Exactly that order's G$ |
+| Buying credits | "About" an amount | No | Yes | **The first purchase allows up to 1,000,000 G$**, not said on screen. The contract takes only the amount in each signed quote |
+| Naira top-up | In naira, picked by the member. The rest is up to GoodCash's own panel | GoodCash's own panel decides | Yes | One permit, checked by our page before signing |
+
+- After the tap our code asks the wallet to sign, with no second screen of ours. Whether Magic then adds its own approval screen is a setting in the Magic app that made the wallet, so for these members it is **GoodCash's setting**.
+- **Magic's own screen:** in GoodCash's dashboard, Settings, Sign Confirmation, "Enable confirmation in new tab". [Magic's page](https://docs.magic.link/embedded-wallets/wallets/security/sign-confirmation) covers transactions and personal signatures. It doesn't say what the screen shows, whether typed signatures (permits) are covered, or whether it also applies on goodcash.xyz. Ask Magic, or test.
+- **Automatic wallet actions, with no approval of their own.** None of them moves the member's G$ out. Each costs a small network fee, sometimes covered by us:
+  - A check-in to our Claims contract after a face check, after the welcome vote, before a free-credit refill, and after a mainnet deploy (the deploy screen mentions it).
+  - In the 28-day build, one tap on Build today also claims the day's G$ and casts the FlowState vote (D208). That vote gives GoodCash half of the points.
+  - Signing in, which signs a message and sends nothing.
+  - PR 317 (D276, not merged) would add a check-in after a notice, on a visit.
+- **Actions the member starts, that aren't payments:** deploying, locking a contract, taking funds out of an old contract, the face check and the hackathon vote.
+- **Apps people build can't use this wallet through GoodBuild.** They look for the visitor's own browser or phone wallet, and previews run on a separate address. No page of ours passes them a signing request.
+
+**2. Can we split the extra Magic cost?** The owner decides. Facts:
+- [Magic's prices](https://magic.link/pricing) on 29 Dec 2026: Developer has 1,000 monthly active wallets and 50,000 signatures free, then $0.045 a wallet and $0.005 a signature. Startup is $99 a month with 2,500 wallets, then $0.04 a wallet. **Signatures count as well as sign-ins**, and one 28-day build can be several.
+- Whether a member who uses both sites counts once is not stated on the pages we read. Nor is whether Magic can split its numbers by website.
+- We can count the wallets that signed in here as `goodcash`, but that label comes from the browser. It is good enough to estimate from, not to bill from. GoodCash can compare the addresses with its own list.
 
 ## What GoodBuild gives GoodCash
 - **Name:** GoodBuild

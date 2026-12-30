@@ -9,7 +9,7 @@
  * names in the Dockerfile, deploy/docker-compose.yml and deploy/env.production.example.
  */
 
-interface Partner {
+export interface Partner {
   name: string;
   /** Path under /public. */
   logo: string;
@@ -21,10 +21,10 @@ interface Partner {
   base: boolean;
   /** Under "Continue with <name>" in the list of ways in. */
   hint: string;
-  /** Above the email field, after "Sign in with your <name> wallet." */
+  /** Under the title of the partner's own step. */
   line: string;
-  /** Under the email field. */
-  emailHelp: string;
+  /** Members this step can't help, and what to do instead. The step ends with a way back to the wallets. */
+  note?: string;
 }
 
 export const PARTNERS = {
@@ -34,20 +34,19 @@ export const PARTNERS = {
     key: "pk_live_3A8445F456BBC2A6", // sent by their founder, 12 Dec 2026
     onByDefault: true,
     base: false,
-    hint: "Already play GoodDrops? Use that wallet, no second face check",
+    hint: "Same wallet, no second face check",
     line: "Same wallet and face check as on GoodDrops.",
-    emailHelp: "Use the email you sign in to GoodDrops with. We'll email a 6-digit code and open that same wallet.",
   },
   goodcash: {
     name: "GoodCash",
     logo: "/partners/goodcash.png",
-    key: "pk_live_A00E3B635C27F3C1", // read from goodcash.xyz's public JavaScript, 29 Dec 2026; GoodCash still has to confirm it
+    key: "pk_live_A00E3B635C27F3C1", // read from goodcash.xyz's public JavaScript, 29 Dec 2026, and confirmed by GoodCash
     onByDefault: false,
     base: true,
     // GoodCash also has passkey and wallet-app members. An email code can't open those wallets, so the words say email.
-    hint: "Use email on GoodCash? Sign in with that same wallet",
+    hint: "Same wallet and G$, with your email",
     line: "Same wallet and G$ as on GoodCash.",
-    emailHelp: "Use the email you sign in to GoodCash with, not a passkey. We'll email a 6-digit code. Use a wallet app there? Connect it below.",
+    note: "A GoodCash passkey won't work here. Use a wallet app on GoodCash?",
   },
 } as const satisfies Record<string, Partner>;
 

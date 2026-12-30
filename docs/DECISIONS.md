@@ -3237,8 +3237,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 
 ### D279. "Continue with GoodCash": one list of sign-in partners (29 Dec 2026; extends D234, D122)
 **Decided by:** the owner asked for GoodCash members to sign in with their GoodCash account "just like we have with good drops", and for the same on GoodCash's side. **Design:** Claude. D274 to D276 and D278 are used by work that isn't on `main` yet.
-- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash has not confirmed it to us yet.
+- **What GoodCash uses:** Magic, with publishable key `pk_live_A00E3B635C27F3C1`, read from the public JavaScript of goodcash.xyz and pay.goodcash.xyz. GoodDrops' public code lists the same key for GoodCash. GoodCash confirmed it is theirs.
 - **One list instead of special cases:** `src/lib/auth/partners.ts` holds each partner's name, logo, key, default switch, networks and wording. The sign-in sheet, the Magic provider, the verify route and the wallet labels read it. A third partner is one entry, its logo and its build settings. GoodDrops and our own email sign-in behave as before.
+- **New sign-in sheet, for everyone (a later pull request, after 320):** the owner didn't like the first look ("make it look better on mobile screens"). It is now one job per step: the ways in, then the partner's email, then the code. On phones it sits on the bottom edge, full width, and lifts above the keyboard. The 18+ box is above the button, not under the wallets. It is still unticked and still required (D10). **Unlike the GoodCash row, this has no switch:** it changes sign-in for all users on the next deploy.
+- **Payments are not all approved one by one:** GoodCash asked. Buying credits allows up to 1,000,000 G$ the first time without saying so on screen, and names no recipient. The facts for each payment are in `docs/partners/goodcash-signin.md`. **Open, for the owner:** one approval screen before every payment, showing the amount and who gets it.
 - **Off until GoodCash says yes:** the row shows only with `NEXT_PUBLIC_GOODCASH_SIGNIN=1`. Magic refuses a sign-in from a domain that isn't on the partner's list, so showing it earlier would show people an error.
 - **Switches now reach production:** the Dockerfile and compose file passed only four `NEXT_PUBLIC_` values to the build, so GoodDrops' documented off switch (D234) could never work there. Both partners' switches and key overrides are wired now. Empty keeps today's behaviour. They are build values: set, then deploy.
 - **Base is set up for GoodCash wallets,** so the top-up approval (D122) can move to Base. GoodDrops wallets stay without it.
@@ -3246,7 +3248,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Wording:** it doesn't promise "no second face check", because not every GoodCash member is face-verified.
 - **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
 - **Also fixed:** signing out failed halfway when the person's partner was switched off.
-- **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
+- **X post:** none, because GoodCash is switched off until it agrees, and the new sheet is only a change of look. Post it when the row goes live.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
 
 ### D283. The chess time test runs on a pretend clock (30 Dec 2026)
