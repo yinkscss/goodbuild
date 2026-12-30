@@ -3256,7 +3256,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Why:** the model that writes a contract also writes its tests, so one wrong idea can be in both. D280 can't see that. A stronger model that didn't write it can.
 - **When:** the end of a build that changed a contract which takes in other people's money, or uses a vault, savings or DAO template. Not for GoodBuild's own daily contracts, and not again for contracts already looked at.
 - **What happens:** Opus looks for a concrete way to lose money. What it reports gets one repair pass by the usual builder, kept only if every check passes and no test is gone. Then Opus looks once more.
-- **What stays open** is shown to the owner before a deploy to Celo, with the box they already tick for unusual contracts. It warns and doesn't refuse, because a report can be wrong.
+- **What stays open** is shown to the owner before a deploy to Celo, in one plain sentence, with a button that asks the builder to fix it and the box they already tick for unusual contracts. It warns and doesn't refuse, because a report can be wrong.
 - **It can't break or slow down a build for long:** no answer, an unreadable one or no credits means the usual checks decide alone. It never moves to another paid account. After a failure, builds skip it for five minutes.
 - **Who pays:** GoodBuild, from the credits. The look isn't charged to the person. The repair pass is an ordinary build step and is.
 - **Templates:** reports about files in `contracts/goodbuild/` are left out, because the builder can't change them. How the app uses them is checked.

@@ -32,7 +32,7 @@ const SPEC = {
 };
 const write = (path: string, content: string) => ({ name: "create_file", args: { path, content } });
 const first = (sol: string): ScriptedReply[] => [{ tools: [{ name: "write_spec", args: SPEC }] }, { tools: [write(SOL, sol)] }, { text: "Written." }, { tools: [write("src/App.tsx", APP)] }, { text: "Your escrow app is ready." }];
-const FINDING = '{"findings":[{"contract":"Escrow","function":"release","attack":"The seller calls release before delivering and takes the money.","fix":"Only the buyer."}]}';
+const FINDING = '{"findings":[{"contract":"Escrow","function":"release","attack":"The seller calls release before delivering and takes the money.","fix":"Only the buyer.","plain":"A seller could take the money."}]}';
 const NOTHING = '{"findings":[]}';
 
 describe("the second reader in a build (D284)", { timeout: 120_000 }, () => {
@@ -72,12 +72,12 @@ describe("the second reader in a build (D284)", { timeout: 120_000 }, () => {
     expect(r.record).toMatchObject({ status: "ready", checks: { errors: 0 } });
     expect(r.files[SOL]).toBe(BAD);
     // A new test or another deploy setting doesn't hide it. A changed contract is a new question.
-    expect(await savedContractReview(db, projectId, { ...r.files, "contracts/deploy.json": "{}", "contracts/test/New.t.sol": "x" })).toEqual([expect.stringContaining("Escrow.release")]);
+    expect(await savedContractReview(db, projectId, { ...r.files, "contracts/deploy.json": "{}", "contracts/test/New.t.sol": "x" })).toEqual([expect.stringMatching(/^A seller could take the money\.\nEscrow\.release/)]);
     expect(await savedContractReview(db, projectId, { ...r.files, [SOL]: GOOD })).toBeNull();
 
     await setMainnetMode(db, "everyone", "0x1111111111111111111111111111111111111111");
     const gate = async () => ({ problems: [], custody: [], knownShape: true, exploitTests: "passed" as const });
-    await expect(prepareDeploy(db, { projectId, chainId: celo.id, wallet: "0x1111111111111111111111111111111111111111" }, { exploitGate: gate })).rejects.toMatchObject({ code: "needs_owner_review", message: expect.stringContaining("extra check") });
+    await expect(prepareDeploy(db, { projectId, chainId: celo.id, wallet: "0x1111111111111111111111111111111111111111" }, { exploitGate: gate })).rejects.toMatchObject({ code: "open_findings", details: [expect.stringMatching(/^A seller could take the money\.\nEscrow\.release/)] });
   });
 
   it.each([["nobody answers", null], ["the answer can't be read", "Looks good!"]])("finishes as usual when %s", async (_n, answer) => {

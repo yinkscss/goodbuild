@@ -158,7 +158,8 @@ export async function prepareDeploy(
     // D284: the second reader reported a way to lose money in exactly these contracts, and it is still open.
     const open = (await savedContractReview(db, input.projectId, files)) ?? [];
     const needsReview = (unknownShape && !shipped) || promises || open.length > 0;
-    if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", open.length ? OPEN_FINDINGS : promises ? otherChainReview(chains) : OWNER_REVIEW, [...open, ...gate.custody.map(custodyText)].slice(0, 12));
+    if (open.length && !input.ownerReviewed) throw new DeployError("open_findings", OPEN_FINDINGS, open);
+    if (needsReview && !input.ownerReviewed) throw new DeployError("needs_owner_review", promises ? otherChainReview(chains) : OWNER_REVIEW, gate.custody.map(custodyText).slice(0, 12));
     review = { exploitTests: gate.exploitTests, custody: gate.custody.map(custodyText), ownerReviewed: needsReview };
   }
   const [project] = await db.select({ version: projects.currentVersion }).from(projects).where(eq(projects.id, input.projectId)).limit(1);

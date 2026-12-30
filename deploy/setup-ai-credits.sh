@@ -31,11 +31,14 @@ done
 # One model only, and prices (dollars per million tokens) at which a build call costs less than at DeepSeek (0.30 new text, 0.006
 # repeated text, 1.20 answers). Repeated text may cost more than there, because the other two cost at most half. AntSeed's own
 # minimum trust score of 60 stays on. On 29 Dec 2026 two free sellers and one or two paid ones fitted.
-"${GW[@]}" routing set --allow-model deepseek-v4-flash --max-input-price 0.15 --max-cached-input-price 0.03 --max-output-price 0.60 --confirm-empty
+# These limits go on the builds' own key. The gateway's are wider, because a key can only narrow them and the contract check
+# (D284, docs/DEPLOY.md) uses Opus.
+"${GW[@]}" routing set --allow-model deepseek-v4-flash --allow-model claude-opus-5-6 --max-input-price 4 --max-cached-input-price 0.4 --max-output-price 20 --confirm-empty
 made=$("${GW[@]}" key create --label goodbuild --daily-limit 10 --json)
 field() { printf '%s' "$made" | docker run --rm -i --entrypoint node goodbuild:latest -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s)[process.argv[1]]??"")))' "$1"; }
-KEY=$(field apiKey); WALLET=$(field identityAddress)
+KEY=$(field apiKey); WALLET=$(field identityAddress); KEY_ID=$(field id)
 [[ "$KEY" =~ ^[A-Za-z0-9_.-]+$ && "$WALLET" =~ ^0x[0-9a-fA-F]{40}$ ]] || { echo "The gateway's answer had no key or wallet address. Nothing was saved."; exit 1; }
+"${GW[@]}" key policy set "$KEY_ID" --allow-model deepseek-v4-flash --max-input-price 0.15 --max-cached-input-price 0.03 --max-output-price 0.60 --confirm-empty
 
 cp -p "$ENV_FILE" "$ENV_FILE.bak"
 umask 077

@@ -35,7 +35,7 @@ import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
 import { aiCreditsConfig } from "./ai-credits";
 import { fixContext, reviewFixContext, testFixContext } from "./focused";
-import { aboutThisApp, contractReviewMessage, contractReviewPrompt, creditsReviewer, findingText, holdsMoney, parseContractReview, reviewedHash, savedContractReview, type ContractReviewer } from "./contract-review";
+import { aboutThisApp, contractReviewMessage, contractReviewPrompt, creditsReviewer, findingText, holdsMoney, openText, parseContractReview, reviewedHash, savedContractReview, type ContractReviewer } from "./contract-review";
 import { lostTests, strengthMessage, testStrength, UNMEASURED, weakSpots } from "./test-strength";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
@@ -1416,7 +1416,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         log("✓ contract review: nothing found");
         step({ id: "money", label, detail: "nothing found", status: "done" });
       } else {
-        // null: repaired, and nobody could look again. Nothing is recorded then, so the next build asks.
+        // null: repaired, and nobody could look again. Nothing is recorded then, so the next build that changes a contract asks.
         let open: typeof found | null = found;
         for (const f of found) log(`! contract review: ${findingText(f)}`);
         step({ id: "money", label, detail: `${plural(found.length, "thing")} to look at`, status: "done" });
@@ -1459,7 +1459,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
             step({ id: "money:fix", label: fixLabel, detail: untouched && !cutShort ? "nothing was changed" : "left as it was: the changes didn't pass the checks", status: "done" });
           }
         }
-        if (open) record.contractReview = { hash: reviewedHash(ws.files), open: open.map(findingText) };
+        if (open) record.contractReview = { hash: reviewedHash(ws.files), open: open.map(openText) };
       }
     }
     keepTheme();

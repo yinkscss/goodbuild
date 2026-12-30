@@ -69,6 +69,13 @@ const STATES: Record<string, DeployState> = {
     steps: [],
     error: { kind: "unknown", message: 'This change would scramble the data RTXPool has stored, because the stored value "fee" changed type. Nothing was changed. You can ask the builder to keep the stored data as it is, or deploy this as a new contract at a new address. The old contract keeps its funds and data, and nothing moves across.', at: "prepare", logs: ["contracts/RTXPool.sol:8: Upgraded `fee` to an incompatible type", "  - Bad upgrade from uint256 to uint128"], opcodes: [], code: "upgrade_refused" },
   },
+  // A report of the second reader that is still open (D284).
+  findings: {
+    ...base,
+    stage: "error",
+    steps: [],
+    error: { kind: "unknown", message: "GoodBuild's extra check reported a way this contract could lose people's money, and it hasn't been fixed. The report can be wrong, and it isn't an audit. Ask the builder to look at it before you put this on Celo.", at: "prepare", logs: ["A seller could take the buyer's money straight away without delivering anything.\nEscrow.release: 1) The buyer calls open(seller, 100e18, deadline), and 100 G$ moves from the buyer into the escrow. 2) Without delivering anything and without the buyer's approval, the seller immediately calls release(id). The check accepts msg.sender == d.seller, so the deal is closed and the seller receives the 100 G$. The buyer has nothing and cannot get a refund."], opcodes: [], code: "open_findings" },
+  },
   "not-ready": {
     ...base,
     stage: "error",

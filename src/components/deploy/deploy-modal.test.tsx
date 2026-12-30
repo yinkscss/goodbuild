@@ -211,6 +211,20 @@ describe("DeployModal, upgradeable trial (D33)", () => {
     expect(api.prepare).toHaveBeenCalledWith("cancun", { ownerReviewed: true });
   });
 
+  it("shows what the second reader reported, sends it to the builder, and lets the owner go on (D284)", async () => {
+    const user = userEvent.setup();
+    const onFix = vi.fn();
+    const api = renderModal(state({ stage: "error", plan: null, steps: [], error: { kind: "unknown", message: "GoodBuild's extra check reported a way.", at: "prepare", logs: ["A seller could take the money without delivering.\nEscrow.release: the seller takes the money before delivering"], opcodes: [], code: "open_findings" } }), {}, onFix);
+    expect(screen.getByText("What was reported")).toBeInTheDocument();
+    expect(screen.getByText("A seller could take the money without delivering.")).toBeInTheDocument();
+    expect(screen.queryByText(/Escrow\.release/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Ask the builder to fix it" }));
+    expect(onFix.mock.calls[0][0]).toMatch(/Escrow\.release: the seller takes/);
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(screen.getByRole("button", { name: "Continue" }));
+    expect(api.prepare).toHaveBeenCalledWith("cancun", { ownerReviewed: true });
+  });
+
   it("sends failing exploit tests back to the builder", async () => {
     const user = userEvent.setup();
     const onFix = vi.fn();
