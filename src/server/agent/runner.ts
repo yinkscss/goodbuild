@@ -16,6 +16,7 @@ import { runContractTests } from "./contract-tests";
 import { createHash } from "node:crypto";
 
 import { detectKits, kitById, kitGuideName, kitsOf, withKit, withKitHelpers } from "./kits";
+import { matchesShippedSource } from "@/server/daily-build/shipped";
 import { SHOP_WORDS } from "./kits/game-shop";
 import { parseReview, reviewFixMessage, reviewPrompt, REVIEW_MAX_TOKENS, worthReviewing } from "./review";
 import { runCheck, runCheckEnabled } from "./run-check";
@@ -34,6 +35,7 @@ import { capResult, requestView } from "./request-view";
 import { readRange } from "./codebase";
 import { aiCreditsConfig } from "./ai-credits";
 import { fixContext, reviewFixContext, testFixContext } from "./focused";
+import { contractReviewMessage, contractReviewPrompt, creditsReviewer, findingText, holdsMoney, parseContractReview, reviewedHash, savedContractReview, type ContractReviewer } from "./contract-review";
 import { lostTests, strengthMessage, testStrength, UNMEASURED, weakSpots } from "./test-strength";
 import { addTokens, formatTokenReport } from "./token-report";
 import { checkpoint, claimTurn, loadFiles, recordUsage, releaseTurn } from "./store";
@@ -88,6 +90,8 @@ export interface TurnDeps {
   review?: boolean;
   /** Measure the contract tests and add what they miss (D280). On unless CONTRACT_TEST_STRENGTH=off. */
   testStrength?: boolean;
+  /** Reads contracts that hold money for ways to lose it (D284). Default: the G$ credits' reviewer, where it is set up. */
+  contractReviewer?: ContractReviewer | null;
   /** Uploaded assets (default: the DB store). */
   assets?: AssetStore;
   /** The background job running this turn (P18). Without one the turn runs directly (tests). */
@@ -194,6 +198,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
   } : undefined;
   // The review runs wherever the run check does (D162): on DeepSeek it is cheap, and there is no setting.
   const strengthOn = deps.testStrength ?? process.env.CONTRACT_TEST_STRENGTH !== "off";
+  const contractReviewer = deps.contractReviewer === undefined ? creditsReviewer() : deps.contractReviewer;
   const reviewOn = (deps.review ?? true) && Boolean(openWith);
   const typesMode = deps.typeCheckMode ?? (deps.typeCheck ? "fix" : typeCheckMode());
   /** "fix" (D162): type errors block until one fix attempt has had them, then they are notes and never block. */
@@ -557,6 +562,26 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           : {}),
       });
       return toolCalls;
+    };
+
+    /**
+     * The contract reviewer's answer (D284), saved in the same list as the build's own calls, so a resumed build replays it.
+     * No usage row: GoodBuild's credits pay for it. An empty answer is saved when nobody answered.
+     */
+    const askReviewer = async (prompt: string): Promise<string> => {
+      stopIfRequested();
+      calls++;
+      const idx = callIdx++;
+      const logged = replayLog[idx];
+      if (logged) {
+        if (logged.tier !== "strong" || logged.convoLen !== convo.length) throw new ResumeFailedError("the saved progress no longer matches this build's steps.");
+        return logged.deltas.join("");
+      }
+      goLive();
+      const answer = (await contractReviewer?.(prompt, job.signal)) ?? "";
+      stopIfRequested();
+      await job.commit((tx) => job.saveCall(tx, idx, { tier: "strong", convoLen: convo.length, deltas: answer ? [answer] : [], toolCalls: [], finishReason: null, usage: [] }));
+      return answer;
     };
 
     /** Record next-step chips from suggest_next. Fix passes (quiet) don't change them. */
@@ -1298,6 +1323,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     // How good are the contract tests? (D280) The model that wrote the contract wrote them too, so measure: which functions
     // did no passing test call, and which deliberate mistakes did none notice? What they miss goes to the build model for one
     // pass, kept only if the checks still pass. It comes after the review, so a turn saved before D280 still lines up.
+    let strengthCut = false;
     const contractChanged = ws.netChanges().some((c) => c.op !== "delete" && c.path.startsWith("contracts/") && c.path.endsWith(".sol"));
     const testsMatter = contractOptions.mainnet === true || Object.keys(ws.files).some((p) => p.startsWith("contracts/") && isTestFile(p));
     if (v2 && strengthOn && report.ok && contractChanged && testsMatter && calls < limits.maxCalls - 4 && !budgetStopped && record.chargedMicro - fixStartMicro < FIX_BUDGET_MICRO && !atFreeCeiling()) {
@@ -1347,6 +1373,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           untouched = false;
           after = { ...report, ok: false };
           cutShort = true;
+          strengthCut = true;
           for (const s of record.steps.filter((x) => x.parent === "strength:fix" && x.status === "running")) step({ ...s, status: "done" });
         } finally {
           stepParent = undefined;
@@ -1362,6 +1389,74 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           log(untouched ? "· contract tests: the builder changed nothing" : `! contract tests: ${lost.length ? `the builder removed ${lost.slice(0, 3).join(", ")}` : cutShort ? "this step was cut short" : "the new ones didn't pass"}, so the files were left as they were`);
           step({ id: "strength:fix", label: "Adding the missing contract tests", detail: untouched ? "nothing was changed" : cutShort ? "left as it was: this step was cut short" : "left as it was: the new tests didn't pass", status: "done" });
         }
+      }
+    }
+    // A second reader for contracts that hold people's money (D284). The model that wrote the contract also wrote its tests, so
+    // both can share one wrong idea. A stronger model, paid with GoodBuild's own credits and never charged to the person, looks
+    // for ways to lose money. What it reports gets one repair pass, kept only if every check still passes, and then a second
+    // look. It comes last, and is skipped when the step before it was cut short, so a resumed build's saved calls line up.
+    if (v2 && contractReviewer && !strengthCut && report.ok && contractChanged && holdsMoney(ws.files, report.custody) && calls < limits.maxCalls - 4 && !budgetStopped && !(await matchesShippedSource(db, input.projectId, ws.files))) {
+      const label = "Checking for ways the contract could lose money";
+      const known = await savedContractReview(db, input.projectId, ws.files);
+      const look = async () => parseContractReview(await askReviewer(contractReviewPrompt(ws.files, setup.request)));
+      if (!known) step({ id: "money", label, status: "running" });
+      const found = known ? null : await look();
+      if (known) {
+        // Only its tests changed, or it is back to how it was: the answer is the same, so don't pay for it again.
+        record.contractReview = { hash: reviewedHash(ws.files), open: known };
+        log("· contract review: these contracts were already looked at");
+      } else if (!found) {
+        log("· contract review: no answer, so the usual checks stand");
+        step({ id: "money", label, detail: "skipped", status: "done" });
+      } else if (!found.length) {
+        record.contractReview = { hash: reviewedHash(ws.files), open: [] };
+        log("✓ contract review: nothing found");
+        step({ id: "money", label, detail: "nothing found", status: "done" });
+      } else {
+        let open = found;
+        for (const f of found) log(`! contract review: ${findingText(f)}`);
+        step({ id: "money", label, detail: `${plural(found.length, "thing")} to look at`, status: "done" });
+        if (record.chargedMicro - fixStartMicro < FIX_BUDGET_MICRO && !atFreeCeiling()) {
+          const fixLabel = "Making the contract safer";
+          step({ id: "money:fix", label: fixLabel, status: "running" });
+          const before = { ...ws.files };
+          const beforeKey = filesKey(before);
+          const verifiedBefore = { runtimeRan, deliveryVerified, walletChecked, lastAcceptance };
+          stage = "contract review";
+          stepParent = "money:fix";
+          let after = report;
+          let untouched = true;
+          let cutShort = false;
+          try {
+            await focused(testFixContext({ request: setup.request, message: contractReviewMessage(found), files: ws.files }), () => phase(TIER_FOR.build, true, { maxRounds: FIX_MAX_ROUNDS }));
+            keepTheme();
+            untouched = filesKey(ws.files) === beforeKey;
+            if (!untouched) after = await checkNow("money");
+          } catch (error) {
+            if (error instanceof LeaseLostError || error instanceof TurnStoppedError || error instanceof ResumeFailedError || job.signal?.aborted) throw error;
+            console.error("[contract-review]", error);
+            cutShort = true;
+            for (const s of record.steps.filter((x) => x.parent === "money:fix" && x.status === "running")) step({ ...s, status: "done" });
+          } finally {
+            stepParent = undefined;
+          }
+          if (!cutShort && !untouched && after.ok && !lostTests(before, ws.files).length) {
+            report = after;
+            const again = reviewedHash(ws.files) === reviewedHash(before) ? found : await look();
+            // No second answer: the repair passed every check, so only what is known to be open is kept open.
+            open = again ?? [];
+            log(open.length ? `! contract review: ${plural(open.length, "thing")} still open` : "✓ contract review: fixed, and every check still passes");
+            step({ id: "money:fix", label: fixLabel, detail: open.length ? `${plural(open.length, "thing")} still to look at` : "fixed, and every check still passes", status: "done" });
+          } else {
+            for (const path of Object.keys(ws.files)) delete ws.files[path];
+            Object.assign(ws.files, before);
+            ({ runtimeRan, deliveryVerified, walletChecked, lastAcceptance } = verifiedBefore);
+            checked = undefined;
+            log(`! contract review: ${untouched && !cutShort ? "the builder changed nothing" : "the repair didn't pass the checks, so the files were left as they were"}`);
+            step({ id: "money:fix", label: fixLabel, detail: untouched && !cutShort ? "nothing was changed" : "left as it was: the changes didn't pass the checks", status: "done" });
+          }
+        }
+        record.contractReview = { hash: reviewedHash(ws.files), open: open.map(findingText) };
       }
     }
     keepTheme();
@@ -2031,6 +2126,8 @@ async function runChecks(
     warnings: contracts.warnings,
     contracts: contracts.contracts,
     compilerVersion: contracts.compilerVersion,
+    // Where the contracts take in other people's money (D284 reads it).
+    ...(contracts.custody?.length ? { custody: contracts.custody } : {}),
     // Type errors in "warn" mode and live-value notes: shown to the builder when it asks, never held against the build.
     ...(notes.length ? { notes } : {}),
   };

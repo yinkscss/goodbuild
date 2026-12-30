@@ -179,6 +179,8 @@ export interface TurnRecord {
   visualCheck?: VisualCheck;
   /** The builder's own look at the page on the server (D87). When it is here, the browser's visual check isn't run. */
   review?: PageReview;
+  /** The second reader's look at contracts that hold money (D284): what is still open, for the contracts with this hash. */
+  contractReview?: { hash: string; open: string[] };
   /** Tokens this build used, by step and model (D162). */
   tokens?: TokenRow[];
 }
