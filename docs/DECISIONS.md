@@ -3248,3 +3248,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Also fixed:** signing out failed halfway when the person's partner was switched off.
 - **X post:** none, because it is switched off until GoodCash agrees. Post it when the row goes live.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
+
+### D283. The chess time test runs on a pretend clock (30 Dec 2026)
+**Decided by:** Claude, after deploy run 52619815583 was stopped by this one test. The game is unchanged.
+- **Cause:** the test timed the real search. Depth 3 takes 7,044 positions in the test's position, and the slow CI runner managed 6,784 in Medium's 550 ms. The next run managed 19,713 and passed.
+- **Now:** the test hands the published rules a clock that moves 3 ms each time the search yields (every 64 positions), about 21 positions a millisecond. The result is the same on every machine, and still uses the real levels and budgets.
+- **It still fails when** the search wastes positions (no move ordering, no cutoffs, no narrowing at the root), ignores its budget, yields or checks the time less often, or gets a much smaller budget. Each was tried.
+- **Limit:** it can't notice each position becoming slower to work out, because that depends on the machine. Losing only the killer moves or the re-sorting between depths barely changes the count here, so it doesn't notice those either.
