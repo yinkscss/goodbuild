@@ -655,6 +655,34 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
         expect((await bankFunding(db, deps(at(DAY, "08:01:00")), at(DAY, "08:01:00")))!.potGd).toBe(0);
       });
 
+      it("includes a grace-protected streak in the warning without charging for a skipped day", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 27);
+        const now = at(DAY, "08:01:00");
+        await tick(now, { env: { ...ENV, DAILY_GRACE_DAYS: "2027-01-08" } });
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain(`1 builder could be at Level 5 or higher today (Sun 10 Jan) and would need up to ${AIM.toLocaleString("en-US")} G$`);
+        expect((await bankFunding(db, deps(now), now))!.potGd).toBe(0);
+      });
+
+      it("does not count a skipped grace day toward the next reward tier", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 32);
+        await tick(at(DAY, "08:01:00"), { env: { ...ENV, DAILY_GRACE_DAYS: "2027-01-08" } });
+        expect(texts()[0]).toContain(`would need up to ${AIM.toLocaleString("en-US")} G$`);
+        expect(texts()[0]).not.toContain(Math.floor(600 / PRICE).toLocaleString("en-US") + " G$");
+      });
+
+      it("does not predict a streak across a missed unprotected day", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 27);
+        await tick(at(DAY, "08:01:00"), { env: { ...ENV, DAILY_GRACE_DAYS: "" } });
+        expect(texts()).toHaveLength(0);
+      });
+
       it("a late settings-only notice cannot silence a real shortfall before the bank opens", async () => {
         await start();
         covered();

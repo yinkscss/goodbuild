@@ -43,7 +43,7 @@ import {
 import { payKeyed } from "./bonus";
 import { growGate, WAITING_FRIENDS } from "./grow";
 import { rewardFeeWei } from "./payout";
-import { addDays, dailySettings, type DailySettings } from "./rules";
+import { addDays, dailySettings, graceDays, type DailySettings } from "./rules";
 import { justSentWei, OWED_REASONS, payDay, unminedPayouts, type PayDeps } from "./service";
 
 /**
@@ -246,10 +246,11 @@ export interface PotGap {
 }
 
 /** The first such day out of this bank's and the next one's: the amount has to be saved before that bank opens. */
-export async function potGap(db: Db, settings: DailyBankSettings, bankDay: string, price: number, s: DailySettings): Promise<PotGap | null> {
+export async function potGap(db: Db, settings: DailyBankSettings, bankDay: string, price: number, s: DailySettings, env: Record<string, string | undefined> = process.env): Promise<PotGap | null> {
+  const warning = { firstOpenDay: addDays(bankDay, -1), grace: graceDays(env) };
   for (const day of [bankDay, addDays(bankDay, 1)]) {
     // The previous bank day has not closed yet during this morning check. Tomorrow can be three builds away.
-    const plan = await potPlan(db, day, price, s, day === bankDay ? 2 : 3);
+    const plan = await potPlan(db, day, price, s, warning);
     if (plan.gd > settings.potGd) return { opensAt: bankWindow(day, s).opensAt, needGd: plan.gd, people: plan.people, capGd: settings.potGd };
   }
   return null;
@@ -296,7 +297,7 @@ async function alertIfShort(db: Db, settings: DailyBankSettings, f: BankFunding,
   if (short && now.getTime() - last < ALERT_AGAIN_MS) return;
   // A settings warning has its own durable slot; it must never consume the actual funding alert cooldown.
   if (!short && last >= from) return;
-  const gap = await potGap(db, settings, f.bankDay, price, s);
+  const gap = await potGap(db, settings, f.bankDay, price, s, env);
   if (!short && !gap) return;
   const message = fundingMessage(f, { address: deps.signer.address, opensAt, now, gap, env });
   if (!short) {
