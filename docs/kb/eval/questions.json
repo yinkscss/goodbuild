@@ -206,5 +206,25 @@
  {
   "q": "what is the github challenge, does it pay",
   "expect": "06-28-day-build-rewards#what-is-the-github-challenge"
+ },
+ {
+  "q": "How can I connect with the deployer wallet?",
+  "expect": "10-wallets-and-deploying#what-is-the-deployer-wallet"
+ },
+ {
+  "q": "which wallet is the owner of my contract",
+  "expect": "10-wallets-and-deploying#which-wallet-owns-my-app-s-contract"
+ },
+ {
+  "q": "I logged in with email, where is my wallet address",
+  "expect": "10-wallets-and-deploying#i-signed-in-with-email-where-is-my-deployer-wallet"
+ },
+ {
+  "q": "how do I connect my wallet to my published app",
+  "expect": "10-wallets-and-deploying#how-do-i-connect-my-deployer-wallet-to-my-published-app"
+ },
+ {
+  "q": "can I sign in with metamask instead of email",
+  "expect": "10-wallets-and-deploying#which-ways-can-i-sign-in-to-goodbuildit"
  }
 ]
