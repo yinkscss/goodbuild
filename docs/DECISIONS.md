@@ -3251,6 +3251,15 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **X post:** none, because GoodCash is switched off until it agrees, and the new sheet is only a change of look. Post it when the row goes live.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
 
+### D285. The owner's Telegram messages say exactly how much to top up (31 Dec 2026; extends D209, D261, D267)
+**Decided by:** owner ("sort out how to notify me the exact amount I'm supposed to top up. We already have a notification system with the bot"). **Design:** Claude. No payout rule, amount, setting or contract changes, and no new bot, chat or timer.
+- **Rewards wallet** (9:00 a.m. to 1:00 p.m., at most every 2 hours, as before): the G$ to add and, apart from it, the CELO for payout fees; the address; when it was checked; the deadline; what the money is for. The amount is `bankFunding`'s, unchanged: rewards set aside, the bank, what Level 5 and up will really use, and today's part of older rewards, less what the wallet holds.
+- **Level 5 and up:** the message says when the amount is not set, or too small, for people who could be at Level 5 today or tomorrow, how much they could need, and when to set it by. That is kept out of the amount to add. If no money is missing, it is one message a morning.
+- **Gas wallet:** a message of its own, because it is another address. Once a morning when the wallet is more than 2 CELO under its target. The target is what the busiest noon-to-noon day of the last 7 (and today so far) really sent, so it follows real use. Always called an estimate; a day the wallet ran empty shows less than people needed. With nothing sent in 7 days, no number is given.
+- **The "gas wallet low" and "out of CELO" alerts** keep their 2 CELO line and 6 hours, and now also give the target, how much to add, the time checked and the deadline. The morning check doesn't use up their 6 hours unless the wallet is already low.
+- **Owner only:** these go to `TELEGRAM_SUPPORT_CHAT_ID`. The sender now refuses if that is one of `COMMUNITY_CHAT_IDS`.
+- **Limits:** after a part top-up the next rewards message comes 2 hours after the last one; the reward bank page is live. Payouts marked "needs review" are not in the amount.
+
 ### D284. A second reader checks contracts that hold money, paid with the G$ credits (30 Dec 2026; extends D280, D281)
 **Decided by:** owner ("I want the $G to use the Opus"). **Design:** Claude. **Off until the owner agrees to switch it on:** see "What the owner should know".
 - **Why:** the model that writes a contract also writes its tests, so one wrong idea can be in both. D280 can't see that. A stronger model that didn't write it can.
