@@ -3280,3 +3280,11 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Now:** the test hands the published rules a clock that moves 3 ms each time the search yields (every 64 positions), about 21 positions a millisecond. The result is the same on every machine, and still uses the real levels and budgets.
 - **It still fails when** the search wastes positions (no move ordering, no cutoffs, no narrowing at the root), ignores its budget, yields or checks the time less often, or gets a much smaller budget. Each was tried.
 - **Limit:** it can't notice each position becoming slower to work out, because that depends on the machine. Losing only the killer moves or the re-sorting between depths barely changes the count here, so it doesn't notice those either.
+
+### D286. Live apps are a compact, searchable directory (31 Dec 2026)
+**Decided by:** owner, asking for the live apps on Open stats to be easier to scan, navigate, classify and sort.
+- **Why:** the public /apps page rendered 2,796 links in one huge page (7.34 MB of HTML when checked on 31 Dec). Open stats independently rendered the whole list as well.
+- **What:** both /stats and /apps show 18 compact app cards per page, with search by name or link, newest first or A–Z, and categories. On a phone the category and sort controls fit in a small form; on a large screen categories are one-tap chips. The landing page still shows the six newest apps, with a link to the directory.
+- **Categories:** from the known starting template's documented purpose in the daily-build, page-template and game-template catalogues. Never guess from a user's custom name. Other apps contains unknown/custom templates, not hidden apps. The page says categories describe the starting template, not a review of the finished app.
+- **Links and privacy:** use the same public slug and publication filter (active, not taken down). Search and paging keep the result on the same page, including the live-app section on Open stats. Public figures, the complete /stats.json data, publication permissions, hackathon ranking and rewards are unchanged.
+- **No migration, no new wallet action.** This is a read-only navigation change.

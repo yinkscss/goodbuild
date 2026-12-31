@@ -1,19 +1,18 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { connection } from "next/server";
-import { ArrowUpRight, Check, ExternalLink } from "lucide-react";
+import { Check, ExternalLink } from "lucide-react";
 
 import { RetryButton } from "@/components/home/retry-button";
 import { SiteFooter } from "@/components/landing/site-footer";
 import { SiteNav } from "@/components/landing/site-nav";
+import { PublishedAppsDirectory, PublishedAppsSkeleton } from "@/components/landing/published-apps";
 import { SignupsChart } from "@/components/stats/signups-chart";
 import { RowsSkeleton } from "@/components/ui/wait";
 import { SITE_URL } from "@/config/site-url";
 import { explorerAddressUrl, explorerTxUrl } from "@/lib/deploy/explorer";
 import { shortAddress } from "@/lib/format";
 import { relativeTime } from "@/lib/home";
-import { publishedAppUrl, publishedAppsDomain } from "@/lib/published-host";
 import { getPublicStats } from "@/server/stats/cached";
 import type { PublicStats } from "@/server/stats/public-stats";
 
@@ -28,13 +27,15 @@ const fmt = (v: number) => v.toLocaleString("en-US");
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 
 /** Public, signed-out stats page (D91): our own numbers from the database, and Celo mainnet facts anyone can check on Celoscan. */
-export default function StatsPage() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default function StatsPage({ searchParams }: { searchParams: SearchParams }) {
   return (
     <>
       <SiteNav />
       <main className="mx-auto max-w-[1360px] px-4 sm:px-8">
         <Suspense fallback={<StatsSkeleton />}>
-          <Stats />
+          <Stats searchParams={searchParams} />
         </Suspense>
         <SiteFooter />
       </main>
@@ -54,12 +55,11 @@ function StatsSkeleton() {
   );
 }
 
-async function Stats() {
+async function Stats({ searchParams }: { searchParams: SearchParams }) {
   await connection();
   let stats: PublicStats;
-  let requestHost: string | null = null;
   try {
-    [stats, requestHost] = await Promise.all([getPublicStats(), headers().then((h) => h.get("host"))]);
+    stats = await getPublicStats();
   } catch (error) {
     console.error("public stats unavailable", error);
     return (
@@ -79,7 +79,6 @@ async function Stats() {
   const chainId = stats.mainnet.chainId;
   const thisWeek = stats.signupsByWeek.at(-1)?.signups ?? 0;
   const tx = stats.mainnet.transactions;
-  const domain = publishedAppsDomain();
 
   return (
     <div className="space-y-4">
@@ -122,7 +121,7 @@ async function Stats() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Tile eyebrow="Projects" value={stats.builds.projects} note="Apps people started building" />
         <Tile eyebrow="Builds" value={stats.builds.buildsFinished} note="Times the AI finished a build" />
-        <Tile eyebrow="Live apps" value={stats.apps.live} note="Apps published and open to anyone" />
+        <Tile eyebrow="Live apps" value={stats.apps.live} note="Apps published and open to anyone" browse />
         <Tile eyebrow="Contracts on Celo" value={stats.mainnet.contracts} note={`${fmt(stats.mainnet.contractsSourceChecked)} with source code checked`} />
       </div>
 
@@ -208,30 +207,9 @@ async function Stats() {
         )}
       </section>
 
-      <section aria-labelledby="apps-h" className="rounded-card bg-surface p-6 shadow-card md:p-8">
-        <p className="eyebrow">Live apps</p>
-        <h2 id="apps-h" className="display mt-3 text-[24px] font-bold sm:text-[28px]">Open them and see</h2>
-        {stats.liveApps.length === 0 ? (
-          <p className="mt-6 text-sm text-grey-600">No apps published yet.</p>
-        ) : (
-          <ul className="mt-6 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {stats.liveApps.map((a) => {
-              const href = publishedAppUrl(a.slug, requestHost, domain);
-              return (
-                <li key={a.slug}>
-                  <a href={href} target="_blank" rel="noreferrer" className="group flex items-center justify-between gap-3 rounded-block bg-tint px-4 py-3 text-sm transition-colors duration-200 ease-gb hover:bg-violet-soft">
-                    <span className="min-w-0">
-                      <span className="block truncate font-medium">{a.name}</span>
-                      <span className="block truncate text-grey-600">{new URL(href).host}</span>
-                    </span>
-                    <ArrowUpRight className="size-4 shrink-0 text-violet" aria-hidden />
-                  </a>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      <Suspense fallback={<PublishedAppsSkeleton fullPage embedded />}>
+        <PublishedAppsDirectory searchParams={searchParams} embedded />
+      </Suspense>
 
       <section aria-labelledby="how-h" className="rounded-card bg-surface p-6 text-sm text-grey-600 shadow-card md:p-8">
         <p id="how-h" className="eyebrow">How we count</p>
@@ -259,13 +237,14 @@ function Row({ label, value }: { label: string; value: number }) {
   );
 }
 
-function Tile({ eyebrow, value, note }: { eyebrow: string; value: number; note: string }) {
+function Tile({ eyebrow, value, note, browse = false }: { eyebrow: string; value: number; note: string; browse?: boolean }) {
   return (
     <div className="flex min-h-44 flex-col justify-between gap-6 rounded-card bg-surface p-6 shadow-card">
       <p className="eyebrow">{eyebrow}</p>
       <div>
         <p className="display text-[40px] font-extrabold">{fmt(value)}</p>
         <p className="mt-1 text-sm text-grey-600">{note}</p>
+        {browse && <a href="#live-apps" className="mt-3 inline-flex min-h-10 items-center rounded-full bg-violet-soft px-4 text-sm font-semibold text-violet hover:bg-violet-mist focus-visible:outline-none focus-visible:shadow-focus">Browse live apps</a>}
       </div>
     </div>
   );

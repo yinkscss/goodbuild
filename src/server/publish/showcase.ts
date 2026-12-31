@@ -11,7 +11,7 @@ export const PUBLISHED_APPS_SHOWCASE_LIMIT = 6;
 /** Recent public apps only. Unpublished apps and admin takedowns never appear in the landing gallery. */
 function publishedApps(db: Db, limit?: number) {
   const query = db
-    .select({ slug: publications.slug, name: projects.name })
+    .select({ slug: publications.slug, name: projects.name, templateId: projects.templateId })
     .from(publications)
     .innerJoin(projects, eq(publications.projectId, projects.id))
     .where(and(isNull(publications.unpublishedAt), isNull(publications.disabledAt)))

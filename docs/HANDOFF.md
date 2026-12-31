@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Easier live app browsing (31 Dec 2026, D286, branch `claude/open-start-app-browser-20261231`)
+- `src/server/publish/directory.ts` classifies by the known template, searches and sorts all active public rows, returns only 18 cards. `published-apps.tsx` shares the view across Open stats and /apps, and makes the six-card landing section compact.
+- `/stats.json` stays complete; unpublished and disabled apps remain excluded. Unknown template IDs stay in Other apps. No private project ID or template identifier is sent into the cards.
+- Checked with the published-app directory, publication visibility and public stats unit tests. A local browser proof uses 2,796 synthetic, isolated PGlite fixture apps.
+- **Not verified:** deployed site, until CI passes and the owner approves the merge.
+
 ## Owner messages say how much to top up (31 Dec 2026, D285, branch `claude/owner-topup-alerts`)
 - `src/server/alerts/gas-topup.ts` (gas estimate and message), `fundingMessage`, `potGap` and `alertIfShort` in `daily-build/bank.ts`, the morning gas check in `held-sweep.ts`, the community group guard in `support/ticket.ts`. No migration, no new setting.
 - Checked read-only with live numbers on 31 Dec 2026, nothing sent. Telegram confirmed that the owner chat is private and that the bot can reach it.
