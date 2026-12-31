@@ -42,6 +42,22 @@ it("targets the busiest noon-to-noon day of the last week, counting only CELO th
   expect((await gasForecast(db, MORNING, FREE))!.targetCelo).toBe(60);
 });
 
+it("uses successful receipts for signed grants and charges CELO gas but not USDm principal", async () => {
+  const hash = (digit: string) => `0x${digit.repeat(64)}` as const;
+  const mined = hash("1"), pending = hash("2"), reverted = hash("3");
+  await sent("2027-01-08T12:05:00Z", "500", { status: "signed", txHash: pending });
+  await sent("2027-01-08T12:06:00Z", "900", { status: "signed", txHash: reverted });
+  const receipt = vi.fn(async (h: `0x${string}`) => h === mined ? "success" as const : h === reverted ? "reverted" as const : null);
+  const fee = BigInt(4e11);
+  expect(await gasForecast(db, MORNING, fee, receipt)).toBeNull();
+  await sent("2027-01-08T12:07:00Z", "500", { reason: "fee_coin" });
+  // 120,000 gas * 400 gwei = 0.048 CELO, rounded up. USDm principal never enters the forecast.
+  expect(await gasForecast(db, MORNING, fee, receipt)).toMatchObject({ targetCelo: 0.1, fees: 1 });
+  await sent("2027-01-08T12:08:00Z", "10", { status: "signed", txHash: mined });
+  expect(await gasForecast(db, MORNING, fee, receipt)).toMatchObject({ targetCelo: 10.1, fees: 2 });
+  expect(receipt).toHaveBeenCalledWith(mined);
+});
+
 it("tells the owner the balance, target, estimated top-up, address, time and deadline, once a morning", async () => {
   await sent("2027-01-07T12:05:00Z", "40");
   expect(await check("10")).toBe(true);

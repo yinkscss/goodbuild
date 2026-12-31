@@ -1,5 +1,5 @@
-import { and, gte, inArray, lt, ne, sql } from "drizzle-orm";
-import { formatEther, type Address } from "viem";
+import { and, gte, inArray, lt } from "drizzle-orm";
+import { formatEther, type Address, type Hex } from "viem";
 
 import type { Db } from "@/server/db/client";
 import { gasGrants } from "@/server/db/gas-grant-schema";
@@ -18,6 +18,8 @@ const NOON_MS = DAY_MS / 2;
 const LOOK_BACK_DAYS = 7;
 /** What sending one top-up costs the gas wallet itself. */
 const TRANSFER_GAS = BigInt(21_000);
+const TOKEN_TRANSFER_GAS = BigInt(120_000);
+type Receipt = (hash: Hex) => Promise<"success" | "reverted" | null>;
 /** Just topped up and a few people have built since: this little under the target isn't worth a message. */
 const SLACK_CELO = 2;
 
@@ -33,19 +35,35 @@ const upTo01 = (n: number) => Math.ceil(n * 10 - 1e-9) / 10;
 const celo = (n: number) => `${n.toLocaleString("en-US", { maximumFractionDigits: 1 })} CELO`;
 
 /** Null when nothing was sent in the last 7 days: there is nothing to go by, so no number is given. */
-export async function gasForecast(db: Db, now: Date, maxFeePerGas: bigint): Promise<GasForecast | null> {
+export async function gasForecast(db: Db, now: Date, maxFeePerGas: bigint, receipt?: Receipt): Promise<GasForecast | null> {
   const today = Math.floor((now.getTime() - NOON_MS) / DAY_MS);
-  const day = sql<number>`floor((extract(epoch from ${gasGrants.createdAt}) - ${NOON_MS / 1000}) / ${DAY_MS / 1000})::int`;
   const rows = await db
-    .select({ day, wei: sql<string>`coalesce(sum(${gasGrants.amountWei}::numeric), 0)::text`, fees: sql<number>`count(*)::int` })
+    .select({ createdAt: gasGrants.createdAt, wei: gasGrants.amountWei, reason: gasGrants.reason, status: gasGrants.status, hash: gasGrants.txHash })
     .from(gasGrants)
-    // Dollar-coin grants are in USDm, not CELO. A top-up that never landed spent nothing.
-    .where(and(gte(gasGrants.createdAt, new Date((today - LOOK_BACK_DAYS) * DAY_MS + NOON_MS)), lt(gasGrants.createdAt, now), ne(gasGrants.reason, "fee_coin"), inArray(gasGrants.status, ["signed", "confirmed"])))
-    .groupBy(sql`1`);
-  const days = rows.map((r) => ({ ...r, total: BigInt(r.wei) + BigInt(r.fees) * TRANSFER_GAS * maxFeePerGas })).filter((r) => r.total > BigInt(0));
-  if (!days.length) return null;
-  const busiest = days.reduce((a, b) => (b.total > a.total ? b : a));
-  return { targetCelo: upTo01(Number(formatEther(busiest.total))), day: new Date(busiest.day * DAY_MS + NOON_MS), fees: busiest.fees };
+    .where(and(gte(gasGrants.createdAt, new Date((today - LOOK_BACK_DAYS) * DAY_MS + NOON_MS)), lt(gasGrants.createdAt, now), inArray(gasGrants.status, ["signed", "confirmed"])));
+  const confirmed = rows.filter((r) => r.status === "confirmed");
+  // Signed rows are persisted before broadcast. Only include them once the chain confirms they landed.
+  // Bound concurrent receipt reads; no re-broadcast or status changes from this read-only forecast.
+  if (receipt) {
+    const pending = rows.filter((r) => r.status === "signed" && r.hash && /^0x[0-9a-fA-F]{64}$/.test(r.hash));
+    for (let i = 0; i < pending.length; i += 8) {
+      const batch = pending.slice(i, i + 8);
+      const statuses = await Promise.all(batch.map((r) => receipt(r.hash as Hex).catch(() => null)));
+      confirmed.push(...batch.filter((_, j) => statuses[j] === "success"));
+    }
+  }
+  const days = new Map<number, { total: bigint; fees: number }>();
+  for (const row of confirmed) {
+    const day = Math.floor((row.createdAt.getTime() - NOON_MS) / DAY_MS);
+    const token = row.reason === "fee_coin";
+    // USDm principal never counts toward CELO. Its ERC-20 transfer still consumes CELO gas.
+    const cost = (token ? BigInt(0) : BigInt(row.wei ?? "0")) + (token ? TOKEN_TRANSFER_GAS : TRANSFER_GAS) * maxFeePerGas;
+    const previous = days.get(day) ?? { total: BigInt(0), fees: 0 };
+    days.set(day, { total: previous.total + cost, fees: previous.fees + 1 });
+  }
+  const busiest = [...days].filter(([, v]) => v.total > BigInt(0)).sort((a, b) => a[1].total > b[1].total ? -1 : a[1].total < b[1].total ? 1 : b[0] - a[0])[0];
+  if (!busiest) return null;
+  return { targetCelo: upTo01(Number(formatEther(busiest[1].total))), day: new Date(busiest[0] * DAY_MS + NOON_MS), fees: busiest[1].fees };
 }
 
 /** The next 1:00 p.m. in Lagos. */
@@ -54,11 +72,11 @@ const nextOpening = (now: Date) => new Date(Math.floor((now.getTime() - NOON_MS)
 export const gasToAdd = (f: GasForecast, balanceWei: bigint) => Math.max(0, upTo01(f.targetCelo - Number(formatEther(balanceWei))));
 
 /** One more sentence for the "low" and "out of CELO" alerts. Never throws: they still go out without it. */
-export async function gasAdvice(db: Db, balanceWei: bigint, maxFeePerGas: bigint, now: Date): Promise<string> {
+export async function gasAdvice(db: Db, balanceWei: bigint, maxFeePerGas: bigint, now: Date, receipt?: Receipt): Promise<string> {
   try {
-    const f = await gasForecast(db, now, maxFeePerGas);
+    const f = await gasForecast(db, now, maxFeePerGas, receipt);
     const at = ` Checked at ${lagosTime(now)} on ${lagosDay(now)}, Nigeria time.`;
-    if (!f) return ` No network fees were paid in the last 7 days, so there is no estimate of how much to add.${at}`;
+    if (!f) return ` No confirmed spending was available in the last 7 days, so there is no estimate of how much to add.${at}`;
     const add = gasToAdd(f, balanceWei);
     if (add <= 0) return at;
     const opensAt = nextOpening(now);
@@ -85,14 +103,14 @@ export function gasTopUpMessage(address: Address, balanceWei: bigint, f: GasFore
  */
 export async function checkGasTopUp(
   db: Db,
-  deps: { address: Address; balance: () => Promise<bigint>; maxFeePerGas: () => Promise<bigint>; send: SendAlert },
+  deps: { address: Address; balance: () => Promise<bigint>; maxFeePerGas: () => Promise<bigint>; receipt?: Receipt; send: SendAlert },
   now = new Date(),
   env: Env = process.env,
 ): Promise<boolean> {
   const opensAt = nextOpening(now);
   if (now.getTime() < opensAt.getTime() - ALERT_BEFORE_MS) return false;
   const [balanceWei, maxFeePerGas] = await Promise.all([deps.balance(), deps.maxFeePerGas()]);
-  const f = await gasForecast(db, now, maxFeePerGas);
+  const f = await gasForecast(db, now, maxFeePerGas, deps.receipt);
   // Nothing to go by: only the low line speaks, on the next top-up.
   if (!f || gasToAdd(f, balanceWei) <= SLACK_CELO) return false;
   return alertWalletLow(db, { wallet: balanceWei < gasLowWei(env) ? "gas" : "gas_morning", low: true, message: gasTopUpMessage(deps.address, balanceWei, f, opensAt, now), send: deps.send, now });

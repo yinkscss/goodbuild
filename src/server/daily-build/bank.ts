@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { owed as owedFriends, payReferral, REFERRAL_KIND, referralPaySettings } from "@/server/ambassador/pay";
 import { LEVEL_HALF_PARTS } from "@/lib/streak-levels";
+import { alertWalletLow } from "@/server/alerts/wallet-low";
 import { ALERT_BEFORE_MS, lagosDay, lagosTime } from "@/server/alerts/words";
 import { gdDayKey } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
@@ -247,7 +248,8 @@ export interface PotGap {
 /** The first such day out of this bank's and the next one's: the amount has to be saved before that bank opens. */
 export async function potGap(db: Db, settings: DailyBankSettings, bankDay: string, price: number, s: DailySettings): Promise<PotGap | null> {
   for (const day of [bankDay, addDays(bankDay, 1)]) {
-    const plan = await potPlan(db, day, price, s);
+    // The previous bank day has not closed yet during this morning check. Tomorrow can be three builds away.
+    const plan = await potPlan(db, day, price, s, day === bankDay ? 2 : 3);
     if (plan.gd > settings.potGd) return { opensAt: bankWindow(day, s).opensAt, needGd: plan.gd, people: plan.people, capGd: settings.potGd };
   }
   return null;
@@ -290,12 +292,18 @@ async function alertIfShort(db: Db, settings: DailyBankSettings, f: BankFunding,
   const from = opensAt.getTime() - ALERT_BEFORE_MS;
   if (now.getTime() < from || now.getTime() >= opensAt.getTime()) return;
   const last = settings.lastAlertAt?.getTime() ?? 0;
-  if (now.getTime() - last < ALERT_AGAIN_MS) return;
-  // A setting to look at, with no money missing, is worth one message a morning.
-  if (f.addGd <= 0 && f.addCelo <= 0 && last >= from) return;
+  const short = f.addGd > 0 || f.addCelo > 0;
+  if (short && now.getTime() - last < ALERT_AGAIN_MS) return;
+  // A settings warning has its own durable slot; it must never consume the actual funding alert cooldown.
+  if (!short && last >= from) return;
   const gap = await potGap(db, settings, f.bankDay, price, s);
-  if (f.addGd <= 0 && f.addCelo <= 0 && !gap) return;
-  const sent = await deps.alert(fundingMessage(f, { address: deps.signer.address, opensAt, now, gap, env })).catch(() => false);
+  if (!short && !gap) return;
+  const message = fundingMessage(f, { address: deps.signer.address, opensAt, now, gap, env });
+  if (!short) {
+    await alertWalletLow(db, { wallet: "level5_settings", low: true, message, send: deps.alert, now });
+    return;
+  }
+  const sent = await deps.alert(message).catch(() => false);
   if (sent !== false) await db.update(dailyBankSettings).set({ lastAlertAt: now }).where(eq(dailyBankSettings.id, 1));
 }
 

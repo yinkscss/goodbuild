@@ -644,6 +644,32 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
         expect(texts()[0]).not.toMatch(/Add |top up/);
       });
 
+      it("warns about day 25 reaching Level 5 tomorrow before yesterday's build day closes", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-08", "12:30:00"), "2027-01-08", 25);
+        await tick(at(DAY, "08:01:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain(`1 builder could be at Level 5 or higher on Mon 11 Jan and would need up to ${AIM.toLocaleString("en-US")} G$`);
+        // The advance warning must not inflate actual bank funding today.
+        expect((await bankFunding(db, deps(at(DAY, "08:01:00")), at(DAY, "08:01:00")))!.potGd).toBe(0);
+      });
+
+      it("a late settings-only notice cannot silence a real shortfall before the bank opens", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+        await tick(at(DAY, "10:30:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).not.toContain("Add ");
+        gd = BigInt(40_000) * E18;
+        await tick(at(DAY, "10:35:00"));
+        expect(texts()).toHaveLength(2);
+        expect(texts()[1]).toContain("Add 60,000 G$");
+        await tick(at(DAY, "11:59:00"));
+        expect(texts()).toHaveLength(2);
+      });
+
       it("not set and G$ missing: one message, and the amount to add leaves Level 5 out", async () => {
         await start();
         gd = BigInt(40_000) * E18;

@@ -108,9 +108,9 @@ const POT_AWAY_DAYS = 7;
 export const potNeed = async (db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<number> => (await potPlan(db, gdDay, ngnPerGd, s)).gd;
 
 /** The same, with how many people that is. */
-export async function potPlan(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<{ gd: number; people: number }> {
+export async function potPlan(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">, consecutiveDays = 2): Promise<{ gd: number; people: number }> {
   const days = sql<number>`coalesce(${dailyCompletions.levelDays}, ${dailyCompletions.streak})`;
-  const near = db.select({ root: dailyCompletions.root }).from(dailyCompletions).groupBy(dailyCompletions.root).having(sql`max(${days}) >= ${POT_DAYS - 2}`);
+  const near = db.select({ root: dailyCompletions.root }).from(dailyCompletions).groupBy(dailyCompletions.root).having(sql`max(${days}) >= ${POT_DAYS - consecutiveDays}`);
   const rows = await db
     .select({ root: dailyCompletions.root, gdDay: dailyCompletions.gdDay, days })
     .from(dailyCompletions)
@@ -127,7 +127,7 @@ export async function potPlan(db: Db, gdDay: string, ngnPerGd: number, s: Pick<D
     const away = Math.round((Date.parse(gdDay) - Date.parse(p.gdDay)) / 86_400_000);
     if (away > POT_AWAY_DAYS) continue;
     // Still in a row, counting builds between now and then; after a miss, day 28 again.
-    const on = away <= 2 ? p.days + Math.max(0, away) : p.best >= POT_DAYS ? POT_DAYS : 0;
+    const on = away <= consecutiveDays ? p.days + Math.max(0, away) : p.best >= POT_DAYS ? POT_DAYS : 0;
     const aim = potAimGd(on, ngnPerGd, s);
     gd += aim;
     if (aim > 0) count++;

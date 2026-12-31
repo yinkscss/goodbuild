@@ -14,7 +14,7 @@ import { walletAlerts } from "@/server/db/settings-schema";
 type Env = Record<string, string | undefined>;
 export const ALERT_EVERY_MS = 6 * 3_600_000;
 /** `gas_morning` is the daily "enough for today?" check (D285), kept apart so it never silences a wallet that then runs low. */
-export type WalletName = "gas" | "gas_morning" | "rewards" | "ai_credits";
+export type WalletName = "gas" | "gas_morning" | "level5_settings" | "rewards" | "ai_credits";
 /** Sends one message. A `false` (what `sendTelegram` returns when it could not deliver) or a throw counts as not sent. */
 export type SendAlert = (text: string) => Promise<boolean | void>;
 
