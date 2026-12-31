@@ -15,6 +15,7 @@ const number = (n: number) => n.toLocaleString("en-NG");
 const categoryIcons = {
   games: Gamepad2, money: Wallet, community: Users, shops: Store, tools: Wrench, creative: Palette, websites: Globe, other: Grid2X2,
 } satisfies Record<AppCategory, typeof Gamepad2>;
+const mobileCategoryNames: Record<AppCategory, string> = { games: "Games", money: "Money", community: "Community", shops: "Shops", tools: "Tools & study", creative: "Creative", websites: "Websites", other: "Other apps" };
 
 async function loadShowcaseData(all = false): Promise<{ apps: ShowcaseApps; requestHost: string | null } | null> {
   try {
@@ -176,15 +177,15 @@ export async function PublishedAppsDirectory({ searchParams, embedded = false }:
               <div className="min-w-0 lg:hidden">
                 <label htmlFor="app-category" className="mb-1 block text-xs font-semibold text-ink">Category</label>
                 <select id="app-category" name="category" defaultValue={params.category} className="h-11 w-full rounded-tip border border-hairline bg-canvas px-2 text-sm font-medium focus:outline-none focus:shadow-focus">
-                  <option value="all">All apps ({number(result.searchTotal)})</option>
-                  {APP_CATEGORIES.map(c => <option key={c.id} value={c.id}>{c.label} ({number(counts[c.id])})</option>)}
+                  <option value="all">All apps</option>
+                  {APP_CATEGORIES.map(c => <option key={c.id} value={c.id}>{mobileCategoryNames[c.id]}</option>)}
                 </select>
               </div>
               <div className="min-w-0">
                 <label htmlFor="app-sort" className="mb-1 block text-xs font-semibold text-ink">Sort by</label>
                 <select id="app-sort" name="sort" defaultValue={params.sort} className="h-11 w-full rounded-tip border border-hairline bg-canvas px-3 text-sm font-medium focus:outline-none focus:shadow-focus">
-                  <option value="newest">Newest first</option>
-                  <option value="name">Name A–Z</option>
+                  <option value="newest">Newest</option>
+                  <option value="name">A–Z</option>
                 </select>
               </div>
               <button type="submit" className="col-span-2 h-11 min-w-[92px] rounded-full bg-violet px-4 text-sm font-semibold text-white hover:bg-violet-ink focus-visible:outline-none focus-visible:shadow-focus sm:col-span-1">Search</button>
