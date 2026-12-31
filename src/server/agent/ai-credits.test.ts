@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { createTestDb } from "@/server/db/client";
-import { aiCreditsConfig, cheapClient, COOLDOWN_MS, hasCheapModel, probeAiCredits, withAiCredits } from "./ai-credits";
+import { aiCreditsConfig, cheapClient, COOLDOWN_MS, creditsFailedRecently, hasCheapModel, probeAiCredits, setCreditsStateForTests, withAiCredits, type CreditsState } from "./ai-credits";
 import { MODEL_IDS, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
 import { anyProviderPaused, pauseProvider, runProviderChecks } from "./provider-status";
 
@@ -189,5 +189,58 @@ describe("an empty DeepSeek account while the credits work (D281)", () => {
     await runProviderChecks(db, env, fetcher, at(0), low);
     await runProviderChecks(db, env, fetcher, at(10), low);
     expect(telegrams.filter((t) => t.includes("AI credits are low, $1.20 left"))).toHaveLength(1);
+  });
+});
+
+describe("a passing test call doesn't hide credits that just failed a build (D286)", () => {
+  const ENV = { DEEPSEEK_API_KEY: "sk", AI_CREDITS_BASE_URL: "http://gateway/v1", AI_CREDITS_API_KEY: "k", TELEGRAM_BOT_TOKEN: "t", TELEGRAM_SUPPORT_CHAT_ID: "c" };
+  const fetcher = (async (url: string | URL) => {
+    const u = String(url);
+    if (u.includes("api.telegram.org")) return new Response("{}");
+    if (u === "https://api.deepseek.com/user/balance") return Response.json({ is_available: false, balance_infos: [{ currency: "USD", total_balance: "0.00" }] });
+    // The 1-token test always passes, as a free seller's does.
+    if (u === "http://gateway/v1/chat/completions") return new Response("{}", { status: 200 });
+    throw new Error(`unexpected fetch ${u}`);
+  }) as typeof fetch;
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 31, 12, min));
+  afterEach(() => {
+    setCreditsStateForTests({ until: 0 });
+    vi.restoreAllMocks();
+  });
+
+  it("counts a failure until the quiet spell ends, or until the credits answer a whole call", () => {
+    const failedAt = at(0).getTime();
+    const state: CreditsState = { until: failedAt + COOLDOWN_MS };
+    expect(creditsFailedRecently(failedAt + 1_000, state)).toBe(true);
+    expect(creditsFailedRecently(failedAt + COOLDOWN_MS, state)).toBe(false);
+    expect(creditsFailedRecently(failedAt + 1_000, { ...state, workedAt: failedAt + 500 })).toBe(false);
+    expect(creditsFailedRecently(failedAt + 1_000, { ...state, workedAt: failedAt - 500 })).toBe(true);
+    expect(creditsFailedRecently(failedAt, { until: 0 })).toBe(false);
+  });
+
+  it("notes when the credits answered, and when they failed", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    let t = at(0).getTime();
+    const state: CreditsState = { until: 0 };
+    await text(withAiCredits(client(says("credits")).c, client(says("direct")).c, state, () => t));
+    expect(state.workedAt).toBe(t);
+    t += 1_000;
+    await text(withAiCredits(client([], { after: 0, error: new ModelUnavailableError("gone") }).c, client(says("direct")).c, state, () => t));
+    expect(creditsFailedRecently(t + 1, state)).toBe(true);
+  });
+
+  it("holds builds when the credits have just failed, even though their test call passes, and starts them once the quiet spell is over", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    const db = await createTestDb();
+    setCreditsStateForTests({ until: Date.now() + COOLDOWN_MS });
+    expect(await pauseProvider(db, "deepseek", "Insufficient Balance", ENV, fetcher)).toBe(true);
+    expect(await anyProviderPaused(db)).toBe(true);
+    // A failure at 12:00 keeps them held through 12:02.
+    setCreditsStateForTests({ until: at(0).getTime() + COOLDOWN_MS });
+    expect(await runProviderChecks(db, ENV, fetcher, at(1))).toEqual({ resumed: false });
+    expect(await anyProviderPaused(db)).toBe(true);
+    expect(await runProviderChecks(db, ENV, fetcher, at(10))).toEqual({ resumed: true });
+    expect(await anyProviderPaused(db)).toBe(false);
   });
 });

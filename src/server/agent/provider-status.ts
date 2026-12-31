@@ -7,7 +7,7 @@ import { providerStatus } from "@/server/db/provider-schema";
 import { sendTelegram } from "@/server/support/ticket";
 import { buyerWallet, creditsBalance, LOW_CREDITS_USD } from "@/server/ai-credits/topup";
 import { checkAiCredits } from "@/server/alerts/wallet-low";
-import { aiCreditsConfig, probeAiCredits } from "./ai-credits";
+import { aiCreditsConfig, creditsFailedRecently, probeAiCredits } from "./ai-credits";
 import { MODEL_IDS } from "./model";
 
 /**
@@ -75,10 +75,12 @@ async function ensureRow(db: Db, provider: Provider) {
  * Pause builds because `provider`'s account is out of money. Only the call that actually sets the pause alerts the
  * owner, so a burst of failures across workers sends one message. Returns whether this call paused it.
  */
-export async function pauseProvider(db: Db, provider: Provider, reason: string, env: Env = process.env, fetcher: typeof fetch = fetch): Promise<boolean> {
+export async function pauseProvider(db: Db, provider: Provider, reason: string, env: Env = process.env, fetcher: typeof fetch = fetch, now: number = Date.now()): Promise<boolean> {
   await ensureRow(db, provider);
-  // D281: an empty DeepSeek account stops nothing while the AI credits bought with G$ still answer.
-  if (provider === "deepseek" && (await probeAiCredits(env, fetcher)) === true) return false;
+  // D281: an empty DeepSeek account stops nothing while the AI credits bought with G$ still answer. D286: unless the
+  // credits have just failed on a real call. Then a passing 1-token test doesn't mean they can carry a build, and
+  // without the pause the builder's request fails instead of waiting.
+  if (provider === "deepseek" && !creditsFailedRecently(now) && (await probeAiCredits(env, fetcher)) === true) return false;
   const rows = await db
     .update(providerStatus)
     .set({ pausedAt: new Date(), reason: reason.slice(0, 500), updatedAt: new Date() })
@@ -216,7 +218,8 @@ export async function runProviderChecks(db: Db, env: Env = process.env, fetcher:
       if (b) await recordBalance(db, b, now);
       if (b?.available && b.amount >= RESUME_FLOOR[b.currency]) resumed = (await resumeProvider(db, provider, `balance ${b.amount} ${b.currency}`, env, fetcher)) || resumed;
       else if (!b && (await probeDeepSeek(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "a test call worked", env, fetcher)) || resumed;
-      else if ((await probeAiCredits(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "the AI credits work", env, fetcher)) || resumed;
+      // D286: not while the credits are cooling down after a real failure, or the held builds start and fail at once.
+      else if (!creditsFailedRecently(now.getTime()) && (await probeAiCredits(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "the AI credits work", env, fetcher)) || resumed;
     } else if ((await probeAnthropic(env, fetcher)) === true) {
       resumed = (await resumeProvider(db, provider, "a test call worked", env, fetcher)) || resumed;
     }
@@ -225,7 +228,7 @@ export async function runProviderChecks(db: Db, env: Env = process.env, fetcher:
     const b = await readDeepSeekBalance(env, fetcher);
     if (b) {
       await recordBalance(db, b, now);
-      if (!b.available) await pauseProvider(db, "deepseek", `DeepSeek reports the balance can't pay for calls (${b.amount} ${b.currency}).`, env, fetcher);
+      if (!b.available) await pauseProvider(db, "deepseek", `DeepSeek reports the balance can't pay for calls (${b.amount} ${b.currency}).`, env, fetcher, now.getTime());
       const line = lowBalanceLine(b.currency, env);
       if (b.amount < line) {
         const armed = await db

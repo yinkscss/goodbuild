@@ -48,6 +48,9 @@ function withoutPictures(req: ModelRequest): ModelRequest {
   return { ...req, messages: req.messages.map((m) => (m.role === "user" && Array.isArray(m.content) ? { ...m, content: m.content.map((p) => (p.type === "image" ? note : p)) } : m)) };
 }
 
+/** `until`: calls skip the credits before this time. `workedAt`: when the credits last answered a whole call (D286). */
+export type CreditsState = { until: number; workedAt?: number };
+
 /**
  * The credits first, then DeepSeek. A call that fails before it has said anything moves over without a trace; one that
  * breaks off halfway is thrown as always (the runner repeats it) and the repeat goes to DeepSeek. Calls with pictures
@@ -58,7 +61,7 @@ function withoutPictures(req: ModelRequest): ModelRequest {
  * uploaded picture doesn't fail a build the credits can carry. A call with no tools is only there to look at pictures
  * (the review), and blind it would be worthless, so that one fails and its caller skips it.
  */
-export function withAiCredits(credits: ModelClient, direct: ModelClient, state: { until: number } = { until: 0 }, now: () => number = Date.now): ModelClient {
+export function withAiCredits(credits: ModelClient, direct: ModelClient, state: CreditsState = { until: 0 }, now: () => number = Date.now): ModelClient {
   /** True when the credits answered, false when they failed before saying anything. */
   async function* onCredits(req: ModelRequest): AsyncGenerator<ModelEvent, boolean> {
     let emitted = false;
@@ -68,6 +71,7 @@ export function withAiCredits(credits: ModelClient, direct: ModelClient, state: 
         emitted = true;
         yield event.type === "usage" ? ({ ...event, model: MODEL_IDS.cheap } satisfies ModelEvent) : event;
       }
+      state.workedAt = now();
       return true;
     } catch (error) {
       if (req.signal?.aborted) throw error;
@@ -103,7 +107,20 @@ export function withAiCredits(credits: ModelClient, direct: ModelClient, state: 
 }
 
 /** Shared by every client in this process, so one failure is enough. */
-const cooldown = { until: 0 };
+const cooldown: CreditsState = { until: 0 };
+
+/**
+ * Did the credits fail on a real call in the last COOLDOWN_MS, with no whole call answered since (D286)? A 1-token
+ * test can pass while a seller still drops a build, so the pause rules don't trust that test while this is true.
+ */
+export function creditsFailedRecently(now: number = Date.now(), state: CreditsState = cooldown): boolean {
+  return now < state.until && !((state.workedAt ?? 0) > state.until - COOLDOWN_MS);
+}
+
+export function setCreditsStateForTests(next: CreditsState) {
+  cooldown.until = next.until;
+  cooldown.workedAt = next.workedAt;
+}
 
 /** `direct`, with the credits in front of it when they are set up. */
 export function cheapClient(direct: ModelClient, env: Env = process.env): ModelClient {
