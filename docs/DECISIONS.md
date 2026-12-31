@@ -3271,3 +3271,10 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Now:** the test hands the published rules a clock that moves 3 ms each time the search yields (every 64 positions), about 21 positions a millisecond. The result is the same on every machine, and still uses the real levels and budgets.
 - **It still fails when** the search wastes positions (no move ordering, no cutoffs, no narrowing at the root), ignores its budget, yields or checks the time less often, or gets a much smaller budget. Each was tried.
 - **Limit:** it can't notice each position becoming slower to work out, because that depends on the machine. Losing only the killer moves or the re-sorting between depths barely changes the count here, so it doesn't notice those either.
+
+### D286. Builds wait instead of failing when the G$ credits have just dropped a build (31 Dec 2026; amends D281)
+**Decided by:** owner (asked for the fix after a builder said the AI wasn't working). **Design:** Claude.
+- **Why:** D281 skips the DeepSeek pause whenever a 1-token test on the credits passes. A free seller can pass that test and still drop a real call. With DeepSeek empty, the build then fails with "out of funds", nothing is paused, and the re-run starts at once and fails too, so the builder sees an error instead of "saved, will start soon".
+- **Now:** when the credits failed on a real call in the last two minutes (the same quiet spell that sends calls straight to DeepSeek) and haven't answered a whole call since, the 1-token test doesn't count. A DeepSeek out-of-funds failure pauses builds as before D281, and a pause isn't lifted on the credits' test until the quiet spell is over. A balance top-up still resumes at once.
+- **Limit:** the quiet spell is kept in the worker's memory, so a restart forgets it. That only means the old D281 rule applies until the next failure.
+- **Not verified:** with live sellers. The tests use a gateway whose test call always passes.

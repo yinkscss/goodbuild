@@ -2,6 +2,10 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Builds wait when the G$ credits just failed (31 Dec 2026, D286, branch `claude/hold-when-credits-fail`)
+- `creditsFailedRecently` in `src/server/agent/ai-credits.ts`, used by `pauseProvider` and the resume step in `src/server/agent/provider-status.ts`. Tests at the end of `ai-credits.test.ts`. No migration, no setting.
+- **Not verified:** with live sellers on production.
+
 ## A second reader for contracts that hold money (30 Dec 2026, D284, branch `claude/opus-contract-review`)
 - `src/server/agent/contract-review.ts` (question, answer, client, saved result), the step after the contract-test step in `runner.ts`, the warning in `deploy/service.ts`. The answer is saved in the build's call list, so a restarted build doesn't ask twice.
 - **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).
