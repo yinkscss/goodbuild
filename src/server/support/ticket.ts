@@ -84,6 +84,11 @@ export async function sendTelegram(text: string, env: Env, fetcher: typeof fetch
   const token = env.TELEGRAM_BOT_TOKEN;
   const chat = env.TELEGRAM_SUPPORT_CHAT_ID;
   if (!token || !chat) return false;
+  // Owner messages carry wallet balances and people's emails: never into a community group, even by a wrong setting (D285).
+  if ((env.COMMUNITY_CHAT_IDS ?? "").split(",").some((id) => id.trim() === chat.trim())) {
+    console.error("owner telegram message not sent: TELEGRAM_SUPPORT_CHAT_ID is a community group");
+    return false;
+  }
   try {
     // No parse_mode: the message is plain text, so nothing a visitor writes can be read as markup.
     const res = await fetcher(`https://api.telegram.org/bot${token}/sendMessage`, {

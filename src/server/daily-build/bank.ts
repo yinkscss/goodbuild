@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 
 import { owed as owedFriends, payReferral, REFERRAL_KIND, referralPaySettings } from "@/server/ambassador/pay";
 import { LEVEL_HALF_PARTS } from "@/lib/streak-levels";
+import { ALERT_BEFORE_MS, lagosDay, lagosTime } from "@/server/alerts/words";
 import { gdDayKey } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { dailyBanks, dailyBankSettings, dailyRewards, type DailyBank, type DailyBankSettings } from "@/server/db/daily-build-schema";
@@ -28,6 +29,7 @@ import {
   onTimeBuilders,
   potAimGd,
   potNeed,
+  potPlan,
   rolloverGd,
   shareOf,
   splitReady,
@@ -231,22 +233,69 @@ export async function splitBank(db: Db, gdDay: string, price: number, s: DailySe
 // ---------------------------------------------------------------- the owner's alert
 
 /** Ask from 9:00 a.m. Lagos on the day, again every 2 hours while it is short. */
-const ALERT_BEFORE_MS = 4 * 3_600_000;
 const ALERT_AGAIN_MS = 2 * 3_600_000;
 const n = (v: number) => v.toLocaleString("en-US");
 
-export function fundingMessage(f: BankFunding, address: string): string {
-  const add = [f.addGd > 0 && `${n(f.addGd)} G$`, f.addCelo > 0 && `${f.addCelo} CELO`].filter(Boolean).join(" and ");
-  const parts = [f.heldGd > 0 && `${n(f.heldGd)} G$ for ${f.heldPeople} people paid first`, f.sharesGd > 0 && `${n(f.sharesGd)} G$ of shares still going out`, `${n(f.bankGd)} G$ for the bank`, f.potGd > 0 && `${n(f.potGd)} G$ for the Level 5 and up pot`, f.paybackGd > 0 && `${n(f.paybackGd)} G$ for old rewards`].filter(Boolean).join(", ");
-  return `GoodBuild: today's reward bank opens at 1:00 p.m. and is short. Add ${add} to ${address}.\n\nThat covers ${parts}. The wallet has ${n(f.walletGd)} G$ and ${f.walletCelo.toFixed(2)} CELO.`;
+/** A day someone can be at Level 5 or higher and the owner's amount doesn't cover them (D285). `capGd` 0 = not set. */
+export interface PotGap {
+  opensAt: Date;
+  needGd: number;
+  people: number;
+  capGd: number;
 }
 
-async function alertIfShort(db: Db, settings: DailyBankSettings, f: BankFunding, deps: PayDeps, now: Date): Promise<void> {
-  if (!deps.alert || !deps.signer || !f.bankDay || (f.addGd <= 0 && f.addCelo <= 0)) return;
-  const opens = bankWindow(f.bankDay, dailySettings(deps.env ?? process.env)).opensAt.getTime();
-  if (now.getTime() < opens - ALERT_BEFORE_MS || now.getTime() >= opens) return;
-  if (settings.lastAlertAt && now.getTime() - settings.lastAlertAt.getTime() < ALERT_AGAIN_MS) return;
-  const sent = await deps.alert(fundingMessage(f, deps.signer.address)).catch(() => false);
+/** The first such day out of this bank's and the next one's: the amount has to be saved before that bank opens. */
+export async function potGap(db: Db, settings: DailyBankSettings, bankDay: string, price: number, s: DailySettings): Promise<PotGap | null> {
+  for (const day of [bankDay, addDays(bankDay, 1)]) {
+    const plan = await potPlan(db, day, price, s);
+    if (plan.gd > settings.potGd) return { opensAt: bankWindow(day, s).opensAt, needGd: plan.gd, people: plan.people, capGd: settings.potGd };
+  }
+  return null;
+}
+
+/** What the owner has to do before the bank opens: the exact amounts, then what they are for. */
+export function fundingMessage(f: BankFunding, o: { address: string; opensAt: Date; now: Date; gap?: PotGap | null; env?: Record<string, string | undefined> }): string {
+  const link = `https://${(o.env ?? process.env).APP_DOMAIN || "goodbuildit.xyz"}/hackathon/admin/reward-bank`;
+  const short = f.addGd > 0 || f.addCelo > 0;
+  const by = `before ${lagosTime(o.opensAt)} today (${lagosDay(o.opensAt)}, Nigeria time)`;
+  const uses = [
+    f.heldGd > 0 && `${n(f.heldGd)} G$ for ${f.heldPeople} ${f.heldPeople === 1 ? "person" : "people"} paid first`,
+    f.sharesGd > 0 && `${n(f.sharesGd)} G$ set aside for ${f.sharesCount} ${f.sharesCount === 1 ? "reward" : "rewards"} earned but not sent yet`,
+    `${n(f.bankGd)} G$ for today's bank`,
+    f.potGd > 0 && `${n(f.potGd)} G$ for Level 5 and up`,
+    f.paybackGd > 0 && `${n(f.paybackGd)} G$ for older rewards still owed (today's part)`,
+  ].filter(Boolean);
+  const parts = short
+    ? [
+        `GoodBuild: top up the rewards wallet ${by}.`,
+        `${[f.addGd > 0 && `Add ${n(f.addGd)} G$`, f.addCelo > 0 && `Add ${f.addCelo} CELO for payout fees`].filter(Boolean).join("\n")}\nto ${o.address}`,
+        `At ${lagosTime(o.now)} it had ${n(f.walletGd)} G$ and ${f.walletCelo.toFixed(2)} CELO. It needs:\n${uses.map((u) => `- ${u}`).join("\n")}`,
+      ]
+    : [];
+  if (o.gap) {
+    const { gap } = o;
+    const when = gap.opensAt.getTime() === o.opensAt.getTime() ? `today (${lagosDay(gap.opensAt)})` : `on ${lagosDay(gap.opensAt)}`;
+    const who = `${gap.people} ${gap.people === 1 ? "builder" : "builders"} could be at Level 5 or higher ${when} and would need up to ${n(gap.needGd)} G$`;
+    const what = gap.capGd > 0 ? `Level 5 and up is set too low. ${who}, but it is set to ${n(gap.capGd)} G$, so each would get less.` : `Level 5 and up is not set. ${who}. Until you set an amount, they are paid as Level 4 from the bank.`;
+    parts.push(`${short ? "" : "GoodBuild: "}${what}`, `Set it before ${lagosTime(gap.opensAt)} ${when}. The wallet then needs up to ${n(gap.needGd - gap.capGd)} G$ more${short ? ", which is not in the amount above" : ""}.`);
+  }
+  return [...parts, `Live numbers: ${link}`].join("\n\n");
+}
+
+async function alertIfShort(db: Db, settings: DailyBankSettings, f: BankFunding, price: number, deps: PayDeps, now: Date): Promise<void> {
+  if (!deps.alert || !deps.signer || !f.bankDay) return;
+  const env = deps.env ?? process.env;
+  const s = dailySettings(env);
+  const opensAt = bankWindow(f.bankDay, s).opensAt;
+  const from = opensAt.getTime() - ALERT_BEFORE_MS;
+  if (now.getTime() < from || now.getTime() >= opensAt.getTime()) return;
+  const last = settings.lastAlertAt?.getTime() ?? 0;
+  if (now.getTime() - last < ALERT_AGAIN_MS) return;
+  // A setting to look at, with no money missing, is worth one message a morning.
+  if (f.addGd <= 0 && f.addCelo <= 0 && last >= from) return;
+  const gap = await potGap(db, settings, f.bankDay, price, s);
+  if (f.addGd <= 0 && f.addCelo <= 0 && !gap) return;
+  const sent = await deps.alert(fundingMessage(f, { address: deps.signer.address, opensAt, now, gap, env })).catch(() => false);
   if (sent !== false) await db.update(dailyBankSettings).set({ lastAlertAt: now }).where(eq(dailyBankSettings.id, 1));
 }
 
@@ -384,7 +433,7 @@ export async function bankTick(db: Db, deps: PayDeps, payHeld: () => Promise<{ s
     const [part, potReady] = splitReady(f.readyGd, f.bankGd, f.potGd);
     const bankReady = Math.max(part, f.readyGd - potReady);
     await db.update(dailyBankSettings).set({ readyGd: bankReady, potReadyGd: potReady, potNeedGd: f.potGd, readyAt: now }).where(eq(dailyBankSettings.id, 1));
-    await alertIfShort(db, settings, f, deps, now);
+    await alertIfShort(db, settings, f, price, deps, now);
   }
 
   const shares = await payShares(db, deps, 20);

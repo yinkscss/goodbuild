@@ -2,6 +2,11 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Owner messages say how much to top up (31 Dec 2026, D285, branch `claude/owner-topup-alerts`)
+- `src/server/alerts/gas-topup.ts` (gas estimate and message), `fundingMessage`, `potGap` and `alertIfShort` in `daily-build/bank.ts`, the morning gas check in `held-sweep.ts`, the community group guard in `support/ticket.ts`. No migration, no new setting.
+- Checked read-only with live numbers on 31 Dec 2026, nothing sent. Telegram confirmed that the owner chat is private and that the bot can reach it.
+- **Not verified:** the new messages arriving in the real Telegram chat.
+
 ## A second reader for contracts that hold money (30 Dec 2026, D284, branch `claude/opus-contract-review`)
 - `src/server/agent/contract-review.ts` (question, answer, client, saved result), the step after the contract-test step in `runner.ts`, the warning in `deploy/service.ts`. The answer is saved in the build's call list, so a restarted build doesn't ask twice.
 - **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).

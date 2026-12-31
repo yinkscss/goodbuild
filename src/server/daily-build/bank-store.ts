@@ -105,7 +105,10 @@ export function potAimGd(days: number, ngnPerGd: number, s: Pick<DailySettings, 
 const POT_AWAY_DAYS = 7;
 
 /** What the pot needs if everyone who could be at Level 5 or higher that day builds in time (D267). */
-export async function potNeed(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<number> {
+export const potNeed = async (db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<number> => (await potPlan(db, gdDay, ngnPerGd, s)).gd;
+
+/** The same, with how many people that is. */
+export async function potPlan(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<{ gd: number; people: number }> {
   const days = sql<number>`coalesce(${dailyCompletions.levelDays}, ${dailyCompletions.streak})`;
   const near = db.select({ root: dailyCompletions.root }).from(dailyCompletions).groupBy(dailyCompletions.root).having(sql`max(${days}) >= ${POT_DAYS - 2}`);
   const rows = await db
@@ -119,14 +122,17 @@ export async function potNeed(db: Db, gdDay: string, ngnPerGd: number, s: Pick<D
     people.set(r.root, !p || r.gdDay > p.gdDay ? { gdDay: r.gdDay, days: r.days, best } : { ...p, best });
   }
   let gd = 0;
+  let count = 0;
   for (const p of people.values()) {
     const away = Math.round((Date.parse(gdDay) - Date.parse(p.gdDay)) / 86_400_000);
     if (away > POT_AWAY_DAYS) continue;
     // Still in a row, counting builds between now and then; after a miss, day 28 again.
     const on = away <= 2 ? p.days + Math.max(0, away) : p.best >= POT_DAYS ? POT_DAYS : 0;
-    gd += potAimGd(on, ngnPerGd, s);
+    const aim = potAimGd(on, ngnPerGd, s);
+    gd += aim;
+    if (aim > 0) count++;
   }
-  return gd;
+  return { gd, people: count };
 }
 
 /** The wallet's G$ between the bank and the pot: both in full, or both cut by the same part. */

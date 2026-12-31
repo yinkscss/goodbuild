@@ -1,6 +1,9 @@
 import "server-only";
 
+import { checkGasTopUp } from "@/server/alerts/gas-topup";
 import { getDb } from "@/server/db/client";
+import { deployGrantsEnabled } from "@/server/gas-grant/deploy-grant";
+import { gasGrantDeps } from "@/server/gas-grant/runtime";
 import { sendTelegram } from "@/server/support/ticket";
 
 import { loadRewardSigner, viemRewardChain } from "./payout";
@@ -37,6 +40,15 @@ export function startHeldPayoutSweep(): void {
       if (r.sharesPaid || r.paidBack) console.log(`[daily-build] bank ${r.bank?.gdDay ?? ""}: sent ${r.sharesPaid} share(s), paid back ${r.paidBack}`);
     } catch (error) {
       console.error("[daily-build] held payout sweep failed:", (error as Error).message);
+    }
+    // The gas wallet's own check (D285): apart from the bank, so neither can stop the other.
+    try {
+      const db = await getDb();
+      const gas = gasGrantDeps();
+      const { signer: gasSigner, chain } = gas;
+      if (gasSigner && (await deployGrantsEnabled(db))) await checkGasTopUp(db, { address: gasSigner.address, balance: () => chain.getBalance(gasSigner.address), maxFeePerGas: async () => (await chain.fees()).maxFeePerGas, send: gas.alert });
+    } catch (error) {
+      console.error("[alerts] morning gas check failed:", (error as Error).message);
     } finally {
       running = false;
     }

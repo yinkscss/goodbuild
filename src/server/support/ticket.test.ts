@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { SupportError, checkRate, deliverTicket, resetRateForTests, ticketSchema, ticketText } from "./ticket";
+import { SupportError, checkRate, deliverTicket, resetRateForTests, sendTelegram, ticketSchema, ticketText } from "./ticket";
 
 const ticket = { email: "ada@example.com", topic: "problem" as const, message: "My app won't publish, it spins forever." };
 const ok = () => new Response("{}", { status: 200 });
@@ -32,6 +32,15 @@ describe("support tickets", () => {
     const tg = calls.find((c) => c.url.includes("telegram"))!;
     expect(tg.body.parse_mode).toBeUndefined();
     expect(String(tg.body.text)).toContain("GB-TEST22");
+  });
+
+  it("never sends an owner message into a community group, even if the setting points there (D285)", async () => {
+    const fetcher = vi.fn(async (_url: string, _init: RequestInit) => ok());
+    const env = { TELEGRAM_BOT_TOKEN: "1:a", TELEGRAM_SUPPORT_CHAT_ID: "42", COMMUNITY_CHAT_IDS: "-1001, -1002" };
+    expect(await sendTelegram("wallet has 5 G$", env, fetcher as never)).toBe(true);
+    expect(JSON.parse(String(fetcher.mock.calls[0][1].body)).chat_id).toBe("42");
+    expect(await sendTelegram("wallet has 5 G$", { ...env, TELEGRAM_SUPPORT_CHAT_ID: "-1002" }, fetcher as never)).toBe(false);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
   it("still succeeds when one channel fails, and fails when both do", async () => {
