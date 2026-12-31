@@ -18,8 +18,8 @@ const NOON_MS = DAY_MS / 2;
 const LOOK_BACK_DAYS = 7;
 /** What sending one top-up costs the gas wallet itself. */
 const TRANSFER_GAS = BigInt(21_000);
-/** Just topped up and a few people have built since: not worth a message. Under this part of the target, it is. */
-const SHORT_UNDER = 0.8;
+/** Just topped up and a few people have built since: this little under the target isn't worth a message. */
+const SLACK_CELO = 2;
 
 export interface GasForecast {
   /** CELO one day needs, going by the busiest day of the last week. Rounded up to 0.1. */
@@ -48,15 +48,21 @@ export async function gasForecast(db: Db, now: Date, maxFeePerGas: bigint): Prom
   return { targetCelo: upTo01(Number(formatEther(busiest.total))), day: new Date(busiest.day * DAY_MS + NOON_MS), fees: busiest.fees };
 }
 
+/** The next 1:00 p.m. in Lagos. */
+const nextOpening = (now: Date) => new Date(Math.floor((now.getTime() - NOON_MS) / DAY_MS + 1) * DAY_MS + NOON_MS);
+
 export const gasToAdd = (f: GasForecast, balanceWei: bigint) => Math.max(0, upTo01(f.targetCelo - Number(formatEther(balanceWei))));
 
 /** One more sentence for the "low" and "out of CELO" alerts. Never throws: they still go out without it. */
 export async function gasAdvice(db: Db, balanceWei: bigint, maxFeePerGas: bigint, now: Date): Promise<string> {
   try {
     const f = await gasForecast(db, now, maxFeePerGas);
-    if (!f) return " No network fees were paid in the last 7 days, so there is no estimate of how much to add.";
+    const at = ` Checked at ${lagosTime(now)} on ${lagosDay(now)}, Nigeria time.`;
+    if (!f) return ` No network fees were paid in the last 7 days, so there is no estimate of how much to add.${at}`;
     const add = gasToAdd(f, balanceWei);
-    return add > 0 ? ` Add about ${celo(add)} (estimate, for a day as busy as the busiest of the last week).` : "";
+    if (add <= 0) return at;
+    const opensAt = nextOpening(now);
+    return ` Add about ${celo(add)} now, and before ${lagosTime(opensAt)} on ${lagosDay(opensAt)} at the latest. Target: ${celo(f.targetCelo)} (estimate, from the busiest day of the last week).${at}`;
   } catch (error) {
     console.error("[alerts] gas estimate failed:", (error as Error).message);
     return "";
@@ -83,11 +89,11 @@ export async function checkGasTopUp(
   now = new Date(),
   env: Env = process.env,
 ): Promise<boolean> {
-  const opensAt = new Date(Math.floor((now.getTime() - NOON_MS) / DAY_MS + 1) * DAY_MS + NOON_MS);
+  const opensAt = nextOpening(now);
   if (now.getTime() < opensAt.getTime() - ALERT_BEFORE_MS) return false;
   const [balanceWei, maxFeePerGas] = await Promise.all([deps.balance(), deps.maxFeePerGas()]);
   const f = await gasForecast(db, now, maxFeePerGas);
   // Nothing to go by: only the low line speaks, on the next top-up.
-  if (!f || Number(formatEther(balanceWei)) >= f.targetCelo * SHORT_UNDER) return false;
+  if (!f || gasToAdd(f, balanceWei) <= SLACK_CELO) return false;
   return alertWalletLow(db, { wallet: balanceWei < gasLowWei(env) ? "gas" : "gas_morning", low: true, message: gasTopUpMessage(deps.address, balanceWei, f, opensAt, now), send: deps.send, now });
 }

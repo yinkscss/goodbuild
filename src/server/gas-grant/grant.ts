@@ -337,7 +337,7 @@ async function claimAndSign(
   // The CELO the gas wallet spends: the amount itself (CELO grants only) plus the transfer's own fee.
   const cost = (token ? BigInt(0) : amount) + gasLimit * fees.maxFeePerGas;
   if (gasBalance < cost) {
-    await alertWalletLow(db, { wallet: "gas", low: true, message: async () => `GoodBuild: gas wallet out of CELO — ${formatEther(gasBalance)} left, so grants are paused. Top up ${signer.address}.${await gasAdvice(db, gasBalance, fees.maxFeePerGas, now)}`, send: deps.alert }).catch(() => {});
+    await alertWalletLow(db, { wallet: "gas", low: true, message: async () => `GoodBuild: gas wallet out of CELO — ${formatEther(gasBalance)} left, so people are not getting their network fees now. Top up ${signer.address}.${await gasAdvice(db, gasBalance, fees.maxFeePerGas, now)}`, send: deps.alert }).catch(() => {});
     throw new GasGrantError("Our network-fee fund is empty right now. Message us on Telegram and we’ll top it up.", "empty");
   }
   if (token && fundCoins < amount) {

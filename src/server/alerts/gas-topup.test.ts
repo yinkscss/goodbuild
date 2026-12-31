@@ -61,6 +61,7 @@ it("tells the owner the balance, target, estimated top-up, address, time and dea
 it("a part top-up is asked for the rest, and a wallet already low shares the low alert's 6 hours", async () => {
   await sent("2027-01-07T12:05:00Z", "40");
   expect(await checkGasWallet(db, ADDR, parseEther("0"), send, {}, new Date("2027-01-10T07:30:00Z"))).toBe(true);
+  // It already said everything the morning message would.
   expect(await check("0")).toBe(false);
   expect(await check("15.5", new Date("2027-01-10T09:00:00Z"))).toBe(true);
   expect(send.mock.lastCall![0]).toContain("Add about 24.5 CELO (estimate)");
@@ -70,10 +71,12 @@ it("stays quiet when there is enough, outside 9 a.m. to 1 p.m., and with nothing
   expect(await check("0")).toBe(false);
   await sent("2027-01-07T12:05:00Z", "40");
   expect(await check("40")).toBe(false);
-  expect(await check("36")).toBe(false); // topped up, and a few people have built since
+  expect(await check("38")).toBe(false); // topped up, and a few people have built since
   expect(await check("0", new Date("2027-01-10T07:59:00Z"))).toBe(false);
   expect(await check("0", new Date("2027-01-10T12:00:00Z"))).toBe(false);
   expect(send).not.toHaveBeenCalled();
+  // 37.9 of 40 would run out on a busy day.
+  expect(await check("37.9")).toBe(true);
 });
 
 it("a balance that can't be read is not an empty wallet", async () => {
@@ -88,7 +91,7 @@ it("the low alert says how much to add, or that there is no estimate, and still 
   expect(send.mock.lastCall![0]).toContain("no estimate of how much to add");
   await sent("2027-01-07T12:05:00Z", "40");
   await low(db, () => gasAdvice(db, parseEther("1"), FREE, MORNING), 6);
-  expect(send.mock.lastCall![0]).toBe(`GoodBuild: gas wallet low — 1 CELO left. Top up ${ADDR}. Add about 39 CELO (estimate, for a day as busy as the busiest of the last week).`);
+  expect(send.mock.lastCall![0]).toBe(`GoodBuild: gas wallet low — 1 CELO left. Top up ${ADDR}. Add about 39 CELO now, and before 1:00 p.m. on Sun 10 Jan at the latest. Target: 40 CELO (estimate, from the busiest day of the last week). Checked at 9:01 a.m. on Sun 10 Jan, Nigeria time.`);
   await low(db, () => gasAdvice({} as Db, parseEther("1"), FREE, MORNING), 12);
   expect(send.mock.lastCall![0]).toBe(`GoodBuild: gas wallet low — 1 CELO left. Top up ${ADDR}.`);
 });
