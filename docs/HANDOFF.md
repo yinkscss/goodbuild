@@ -5,6 +5,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 ## Rank 11–20 hackathon prize claims (1 Jan 2027, D287, branch `claude/hackathon-claims-20270101`)
 - Migration 0067 and `src/server/hackathon/prize-claims.ts`: exact final snapshot pinned and independently matched against production, immutable awards and idempotent requests, confirmed receipt reconciliation. No live awards created yet.
 - Owner-only page: `/hackathon/admin/prize-claims`. Opens requests manually, exports the ten awards, verifies a manually provided receipt. Claim card on `/home/hackathon` and its tabs, visible only to the winning account after opening.
+- Separate owner-only `/hackathon/admin/prize-batches` top-ten preparation: exact batch amounts, full rank 3 hold, live read-only daily reserve forecast, no signing or transfers. Existing daily wallet infrastructure lacks a shared cross-ledger nonce/reserve outbox; do not enable any send path until that migration is independently tested.
 - **Off by default.** Only open when owner is ready; no automatic sender, no payment operation. Configure `HACKATHON_PRIZE_PAYOUT_SENDER` with the explicitly approved public Celo address when reconciling.
 - **Not verified:** live claim requests, real receipts, production deployment, or funding. Local tests use synthetic accounts and fake Celo receipts. No production funds were moved.
 

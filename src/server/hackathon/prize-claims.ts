@@ -37,6 +37,31 @@ const sameSnapshot = (a: Snapshot, b: Snapshot) => a.totalEntries === b.totalEnt
 const validWallet = (s: string | null) => Boolean(s && isAddress(s,{strict:false}) && s.toLowerCase() !== zeroAddress);
 const allAwards = (db: Db) => db.select().from(hackathonPrizeAwards).where(eq(hackathonPrizeAwards.hackathon, EVENT)).orderBy(asc(hackathonPrizeAwards.rank));
 
+/** Read-only verification shared by claims and the admin batch preview. No payout or snapshot is saved here. */
+export async function verifiedPrizeRows(tx: Db, first: number, last: number, adminId: string, now: Date, expected = FINAL_PRIZE_SNAPSHOT) {
+  if (now < HACKATHON_CLOSE) throw new PrizeError("Voting is still open. Wait for the final results.");
+  const [lateEntries] = await tx.select({ n: sql<number>`count(*)::int` }).from(hackathonEntries).where(and(eq(hackathonEntries.hackathon, EVENT), gte(hackathonEntries.createdAt, HACKATHON_CLOSE)));
+  const [lateApprovals] = await tx.select({ n: sql<number>`count(*)::int` }).from(hackathonApprovals).innerJoin(hackathonEntries, eq(hackathonEntries.id, hackathonApprovals.entryId)).where(and(eq(hackathonEntries.hackathon, EVENT), gte(hackathonApprovals.createdAt, HACKATHON_CLOSE)));
+  if (lateEntries.n || lateApprovals.n) throw new PrizeError("There are records after the deadline. Review the final results before opening claims.");
+  const entries = await listEntries(tx);
+  if (!sameSnapshot(prizeSnapshot(entries), expected)) throw new PrizeError("The final results no longer match the verified snapshot. Claims stay closed.");
+  const ranked = allocateHackathonRewards(entries).filter(e => e.rank !== null && e.rank >= first && e.rank <= last);
+  if (ranked.length !== last-first+1) throw new PrizeError("The award list does not contain every expected winner.");
+  const rows = [];
+  const wallets = new Set<string>(), roots = new Set<string>();
+  for (const e of ranked) {
+    const [owner] = await tx.select({ id: users.id, wallet: users.wallet, root: users.goodidRoot, verified: users.verifiedAt, ageOk: users.ageOk, countryOk: users.countryOk, participant: hackathonParticipants.id, flowstate: hackathonParticipants.flowstate, votedAt: flowstateVoters.votedAt })
+      .from(hackathonEntries).innerJoin(users, eq(users.id, hackathonEntries.userId))
+      .leftJoin(hackathonParticipants, and(eq(hackathonParticipants.userId, users.id), eq(hackathonParticipants.hackathon, EVENT)))
+      .leftJoin(flowstateVoters, eq(flowstateVoters.userId, users.id)).where(eq(hackathonEntries.id, e.id));
+    if (!owner || !validWallet(owner.wallet) || !validWallet(owner.root) || !owner.verified || !owner.ageOk || !owner.countryOk || !owner.participant || (owner.flowstate !== "voted" && !owner.votedAt)) throw new PrizeError(`Rank ${e.rank} needs an identity or registration review.`);
+    const wallet = owner.wallet.toLowerCase(), root = owner.root!.toLowerCase();
+    if (wallets.has(wallet) || roots.has(root)) throw new PrizeError("A wallet or identity appears more than once. Claims stay closed.");
+    wallets.add(wallet); roots.add(root);
+    rows.push({ hackathon: EVENT, entryId: e.id, userId: owner.id, wallet, goodidRoot: root, rank: e.rank!, title: e.title, alias: e.alias, approvals: e.approvals, rankGd: e.baseGd, approvalRateGd: expected.rate, approvalGd: e.topupGd, totalGd: e.totalGd, snapshotHash: expected.hash, frozenAt: now, frozenBy: adminId });
+  }
+  return rows;
+}
 /** Explicit admin action. Never opens claims from a GET or from a timer. No money movement. */
 export async function freezePrizeAwards(db: Db, adminId: string, now = new Date(), expected = FINAL_PRIZE_SNAPSHOT) {
   if (now < HACKATHON_CLOSE) throw new PrizeError("Voting is still open. Wait for the final results.");
@@ -48,26 +73,7 @@ export async function freezePrizeAwards(db: Db, adminId: string, now = new Date(
       if (existing.length !== 10 || existing.some(a => a.snapshotHash !== expected.hash)) throw new PrizeError("The saved award list needs review.");
       return existing.map(adminView);
     }
-    const [lateEntries] = await tx.select({ n: sql<number>`count(*)::int` }).from(hackathonEntries).where(and(eq(hackathonEntries.hackathon, EVENT), gte(hackathonEntries.createdAt, HACKATHON_CLOSE)));
-    const [lateApprovals] = await tx.select({ n: sql<number>`count(*)::int` }).from(hackathonApprovals).innerJoin(hackathonEntries, eq(hackathonEntries.id, hackathonApprovals.entryId)).where(and(eq(hackathonEntries.hackathon, EVENT), gte(hackathonApprovals.createdAt, HACKATHON_CLOSE)));
-    if (lateEntries.n || lateApprovals.n) throw new PrizeError("There are records after the deadline. Review the final results before opening claims.");
-    const entries = await listEntries(tx);
-    if (!sameSnapshot(prizeSnapshot(entries), expected)) throw new PrizeError("The final results no longer match the verified snapshot. Claims stay closed.");
-    const ranked = allocateHackathonRewards(entries).filter(e => e.rank !== null && e.rank >= 11 && e.rank <= 20);
-    if (ranked.length !== 10) throw new PrizeError("The award list must contain exactly ten winners.");
-    const rows = [];
-    const wallets = new Set<string>(), roots = new Set<string>();
-    for (const e of ranked) {
-      const [owner] = await tx.select({ id: users.id, wallet: users.wallet, root: users.goodidRoot, verified: users.verifiedAt, ageOk: users.ageOk, countryOk: users.countryOk, participant: hackathonParticipants.id, flowstate: hackathonParticipants.flowstate, votedAt: flowstateVoters.votedAt })
-        .from(hackathonEntries).innerJoin(users, eq(users.id, hackathonEntries.userId))
-        .leftJoin(hackathonParticipants, and(eq(hackathonParticipants.userId, users.id), eq(hackathonParticipants.hackathon, EVENT)))
-        .leftJoin(flowstateVoters, eq(flowstateVoters.userId, users.id)).where(eq(hackathonEntries.id, e.id));
-      if (!owner || !validWallet(owner.wallet) || !validWallet(owner.root) || !owner.verified || !owner.ageOk || !owner.countryOk || !owner.participant || (owner.flowstate !== "voted" && !owner.votedAt)) throw new PrizeError(`Rank ${e.rank} needs an identity or registration review.`);
-      const wallet = owner.wallet.toLowerCase(), root = owner.root!.toLowerCase();
-      if (wallets.has(wallet) || roots.has(root)) throw new PrizeError("A wallet or identity appears more than once. Claims stay closed.");
-      wallets.add(wallet); roots.add(root);
-      rows.push({ hackathon: EVENT, entryId: e.id, userId: owner.id, wallet, goodidRoot: root, rank: e.rank!, title: e.title, alias: e.alias, approvals: e.approvals, rankGd: e.baseGd, approvalRateGd: expected.rate, approvalGd: e.topupGd, totalGd: e.totalGd, snapshotHash: expected.hash, frozenAt: now, frozenBy: adminId });
-    }
+    const rows = await verifiedPrizeRows(tx, 11, 20, adminId, now, expected);
     return (await tx.insert(hackathonPrizeAwards).values(rows).returning()).sort((a,b)=>a.rank-b.rank).map(adminView);
   });
 }

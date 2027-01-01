@@ -8,6 +8,7 @@ import { getDb, createTestDb, type Db } from "@/server/db/client";
 import { hackathonApprovals, hackathonEntries, hackathonParticipants, hackathonPrizeAwards } from "@/server/db/hackathon-schema";
 import { users } from "@/server/db/schema";
 import { listEntries } from "./community";
+import { batchForecast, previewPrizeBatches } from "./prize-batches";
 import { freezePrizeAwards, getOwnPrize, prizeAdminList, prizeClaimsCsv, prizeSnapshot, recordPrizeReceipt, requestPrize, verifyPrizeReceipt } from "./prize-claims";
 
 const now=new Date("2027-01-01T09:00:00Z"), before=new Date("2026-12-31T12:00:00Z");
@@ -129,5 +130,28 @@ describe("frozen rank prize claim requests",()=>{
     expect((await adminGet()).status).toBe(200);
     expect((await exportGet()).status).toBe(200);
     expect((await prizeAdminList(await getDb())).filter(a=>a.status==="requested")).toHaveLength(1);
+  });
+});
+
+describe("read-only batch preparation",()=>{
+  it("checks snapshot, all 20 identities and stages 1–5 and 6–10, holding rank 3 without writing claim rows",async()=>{
+    await fixture();
+    const expected=prizeSnapshot(await listEntries(db));
+    await expect(previewPrizeBatches(db,admin.id,now)).rejects.toThrow("verified snapshot");
+    const batches=await previewPrizeBatches(db,admin.id,now,expected);
+    expect(batches.map(b=>b.rows.map(a=>a.rank))).toEqual([[1,2,3,4,5],[6,7,8,9,10]]);
+    expect(batches[0].heldGd).toBe(batches[0].rows[2].totalGd);
+    expect(batches[0].rows[2].hold).toContain("4,600 G$");
+    expect(batches.flatMap(b=>b.rows).every(a=>a.identityVerified&&a.receiptStatus==="not_reconciled")).toBe(true);
+    expect(await prizeAdminList(db)).toEqual([]);
+    await db.update(users).set({goodidRoot:actors[0].goodidRoot}).where(eq(users.id,actors[20-1].id));
+    await expect(previewPrizeBatches(db,admin.id,now,expected)).rejects.toThrow("appears more than once");
+  });
+  it("protects daily obligations, charges full fee for each transfer, and rejects unavailable funding",()=>{
+    const funding={heldGd:1000,sharesGd:5000,bankGd:150000,potGd:4000,paybackGd:20000,walletGd:200000,walletCelo:5,addCelo:1} as import("@/server/daily-build/bank").BankFunding;
+    expect(batchForecast(funding,.1,400000,4,2)).toMatchObject({reserveGd:180000,freeGd:20000,topupGd:380000,conservativeTopupCelo:1.6,pendingNonceCount:2});
+    expect(batchForecast(null,.1,400000,4,2)).toBeNull();
+    expect(batchForecast(funding,null,400000,4,2)).toBeNull();
+    expect(batchForecast(funding,.1,400000,4,null)).toBeNull();
   });
 });
