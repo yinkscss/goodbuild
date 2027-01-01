@@ -119,7 +119,8 @@ export async function verifyPrizeReceipt(reader: ReceiptReader, hash: Hex, sende
     if (receipt.status !== "success" || receipt.transactionHash.toLowerCase() !== hash.toLowerCase()) throw new PrizeError("This Celo transaction has not succeeded.");
     const [head,block] = await Promise.all([reader.getBlockNumber(),reader.getBlock({blockNumber:receipt.blockNumber})]);
     if (head < receipt.blockNumber + BigInt(CONFIRMATIONS - 1) || block.hash !== receipt.blockHash) throw new PrizeError("Wait for 30 confirmations on Celo.");
-    const after = Math.max(Math.floor(a.requestedAt.getTime()/1000),Math.floor(HACKATHON_CLOSE.getTime()/1000));
+    // Block timestamps have whole-second precision. Never accept a block timestamp earlier than the exact request.
+    const after = Math.ceil(Math.max(a.requestedAt.getTime(),HACKATHON_CLOSE.getTime())/1000);
     if (block.timestamp < BigInt(after)) throw new PrizeError("This transfer predates the claim request.");
     const matches = receipt.logs.flatMap(log => {
       if (log.address.toLowerCase() !== GOODDOLLAR_MAINNET.toLowerCase() || log.logIndex === null || log.removed) return [];
