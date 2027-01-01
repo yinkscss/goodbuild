@@ -1,3 +1,7 @@
+# GoodBuild: rules for every AI agent
+
+**Read [CLAUDE.md](CLAUDE.md) now and follow all of it.** It is for every agent (Codex, Cursor and others), not only Claude. It is kept in one place so the copies can't disagree.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know
