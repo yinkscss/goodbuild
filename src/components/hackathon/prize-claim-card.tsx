@@ -13,16 +13,25 @@ function SignedPrizeClaim() {
   const [confirmed,setConfirmed]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
+  const [loadError,setLoadError]=useState("");
+  const [loadAttempt,setLoadAttempt]=useState(0);
   useEffect(()=>{
     let current=true;
     fetch("/api/hackathon/prize-claim",{cache:"no-store"}).then(async r=>{
       if (!current) return;
+      if (r.status===403) {
+        const data=await r.json().catch(()=>null);
+        if(current) setLoadError(typeof data?.message==="string"?data.message:"Your prize account needs review.");
+        return;
+      }
+      if (!r.ok) throw new Error("Prize check failed");
       const data=await r.json();
-      if (r.ok) setAward(data);
-      else if(r.status===403) setError(data.message ?? "Your prize account needs review.");
-    }).catch(()=>{});
+      if(current) setAward(data);
+    }).catch(()=>{
+      if(current) setLoadError("Could not check for your hackathon prize. Please try again.");
+    });
     return ()=>{current=false};
-  },[]);
+  },[loadAttempt]);
   async function claim() {
     if(!award || !confirmed || busy || award.status!=="available") return;
     setBusy(true);setError("");
@@ -33,7 +42,10 @@ function SignedPrizeClaim() {
       setAward(data);
     } catch(e) {setError(e instanceof Error?e.message:"Could not request your prize.");} finally{setBusy(false)}
   }
-  if(!award) return error ? <p role="alert" className="mt-4 rounded-block bg-surface p-4 text-sm text-danger">{error}</p> : null;
+  if(!award) return loadError ? <section className="mt-4 rounded-block bg-surface p-4">
+    <p role="alert" className="text-sm text-danger">{loadError}</p>
+    <button type="button" onClick={()=>{setLoadError("");setLoadAttempt(n=>n+1)}} className="mt-3 min-h-11 rounded-full bg-violet px-5 py-2 text-sm font-semibold text-white">Retry prize check</button>
+  </section> : null;
   return <section aria-labelledby="prize-claim-title" className="mb-5 rounded-card bg-surface p-5 shadow-card sm:p-7">
     <p className="eyebrow">Final hackathon award · Rank {award.rank}</p>
     <h2 id="prize-claim-title" className="display mt-2 text-[24px] font-bold">{award.title}</h2>

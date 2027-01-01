@@ -96,6 +96,19 @@ describe("frozen rank prize claim requests",()=>{
     await expect(db.update(hackathonPrizeAwards).set({requestedAt:new Date(+now+1000)}).where(eq(hackathonPrizeAwards.id,saved.id))).rejects.toThrow();
     await expect(db.delete(hackathonPrizeAwards).where(eq(hackathonPrizeAwards.id,saved.id))).rejects.toThrow();
   });
+  it("rejects a receipt from the rounded-down claim second in both the service and the database",async()=>{
+    const {awards}=await opened();const a=awards[0];
+    const requestedAt=new Date(+now+500);
+    await requestPrize(db,actors[10],actors[10].wallet,requestedAt);
+    const earlier=BigInt(Math.floor(+requestedAt/1000));
+    const matching={wallet:a.wallet,totalGd:a.totalGd,requestedAt};
+    await expect(verifyPrizeReceipt(readerFor(a,{timestamp:earlier}),hash,sender,matching)).rejects.toThrow("predates the claim request");
+    await expect(recordPrizeReceipt(db,admin.id,a.id,hash,readerFor(a,{timestamp:earlier}),sender)).rejects.toThrow("predates the claim request");
+    await expect(db.update(hackathonPrizeAwards).set({paidAt:new Date(+now),paidTxHash:hash,paidLogIndex:1,paidBy:admin.id}).where(eq(hackathonPrizeAwards.id,a.id))).rejects.toThrow();
+    expect((await getOwnPrize(db,actors[10]))?.status).toBe("requested");
+    const next=earlier+BigInt(1);
+    expect((await recordPrizeReceipt(db,admin.id,a.id,hash,readerFor(a,{timestamp:next}),sender)).paidAt).toBe(new Date(Number(next)*1000).toISOString());
+  });
   it("specifically verifies Celo token, sender, recipient, amount, post-request timestamp, confirmations, success and unique log",async()=>{
     const {awards}=await opened();const a=awards[0];
     await requestPrize(db,actors[10],actors[10].wallet,now);
