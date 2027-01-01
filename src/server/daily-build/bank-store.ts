@@ -5,7 +5,7 @@ import { gdDayKey } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { dailyBanks, dailyBankSettings, dailyCompletions, dailyRewards, type DailyBank, type DailyBankSettings } from "@/server/db/daily-build-schema";
 
-import { addDays, gdDayStartUtc, type DailySettings } from "./rules";
+import { addDays, gdDayStartUtc, nextLevelDays, type DailySettings } from "./rules";
 
 /**
  * The daily reward bank (D261): what it holds, which day it is for, and what every other payout must leave alone.
@@ -105,9 +105,14 @@ export function potAimGd(days: number, ngnPerGd: number, s: Pick<DailySettings, 
 const POT_AWAY_DAYS = 7;
 
 /** What the pot needs if everyone who could be at Level 5 or higher that day builds in time (D267). */
-export async function potNeed(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<number> {
+export const potNeed = async (db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">): Promise<number> => (await potPlan(db, gdDay, ngnPerGd, s)).gd;
+
+/** The same, with how many people that is. */
+export async function potPlan(db: Db, gdDay: string, ngnPerGd: number, s: Pick<DailySettings, "payoutMaxGd">, warning?: { firstOpenDay: string; grace: Set<string> }): Promise<{ gd: number; people: number }> {
+  // Funding keeps its original two-day projection. A morning warning can include tomorrow and the currently open build day.
+  const consecutiveDays = warning ? Math.max(0, Math.round((Date.parse(gdDay) - Date.parse(warning.firstOpenDay)) / 86_400_000) + 1) : 2;
   const days = sql<number>`coalesce(${dailyCompletions.levelDays}, ${dailyCompletions.streak})`;
-  const near = db.select({ root: dailyCompletions.root }).from(dailyCompletions).groupBy(dailyCompletions.root).having(sql`max(${days}) >= ${POT_DAYS - 2}`);
+  const near = db.select({ root: dailyCompletions.root }).from(dailyCompletions).groupBy(dailyCompletions.root).having(sql`max(${days}) >= ${POT_DAYS - consecutiveDays}`);
   const rows = await db
     .select({ root: dailyCompletions.root, gdDay: dailyCompletions.gdDay, days })
     .from(dailyCompletions)
@@ -119,14 +124,27 @@ export async function potNeed(db: Db, gdDay: string, ngnPerGd: number, s: Pick<D
     people.set(r.root, !p || r.gdDay > p.gdDay ? { gdDay: r.gdDay, days: r.days, best } : { ...p, best });
   }
   let gd = 0;
+  let count = 0;
   for (const p of people.values()) {
     const away = Math.round((Date.parse(gdDay) - Date.parse(p.gdDay)) / 86_400_000);
-    if (away > POT_AWAY_DAYS) continue;
-    // Still in a row, counting builds between now and then; after a miss, day 28 again.
-    const on = away <= 2 ? p.days + Math.max(0, away) : p.best >= POT_DAYS ? POT_DAYS : 0;
-    gd += potAimGd(on, ngnPerGd, s);
+    let on: number;
+    if (warning) {
+      // Replay the earliest still-open day using the same grace rule as real completions. Skipped grace days
+      // preserve a streak but don't add a build. Future open days can each add one actual completion.
+      const first = p.gdDay >= warning.firstOpenDay ? addDays(p.gdDay, 1) : warning.firstOpenDay;
+      const next = nextLevelDays({ gdDay: p.gdDay, streak: p.days, levelDays: p.days }, p.best >= POT_DAYS, first, warning.grace);
+      if (away > POT_AWAY_DAYS && next <= p.days) continue;
+      on = first > gdDay ? p.days : next + Math.round((Date.parse(gdDay) - Date.parse(first)) / 86_400_000);
+    } else {
+      if (away > POT_AWAY_DAYS) continue;
+      // Original funding projection, unchanged.
+      on = away <= 2 ? p.days + Math.max(0, away) : p.best >= POT_DAYS ? POT_DAYS : 0;
+    }
+    const aim = potAimGd(on, ngnPerGd, s);
+    gd += aim;
+    if (aim > 0) count++;
   }
-  return gd;
+  return { gd, people: count };
 }
 
 /** The wallet's G$ between the bank and the pot: both in full, or both cut by the same part. */

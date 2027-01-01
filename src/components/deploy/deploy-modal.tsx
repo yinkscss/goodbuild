@@ -230,13 +230,13 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
   const opcode = error.kind === "opcode";
   const refused = error.code === "upgrade_refused";
   const notReady = error.code === "upgradeable_not_ready";
-  const review = error.code === "needs_owner_review";
+  const review = error.code === "needs_owner_review" || error.code === "open_findings";
   const exploitTests = error.code === "exploit_tests_failed";
   const ownTests = error.code === "tests_failed";
   const atRisk = error.code === "money_at_risk";
   // Waiting on the network, not a failure: nothing was lost, and Try again is the whole fix.
   const waiting = error.kind === "not_saved" || error.kind === "timeout";
-  if (review) return <OwnerReview deploy={deploy} />;
+  if (review) return <OwnerReview deploy={deploy} onFix={onFix} />;
   if (error.kind === "uncertain") return <WaitingOnCelo deploy={deploy} chainId={chainId} />;
   const heading = refused
     ? "We can't upgrade this safely"
@@ -365,23 +365,36 @@ function ErrorCard({ deploy, onFix, chainId }: { deploy: Deploy; onFix: (prompt:
  * written for. Its general exploit tests passed; the owner must confirm they reviewed it before mainnet,
  * and the server records when they did. Nothing here calls the contract safe.
  */
-function OwnerReview({ deploy }: { deploy: Deploy }) {
+function OwnerReview({ deploy, onFix }: { deploy: Deploy; onFix: (prompt: string) => void }) {
   const { state } = deploy;
   const [checked, setChecked] = React.useState(false);
   const error = state.error!;
+  // D284: the second reader's report, which the builder can act on.
+  const reported = error.code === "open_findings";
   return (
     <div className="mt-5 rounded-block bg-warning/10 p-4" role="alert">
       <p className="text-sm font-semibold">Review this contract before it goes to Celo</p>
       <p className="mt-1 text-sm text-grey-600">{error.message}</p>
       {error.logs.length > 0 && (
         <>
-          <p className="mt-3 text-sm font-medium">Where it takes in money</p>
+          <p className="mt-3 text-sm font-medium">{reported ? "What was reported" : "Where it takes in money"}</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-5 text-sm text-grey-600">
             {error.logs.map((line) => (
-              <li key={line} className="break-words">{line}</li>
+              // A report starts with a sentence for the owner. The detail under it is for the builder.
+              <li key={line} className="break-words">{line.split("\n")[0]}</li>
             ))}
           </ul>
         </>
+      )}
+      {reported && (
+        <Button
+          variant="chipSelected"
+          size="chip"
+          className="mt-3"
+          onClick={() => onFix(`${DEPLOY_STOPPED_LEAD} because of a report that the contract could lose people's money:\n${error.logs.join("\n")}\nFollow the calls in the code. If it is real, fix the contract itself and add a test that fails on the old code. If it isn't, change nothing for it and say why in plain words.`)}
+        >
+          Ask the builder to fix it
+        </Button>
       )}
       <p className="mt-3 text-sm text-grey-600">Check who can take money out, and when, and that nobody else can change the rules. If anything is unclear, ask the builder to explain it before you deploy.</p>
       <label className="mt-3 flex cursor-pointer items-start gap-3 text-sm">

@@ -2,6 +2,29 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Rank 11–20 hackathon prize claims (1 Jan 2027, D287, branch `claude/hackathon-claims-20270101`)
+- Migration 0067 and `src/server/hackathon/prize-claims.ts`: exact final snapshot pinned and independently matched against production, immutable awards and idempotent requests, confirmed receipt reconciliation. No live awards created yet.
+- Owner-only page: `/hackathon/admin/prize-claims`. Opens requests manually, exports the ten awards, verifies a manually provided receipt. Claim card on `/home/hackathon` and its tabs, visible only to the winning account after opening.
+- Separate owner-only `/hackathon/admin/prize-batches` top-ten preparation: exact batch amounts, full rank 3 hold, live read-only daily reserve forecast, no signing or transfers. Existing daily wallet infrastructure lacks a shared cross-ledger nonce/reserve outbox; do not enable any send path until that migration is independently tested.
+- **Off by default.** Only open when owner is ready; no automatic sender, no payment operation. Configure `HACKATHON_PRIZE_PAYOUT_SENDER` with the explicitly approved public Celo address when reconciling.
+- **Not verified:** live claim requests, real receipts, production deployment, or funding. Local tests use synthetic accounts and fake Celo receipts. No production funds were moved.
+
+## Easier live app browsing (31 Dec 2026, D286, branch `claude/open-start-app-browser-20261231`)
+- `src/server/publish/directory.ts` classifies by the known template, searches and sorts all active public rows, returns only 18 cards. `published-apps.tsx` shares the view across Open stats and /apps, and makes the six-card landing section compact.
+- `/stats.json` stays complete; unpublished and disabled apps remain excluded. Unknown template IDs stay in Other apps. No private project ID or template identifier is sent into the cards.
+- Checked with the published-app directory, publication visibility and public stats unit tests. A local browser proof uses 2,796 synthetic, isolated PGlite fixture apps.
+- **Not verified:** deployed site, until CI passes and the owner approves the merge.
+
+## Owner messages say how much to top up (31 Dec 2026, D285, branch `claude/owner-topup-alerts`)
+- `src/server/alerts/gas-topup.ts` (gas estimate and message), `fundingMessage`, `potGap` and `alertIfShort` in `daily-build/bank.ts`, the morning gas check in `held-sweep.ts`, the community group guard in `support/ticket.ts`. No migration, no new setting.
+- Checked read-only with live numbers on 31 Dec 2026, nothing sent. Telegram confirmed that the owner chat is private and that the bot can reach it.
+- **Not verified:** the new messages arriving in the real Telegram chat.
+
+## A second reader for contracts that hold money (30 Dec 2026, D284, branch `claude/opus-contract-review`)
+- `src/server/agent/contract-review.ts` (question, answer, client, saved result), the step after the contract-test step in `runner.ts`, the warning in `deploy/service.ts`. The answer is saved in the build's call list, so a restarted build doesn't ask twice.
+- **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).
+- **Found on the way, not fixed:** `GoodStaking` loses the rewards that stream while nobody is staking. They stay in the contract for good. People's stakes are safe.
+
 ## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)
 - `game-rules.test.ts` only: "Medium and Hard answer within their time budgets" runs on a pretend clock. `chess.ts` is unchanged.
 - **Same weakness, not changed:** "Hard searches at least depth 8 inside its time budget" (four-in-a-row, same file) still times the real search. It reached exactly 8 in the run that failed.
@@ -24,6 +47,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Report: `.data/walk/latest/report.html`. Options are at the top of `scripts/walk.mjs`. In an agent's sandbox the browser can't start, so run it outside.
 - **Not verified:** what each report lists under "What this doesn't prove". Sharing and remix (`/s/[code]`) aren't walked yet.
 - Also fixed: the side menu's "28-day build" link in `app-shell.tsx` (React error 418 on every signed-in page). Don't read a runtime variable in a prebuilt part of a page.
+- **"The app didn't build" only on your own computer?** macOS deletes old temp files but leaves their folders, so `goodbuild-publish-runtime-*` in the temp folder can be half empty and is still used. `build.test.ts` fails the same way. Delete that folder. The walk uses its own temp folder, so it isn't affected.
 - **Out of date:** the scripted builder's tip jar (`demoModel`) writes its contract first, which the server now refuses for a first build, so the demo ends in "Your app isn't finished yet". The walk builds a plain website instead.
 
 ## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)

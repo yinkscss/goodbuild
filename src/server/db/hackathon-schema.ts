@@ -1,4 +1,5 @@
-import { bigint, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { bigint, check, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { users } from "./schema";
 
@@ -161,3 +162,38 @@ export const hackathonReferrals = pgTable(
   ],
 );
 
+
+/** Final rank 11–20 awards. Award fields are written once at the verified close; only request and receipt fields change. */
+export const hackathonPrizeAwards = pgTable("hackathon_prize_awards", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  hackathon: text("hackathon").notNull(),
+  entryId: uuid("entry_id").notNull().references(() => hackathonEntries.id, { onDelete: "restrict" }),
+  userId: uuid("user_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  wallet: text("wallet").notNull(),
+  goodidRoot: text("goodid_root").notNull(),
+  rank: integer("rank").notNull(),
+  title: text("title").notNull(),
+  alias: text("alias").notNull(),
+  approvals: integer("approvals").notNull(),
+  rankGd: integer("rank_gd").notNull(),
+  approvalRateGd: integer("approval_rate_gd").notNull(),
+  approvalGd: integer("approval_gd").notNull(),
+  totalGd: integer("total_gd").notNull(),
+  snapshotHash: text("snapshot_hash").notNull(),
+  frozenAt: timestamp("frozen_at", { withTimezone: true }).notNull(),
+  frozenBy: uuid("frozen_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  requestedAt: timestamp("requested_at", { withTimezone: true }),
+  paidAt: timestamp("paid_at", { withTimezone: true }),
+  paidTxHash: text("paid_tx_hash"),
+  paidLogIndex: integer("paid_log_index"),
+  paidBy: uuid("paid_by").references(() => users.id, { onDelete: "restrict" }),
+}, t => [
+  uniqueIndex("hackathon_prize_awards_rank_unique").on(t.hackathon, t.rank),
+  uniqueIndex("hackathon_prize_awards_entry_unique").on(t.hackathon, t.entryId),
+  uniqueIndex("hackathon_prize_awards_user_unique").on(t.hackathon, t.userId),
+  uniqueIndex("hackathon_prize_awards_root_unique").on(t.hackathon, t.goodidRoot),
+  uniqueIndex("hackathon_prize_awards_wallet_unique").on(t.hackathon, t.wallet),
+  uniqueIndex("hackathon_prize_awards_receipt_unique").on(t.paidTxHash, t.paidLogIndex),
+  check("hackathon_prize_awards_amount_check", sql`${t.rank} between 11 and 20 and ${t.rankGd}=16100 and ${t.approvals}>=0 and ${t.approvalRateGd}>=0 and ${t.approvalGd}=${t.approvals}*${t.approvalRateGd} and ${t.totalGd}=${t.rankGd}+${t.approvalGd}`),
+  check("hackathon_prize_awards_receipt_check", sql`(${t.paidAt} is null and ${t.paidTxHash} is null and ${t.paidLogIndex} is null and ${t.paidBy} is null) or (${t.requestedAt} is not null and ${t.paidAt} is not null and ${t.paidTxHash} is not null and ${t.paidLogIndex} is not null and ${t.paidLogIndex}>=0 and ${t.paidBy} is not null)`),
+]);

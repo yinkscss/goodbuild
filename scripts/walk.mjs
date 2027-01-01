@@ -93,7 +93,7 @@ const freePort = () =>
   });
 
 let server;
-let database;
+let runFolder;
 let log = "";
 function stop() {
   // The whole group: Next.js starts helpers of its own.
@@ -103,7 +103,7 @@ function stop() {
     /* already gone */
   }
   server = undefined;
-  if (database) rmSync(database, { recursive: true, force: true });
+  if (runFolder) rmSync(runFolder, { recursive: true, force: true });
   if (log) writeFileSync(path.join(out, "server.log"), log);
 }
 process.on("exit", stop);
@@ -114,7 +114,11 @@ const people = Object.fromEntries(screens.map((s) => [s, privateKeyToAccount(gen
 
 async function start() {
   const port = await freePort();
-  database = mkdtempSync(path.join(os.tmpdir(), "goodbuild-walk-"));
+  // Its own temp folder too. The computer deletes old files from the shared one but leaves their folders, and the server
+  // then takes the half-empty copy of the packages that built apps need for a whole one.
+  runFolder = mkdtempSync(path.join(os.tmpdir(), "goodbuild-walk-"));
+  const [database, temp] = ["db", "tmp"].map((name) => path.join(runFolder, name));
+  for (const folder of [database, temp]) mkdirSync(folder);
   // By default it hangs up on a quiet connection after 5 seconds, sometimes just as a step asks it something.
   server = spawn("node", [NEXT, "start", "-p", String(port), "--keepAliveTimeout", "300000"], {
     detached: true,
@@ -123,6 +127,7 @@ async function start() {
       APP_DOMAIN: `localhost:${port}`,
       PUBLISHED_APPS_DOMAIN: "localhost",
       PGLITE_DIR: database,
+      TMPDIR: temp,
       ALLOW_PGLITE: "true",
       SESSION_SECRET: createHash("sha256").update(String(Math.random())).digest("hex"),
       DAILY_BUILD: "on",

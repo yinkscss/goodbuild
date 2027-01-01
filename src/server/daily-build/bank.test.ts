@@ -338,7 +338,7 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     await tick(at(DAY, "08:01:00"));
     await tick(at(DAY, "09:00:00"));
     expect(alert).toHaveBeenCalledTimes(1);
-    expect((alert.mock.calls as unknown as string[][])[0][0]).toMatch(/Add 60,000 G\$ and \d+(\.\d)? CELO to 0x/);
+    expect((alert.mock.calls as unknown as string[][])[0][0]).toMatch(/Add 60,000 G\$\nAdd \d+(\.\d)? CELO for payout fees\nto 0x[0-9a-fA-F]{40}\n/);
     await tick(at(DAY, "10:02:00"));
     expect(alert).toHaveBeenCalledTimes(2);
     gd = BigInt(200_000) * E18;
@@ -347,7 +347,46 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
     expect(alert).toHaveBeenCalledTimes(2);
     const f = (await bankFunding(db, deps(at(DAY, "11:59:00")), at(DAY, "11:59:00")))!;
     expect(f).toMatchObject({ addGd: 0, addCelo: 0 });
-    expect(fundingMessage({ ...f, addGd: 5 }, "0xabc")).toContain("100,000 G$ for the bank");
+    expect(fundingMessage({ ...f, addGd: 5 }, { address: "0xabc", opensAt: at(DAY, "12:00:00"), now: at(DAY, "11:59:00") })).toContain("100,000 G$ for today's bank");
+  });
+
+  it("asks for one exact G$ amount: set aside, bank, friend rewards still owed, less what the wallet holds (D285)", async () => {
+    await start();
+    const waiting = await person();
+    const c = await build(waiting, at("2027-01-09", "12:30:00"), "2027-01-09");
+    await db.insert(dailyRewards).values({ idempotencyKey: `daily-reward:${waiting.root}:2027-01-09`, completionId: c.id, userId: waiting.id, root: waiting.root, gdDay: "2027-01-09", wallet: waiting.wallet, naira: 156, amountWei: (BigInt(1_000) * E18).toString(), ngnPerGd: String(PRICE), status: "skipped", error: "waiting_friends" });
+    const [inviter, friend] = [await person(), await person()];
+    const [r] = await db.insert(referrals).values({ referrerUserId: inviter.id, refereeUserId: friend.id, refereeRoot: friend.root }).returning();
+    await db.insert(ambassadorEarnings).values({ referralId: r.id, userId: inviter.id, root: friend.root });
+    gd = BigInt(40_000) * E18;
+    const now = at(DAY, "08:01:00");
+    const f = (await bankFunding(db, deps(now), now))!;
+    expect(f.sharesGd).toBe(1_000);
+    expect(f.paybackGd).toBeGreaterThan(0);
+    expect(f.addGd).toBe(1_000 + 100_000 + f.paybackGd - 40_000);
+    await tick(now);
+    const text = (alert.mock.calls as unknown as string[][])[0][0];
+    expect(text).toContain(`Add ${f.addGd.toLocaleString("en-US")} G$`);
+    expect(text).toContain("before 1:00 p.m. today (Sun 10 Jan, Nigeria time)");
+    expect(text).toContain("At 9:01 a.m. it had 40,000 G$");
+    expect(text).toContain("1,000 G$ set aside for 1 reward earned but not sent yet");
+    expect(text).toContain(`${f.paybackGd.toLocaleString("en-US")} G$ for older rewards still owed`);
+    expect(text).toContain(signer.address);
+    expect(text).not.toContain("Level 5");
+    // Half of it arrives: two hours later, only the rest is asked for.
+    gd += BigInt(30_000) * E18;
+    await tick(at(DAY, "10:02:00"));
+    expect((alert.mock.calls as unknown as string[][])[1][0]).toContain(`Add ${(f.addGd - 30_000).toLocaleString("en-US")} G$`);
+  });
+
+  it("tries again the next minute when Telegram didn't take the message", async () => {
+    await start();
+    gd = BigInt(0);
+    alert.mockResolvedValueOnce(false);
+    await tick(at(DAY, "08:01:00"));
+    await tick(at(DAY, "08:02:00"));
+    await tick(at(DAY, "08:03:00"));
+    expect(alert).toHaveBeenCalledTimes(2);
   });
 
   it("doesn't ask again for old rewards already sent today", async () => {
@@ -583,6 +622,122 @@ describe.each(testBackends())("the daily reward bank on $name", (backend) => {
       expect(first.fundedGd).toBeLessThan(NEED);
       // Nothing else may spend today's bank and pot, nor tomorrow's.
       expect(await setAside(db, "other", at(DAY, "12:11:00"))).toMatchObject({ gdWei: BigInt(NEED * 4) * E18 });
+    });
+
+    describe("telling the owner about Level 5 and up (D285)", () => {
+      const texts = () => (alert.mock.calls as unknown as string[][]).map((c) => c[0]);
+      const AIM = Math.floor(500 / PRICE);
+      const covered = () => void (gd = BigInt(500_000) * E18);
+
+      it("not set, wallet full, first builder reaches day 28 tomorrow: one message a morning, and no amount to add", async () => {
+        await start();
+        covered();
+        // Day 26 on 9 Jan is day 27 on 10 Jan and day 28 on 11 Jan.
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 26);
+        await tick(at(DAY, "08:01:00"));
+        await tick(at(DAY, "10:02:00"));
+        await tick(at(DAY, "11:59:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain(`GoodBuild: Level 5 and up is not set. 1 builder could be at Level 5 or higher on Mon 11 Jan and would need up to ${AIM.toLocaleString("en-US")} G$.`);
+        expect(texts()[0]).toContain("Set it before 1:00 p.m. on Mon 11 Jan.");
+        expect(texts()[0]).toContain("/hackathon/admin/reward-bank");
+        expect(texts()[0]).not.toMatch(/Add |top up/);
+      });
+
+      it("warns about day 25 reaching Level 5 tomorrow before yesterday's build day closes", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-08", "12:30:00"), "2027-01-08", 25);
+        await tick(at(DAY, "08:01:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain(`1 builder could be at Level 5 or higher on Mon 11 Jan and would need up to ${AIM.toLocaleString("en-US")} G$`);
+        // The advance warning must not inflate actual bank funding today.
+        expect((await bankFunding(db, deps(at(DAY, "08:01:00")), at(DAY, "08:01:00")))!.potGd).toBe(0);
+      });
+
+      it("includes a grace-protected streak in the warning without charging for a skipped day", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 27);
+        const now = at(DAY, "08:01:00");
+        await tick(now, { env: { ...ENV, DAILY_GRACE_DAYS: "2027-01-08" } });
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain(`1 builder could be at Level 5 or higher today (Sun 10 Jan) and would need up to ${AIM.toLocaleString("en-US")} G$`);
+        expect((await bankFunding(db, deps(now), now))!.potGd).toBe(0);
+      });
+
+      it("does not count a skipped grace day toward the next reward tier", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 32);
+        await tick(at(DAY, "08:01:00"), { env: { ...ENV, DAILY_GRACE_DAYS: "2027-01-08" } });
+        expect(texts()[0]).toContain(`would need up to ${AIM.toLocaleString("en-US")} G$`);
+        expect(texts()[0]).not.toContain(Math.floor(600 / PRICE).toLocaleString("en-US") + " G$");
+      });
+
+      it("does not predict a streak across a missed unprotected day", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-07", "12:30:00"), "2027-01-07", 27);
+        await tick(at(DAY, "08:01:00"), { env: { ...ENV, DAILY_GRACE_DAYS: "" } });
+        expect(texts()).toHaveLength(0);
+      });
+
+      it("a late settings-only notice cannot silence a real shortfall before the bank opens", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+        await tick(at(DAY, "10:30:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).not.toContain("Add ");
+        gd = BigInt(40_000) * E18;
+        await tick(at(DAY, "10:35:00"));
+        expect(texts()).toHaveLength(2);
+        expect(texts()[1]).toContain("Add 60,000 G$");
+        await tick(at(DAY, "11:59:00"));
+        expect(texts()).toHaveLength(2);
+      });
+
+      it("not set and G$ missing: one message, and the amount to add leaves Level 5 out", async () => {
+        await start();
+        gd = BigInt(40_000) * E18;
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+        await tick(at(DAY, "08:01:00"));
+        expect(texts()).toHaveLength(1);
+        expect(texts()[0]).toContain("Add 60,000 G$\n");
+        expect(texts()[0]).toContain("Level 5 and up is not set. 1 builder could be at Level 5 or higher today (Sun 10 Jan)");
+        expect(texts()[0]).toContain("not in the amount above");
+      });
+
+      it("set too low: says so, and only the amount that is set is in the total", async () => {
+        await startPot(100_000, 1_000);
+        gd = BigInt(40_000) * E18;
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+        await tick(at(DAY, "08:01:00"));
+        expect(texts()[0]).toContain("Add 61,000 G$\n");
+        expect(texts()[0]).toContain("- 1,000 G$ for Level 5 and up");
+        expect(texts()[0]).toContain("it is set to 1,000 G$, so each would get less");
+        expect(texts()[0]).toContain(`needs up to ${(AIM - 1_000).toLocaleString("en-US")} G$ more`);
+      });
+
+      it("set high enough: asks only for what the one builder needs, never the whole setting", async () => {
+        await startPot(100_000, 150_000);
+        gd = BigInt(40_000) * E18;
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 27);
+        await tick(at(DAY, "08:01:00"));
+        expect(texts()[0]).toContain(`Add ${(60_000 + AIM).toLocaleString("en-US")} G$\n`);
+        expect(texts()[0]).toContain(`- ${AIM.toLocaleString("en-US")} G$ for Level 5 and up`);
+        expect(texts()[0]).not.toContain("150,000");
+        expect(texts()[0]).not.toContain("not set");
+      });
+
+      it("wallet full and nobody near day 28: nothing is sent", async () => {
+        await start();
+        covered();
+        await build(await person(), at("2027-01-09", "12:30:00"), "2027-01-09", 25);
+        for (const t of ["08:01:00", "10:02:00", "11:59:00"]) await tick(at(DAY, t));
+        expect(alert).not.toHaveBeenCalled();
+      });
     });
 
     it("without a pot, day 28 and up stays Level 4 and shares the bank", async () => {

@@ -1,4 +1,5 @@
 import { HackathonRulesLink, HackathonTabs } from "@/components/hackathon/home-tabs";
+import { PrizeClaimCard } from "@/components/hackathon/prize-claim-card";
 import { styles } from "@/components/hackathon/styles";
 import { AppShell } from "@/components/home/app-shell";
 import "@/components/hackathon/hackathon.css";
@@ -17,7 +18,7 @@ export default function HackathonLayout({ children }: { children: React.ReactNod
         <HackathonRulesLink />
       </p>
       <HackathonTabs />
-      <div className={`${styles.page} hk-embed pt-8`}>{children}</div>
+      <div className={`${styles.page} hk-embed pt-8`}><PrizeClaimCard />{children}</div>
     </AppShell>
   );
 }

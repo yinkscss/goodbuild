@@ -13,7 +13,8 @@ import { walletAlerts } from "@/server/db/settings-schema";
 
 type Env = Record<string, string | undefined>;
 export const ALERT_EVERY_MS = 6 * 3_600_000;
-export type WalletName = "gas" | "rewards" | "ai_credits";
+/** `gas_morning` is the daily "enough for today?" check (D285), kept apart so it never silences a wallet that then runs low. */
+export type WalletName = "gas" | "gas_morning" | "level5_settings" | "rewards" | "ai_credits";
 /** Sends one message. A `false` (what `sendTelegram` returns when it could not deliver) or a throw counts as not sent. */
 export type SendAlert = (text: string) => Promise<boolean | void>;
 
@@ -56,13 +57,13 @@ export function rewardsLowMessage(address: Address, b: { celoWei: bigint; gdWei:
  * Alert the owner if the wallet is below its line, at most once per 6 hours. Never throws: an alert is never a reason
  * for a grant or payout to fail. Returns whether a message was sent.
  */
-export async function alertWalletLow(db: Db, input: { wallet: WalletName; low: boolean; message: string; send: SendAlert; now?: Date }): Promise<boolean> {
+export async function alertWalletLow(db: Db, input: { wallet: WalletName; low: boolean; message: string | (() => Promise<string>); send: SendAlert; now?: Date }): Promise<boolean> {
   if (!input.low) return false;
   try {
     if (!(await takeAlertSlot(db, input.wallet, input.now))) return false;
     let sent = false;
     try {
-      sent = (await input.send(input.message)) !== false;
+      sent = (await input.send(typeof input.message === "string" ? input.message : await input.message())) !== false;
     } catch (error) {
       console.error(`[alerts] ${input.wallet} wallet alert failed:`, error);
     }
@@ -75,8 +76,9 @@ export async function alertWalletLow(db: Db, input: { wallet: WalletName; low: b
   }
 }
 
-export const checkGasWallet = (db: Db, address: Address, balanceWei: bigint, send: SendAlert, env: Env = process.env, now?: Date) =>
-  alertWalletLow(db, { wallet: "gas", low: balanceWei < gasLowWei(env), message: gasLowMessage(address, balanceWei), send, now });
+/** `advice` adds how much to top up (D285). It is only worked out when a message really goes out. */
+export const checkGasWallet = (db: Db, address: Address, balanceWei: bigint, send: SendAlert, env: Env = process.env, now?: Date, advice?: () => Promise<string>) =>
+  alertWalletLow(db, { wallet: "gas", low: balanceWei < gasLowWei(env), message: async () => gasLowMessage(address, balanceWei) + ((await advice?.()) ?? ""), send, now });
 
 export const checkRewardsWallet = (db: Db, address: Address, b: { celoWei: bigint; gdWei: bigint }, send: SendAlert, env: Env = process.env, now?: Date) =>
   alertWalletLow(db, { wallet: "rewards", low: b.gdWei < rewardsLowGdWei(env) || b.celoWei < rewardsLowCeloWei(), message: rewardsLowMessage(address, b, env), send, now });

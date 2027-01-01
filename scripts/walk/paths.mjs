@@ -18,7 +18,7 @@ const BUILT = /This week's menu/;
 export const PUBLIC_PAGES = [
   ["/", /Say it/i],
   ["/templates", /Build your next idea from a template/i],
-  ["/apps", /Live apps, built with GoodBuild/i],
+  ["/apps", /Explore live apps/i],
   ["/showcase", /Shipped on Celo/i],
   ["/hackathon", /Build it/i],
   ["/hackathon/projects", /Built by people/i],
@@ -276,6 +276,8 @@ export const NOT_WALKED = {
   "/hackathon/admin": "Owner only.",
   "/hackathon/admin/ai-credits": "Owner only, and it spends G$.",
   "/hackathon/admin/follow-claims": "Owner only.",
+  "/hackathon/admin/prize-batches": "Owner only.",
+  "/hackathon/admin/prize-claims": "Owner only.",
   "/hackathon/admin/reward-bank": "Owner only, and it pays people.",
   "/home/referrals/admin": "Owner only, and it pays people.",
   "/p/[id]/preview": "The preview in its own tab; the same preview is checked inside the project.",

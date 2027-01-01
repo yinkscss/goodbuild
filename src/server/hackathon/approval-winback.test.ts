@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
-import { beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import { createTestDb, type Db } from "@/server/db/client";
 import { flowstateVoters, hackathonApprovals, hackathonParticipants } from "@/server/db/hackathon-schema";
@@ -13,7 +13,11 @@ import { approveEntry, saveEntry, saveParticipant } from "./community";
 let db: Db;
 beforeEach(async () => {
   db = await createTestDb();
+  // Exercise the advertised open phase, regardless of the actual day CI runs.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
 });
+afterEach(() => { vi.useRealTimers(); });
 const wallet = () => `0x${randomUUID().replaceAll("-", "").padEnd(40, "0")}` as `0x${string}`;
 const hash = () => `0x${randomUUID().replaceAll("-", "").padEnd(64, "0")}`;
 

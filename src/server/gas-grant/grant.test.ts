@@ -10,7 +10,8 @@ import { privateKeyToAccount } from "viem/accounts";
 import { createTestDb, type Db } from "@/server/db/client";
 import { users } from "@/server/db/schema";
 import { gasGrants } from "@/server/db/gas-grant-schema";
-import { appSettings } from "@/server/db/settings-schema";
+import { checkGasTopUp } from "@/server/alerts/gas-topup";
+import { appSettings, walletAlerts } from "@/server/db/settings-schema";
 import { ensureGas, GRANT_TARGET_WEI, GRANTS_PER_DAY, type GrantChain, type GrantDeps } from "./grant";
 import { sponsorPaymentFee } from "./payment-grant";
 
@@ -267,6 +268,22 @@ it("is off without a key, and says so when the gas wallet is empty", async () =>
   await expect(ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { alert }))).rejects.toMatchObject({ code: "empty" });
   expect(alert).toHaveBeenCalledOnce();
   expect(f.sent).toHaveLength(0);
+});
+
+it("an empty gas wallet at 6 a.m. tells the owner everything, and the 9 a.m. check doesn't repeat it (D285)", async () => {
+  const six = new Date("2027-01-10T05:00:00Z");
+  const u = await newUser();
+  await db.insert(gasGrants).values({ goodidRoot: "0xold", userId: u.id, wallet: u.wallet, reason: "deploy", planKey: "p", status: "confirmed", amountWei: String(BigInt(40) * BigInt(1e18)), createdAt: new Date("2027-01-08T12:10:00Z") });
+  const f = fakeChain({ gasBalance: BigInt(0) });
+  const alert = vi.fn(async (_t: string) => true);
+  await expect(ensureGas(db, await newUser(), NEED, "hackathon_vote", deps(f.chain, { alert, now: () => six }))).rejects.toMatchObject({ code: "empty" });
+  // The slot is stamped with the real clock, so set it to when this happened.
+  await db.update(walletAlerts).set({ lastAlertAt: six });
+  const text = alert.mock.calls[0][0];
+  for (const part of ["out of CELO", gasAccount.address, "Add about 40", "before 1:00 p.m. on Sun 10 Jan", "Target: 40", "estimate", "Checked at 6:00 a.m. on Sun 10 Jan"]) expect(text).toContain(part);
+  const nine = new Date("2027-01-10T08:01:00Z");
+  expect(await checkGasTopUp(db, { address: gasAccount.address, balance: async () => BigInt(0), maxFeePerGas: async () => BigInt(0), send: alert }, nine)).toBe(false);
+  expect(alert).toHaveBeenCalledOnce();
 });
 
 it("refuses when the fee is above what a grant can cover", async () => {

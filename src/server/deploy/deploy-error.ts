@@ -10,6 +10,8 @@ export type DeployErrorCode =
   | "money_at_risk"
   // GB-02: money-holding code outside the known vault/DAO shapes, and a mainnet record with no passed gate
   | "needs_owner_review"
+  // D284: the second reader reported a way to lose money and it is still open. The owner can go on after reading it.
+  | "open_findings"
   | "not_reviewed"
   | "gooddollar_missing"
   | "source_changed"
