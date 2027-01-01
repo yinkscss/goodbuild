@@ -1,0 +1,43 @@
+# Goes through the real app like a person, on a phone and a laptop (D282, scripts/walk).
+# Not a required check, and Deploy doesn't wait for it: it reports, it doesn't block.
+# It has no keys and an empty database of its own, so it can't reach production or spend anything.
+name: Walk
+
+on:
+  pull_request:
+
+concurrency:
+  group: walk-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  walk:
+    name: Walk the app
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Install the headless browser
+        run: node node_modules/playwright-core/cli.js install --with-deps chromium-headless-shell
+        timeout-minutes: 8
+      - name: Walk
+        run: pnpm walk
+      - name: Keep the pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: walk
+          path: .data/walk
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7

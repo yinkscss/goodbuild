@@ -46,7 +46,8 @@ async function create(): Promise<Db> {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_PGLITE !== "true") {
     throw new Error("DATABASE_URL is required in production.");
   }
-  const dir = path.join(process.cwd(), ".data", "pglite");
+  // PGLITE_DIR lets a check run on its own throwaway database (`pnpm walk`), next to the one `pnpm dev` keeps.
+  const dir = process.env.PGLITE_DIR || path.join(process.cwd(), ".data", "pglite");
   mkdirSync(dir, { recursive: true });
   const client = new PGlite(dir);
   const db = drizzlePglite(client, { schema });

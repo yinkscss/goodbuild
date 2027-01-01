@@ -28,6 +28,7 @@ pnpm install
 cp .env.example .env.local
 pnpm dev          # http://localhost:3000
 pnpm check        # lint, typecheck, tests, production build
+pnpm walk         # uses the built app like a person, on a phone and a laptop, and saves pictures (D282)
 pnpm smoke:auth   # end-to-end sign-in checks against a running server (BASE_URL)
 node scripts/demo-session.mjs --seed   # throwaway signed-in session with sample projects
 ```

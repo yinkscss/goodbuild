@@ -3281,6 +3281,17 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **It still fails when** the search wastes positions (no move ordering, no cutoffs, no narrowing at the root), ignores its budget, yields or checks the time less often, or gets a much smaller budget. Each was tried.
 - **Limit:** it can't notice each position becoming slower to work out, because that depends on the machine. Losing only the killer moves or the re-sorting between depths barely changes the count here, so it doesn't notice those either.
 
+### D282. `pnpm walk`: one command that uses the app like a person (29 Dec 2026)
+**Decided by:** owner ("Yes, build it", asked whether to build one command that opens the app, goes through the main user paths and saves screenshots as proof).
+- **Why:** passing tests and a page that answers 200 have both been called "done" while the screen was broken. The walk opens the real, production-built app on a phone (360 px) and a laptop, taps and types, and after each step checks the screen and what the server saved.
+- **What it walks:** the public pages, wrong turns (a missing page, signed out, an empty form), typing an idea and signing in with a stand-in wallet, building, previewing and publishing a plain website, the 28-day build page, home, credits, deployments, settings, referrals and the hackathon.
+- **Free and safe:** its own server, an empty database made for the run, no keys (names in the `.env` files are blanked), and the scripted builder. The stand-in wallet refuses everything but signing in. `pnpm walk --live` only opens the live site's public pages, signed out.
+- **It can't go out of date quietly:** `src/walk/feature-map.test.ts` fails when a page is neither walked nor listed with a reason in `scripts/walk/paths.mjs`.
+- **Not a required check yet.** It runs on every pull request as its own job ("Walk the app") and keeps the pictures for a week, but it doesn't block a merge or a deploy until it has proved steady.
+- **What it can't prove** is printed in every report: an app with a contract, changing a built app, email sign-in, real wallets, real AI builds, the GoodDollar face check, and anything that moves real money.
+- **It found a real fault on its first run:** the signed-in side menu was prebuilt without "28-day build" and served with it, because `DAILY_BUILD` isn't set when the page is built (the trap D205 warns about). React hit an error and redrew every signed-in page on each full load. The link is now read per request in `app-shell.tsx`.
+- **X post:** none, it is a tool for us, not something people see.
+
 ### D286. Live apps are a compact, searchable directory (31 Dec 2026)
 **Decided by:** owner, asking for the live apps on Open stats to be easier to scan, navigate, classify and sort.
 - **Why:** the public /apps page rendered 2,796 links in one huge page (7.34 MB of HTML when checked on 31 Dec). Open stats independently rendered the whole list as well.

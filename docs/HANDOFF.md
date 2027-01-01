@@ -42,6 +42,14 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - Tests: `test-strength.test.ts`, `test-strength-turn.test.ts`, `own-tests-gate.test.ts`.
 - **Not verified:** the new test guide and the extra pass with the live model, what the pass adds to a real build's time and cost, and the new message in a real browser session.
 
+## `pnpm walk` uses the app like a person (29 Dec 2026, D282, branch `claude/walk-check`)
+- `scripts/walk.mjs` (build, throwaway server, report), `scripts/walk/walker.mjs` (browser, stand-in wallet, the checks every step gets), `scripts/walk/paths.mjs` (the feature map: add a step here with a new screen), `src/walk/feature-map.test.ts` (fails when a page is missing from the map), `.github/workflows/walk.yml` (its own job, not required). `PGLITE_DIR` in `src/server/db/client.ts` lets it use its own database. No migration.
+- Report: `.data/walk/latest/report.html`. Options are at the top of `scripts/walk.mjs`. In an agent's sandbox the browser can't start, so run it outside.
+- **Not verified:** what each report lists under "What this doesn't prove". Sharing and remix (`/s/[code]`) aren't walked yet.
+- Also fixed: the side menu's "28-day build" link in `app-shell.tsx` (React error 418 on every signed-in page). Don't read a runtime variable in a prebuilt part of a page.
+- **"The app didn't build" only on your own computer?** macOS deletes old temp files but leaves their folders, so `goodbuild-publish-runtime-*` in the temp folder can be half empty and is still used. `build.test.ts` fails the same way. Delete that folder. The walk uses its own temp folder, so it isn't affected.
+- **Out of date:** the scripted builder's tip jar (`demoModel`) writes its contract first, which the server now refuses for a first build, so the demo ends in "Your app isn't finished yet". The walk builds a plain website instead.
+
 ## GoodCash members can sign in, switched off for now (29 Dec 2026, D279, branch `claude/goodcash-signin-3c63a3`)
 - One partner list in `src/lib/auth/partners.ts` (GoodDrops and GoodCash), read by `magic-auth.tsx`, `connect-modal.tsx`, `/api/auth/verify`, `service.ts` and the wallet labels. Tests: `magic-partners.test.tsx`, `partners.test.ts`. No migration.
 - **Next, in its own pull request: a new sign-in sheet for everyone, with no switch** (`connect-modal.tsx`): the ways in, then the partner's email, then the code. On phones it sits on the bottom edge and lifts above the keyboard. Look at every state at `/dev/preview?state=modal` (development only).

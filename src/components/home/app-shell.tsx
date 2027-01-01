@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 
 import { Logo } from "@/components/brand/logo";
 import { NetworkNotice } from "@/components/home/home-prompt";
@@ -27,6 +28,15 @@ async function CreditsHint() {
   const balanceMicro = await availableMicro(await getDb(), session.user.id, (await getCredits(session.user.id)).balanceMicro);
   if (balanceMicro === null) return null;
   return <span className="text-[11px] font-medium text-grey-600">{formatCreditsShort(balanceMicro)}</span>;
+}
+
+/**
+ * The 28-day build's link, only while it is on (D282). DAILY_BUILD isn't set when the page is built, so reading it in
+ * the page body left the link out of the prebuilt menu and put it in the live one, and React redrew every page.
+ */
+async function WhileDailyIsOn({ children }: { children: React.ReactNode }) {
+  await connection();
+  return dailyBuildEnabled() ? children : null;
 }
 
 async function SidebarRecent() {
@@ -61,9 +71,9 @@ export function AppShell({ active, newBuild, children, width = "max-w-[920px]" }
           )}
         </div>
         <nav aria-label="App" className="mt-7 space-y-0.5 text-sm">
-          {NAV.filter((item) => item.key !== "daily" || dailyBuildEnabled()).map((item) => {
+          {NAV.map((item) => {
             const current = item.key === active;
-            return (
+            const link = (
               <Link
                 key={item.key}
                 href={item.href}
@@ -77,6 +87,12 @@ export function AppShell({ active, newBuild, children, width = "max-w-[920px]" }
                   </Suspense>
                 )}
               </Link>
+            );
+            if (item.key !== "daily") return link;
+            return (
+              <Suspense key={item.key} fallback={link}>
+                <WhileDailyIsOn>{link}</WhileDailyIsOn>
+              </Suspense>
             );
           })}
         </nav>
