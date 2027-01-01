@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import type { Address } from "viem";
 
@@ -31,6 +31,9 @@ describe.each(testBackends())("hackathon referrals on $name", (backend) => {
   afterAll(async () => {
     await database?.close();
   });
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(NOW); });
+  afterEach(() => { vi.useRealTimers(); });
 
   const wallet = () => `0x${randomUUID().replaceAll("-", "").padEnd(40, "0").slice(0, 40)}`;
   const deps = (r: Address, ref?: unknown, env: Record<string, string | undefined> = {}, now = NOW) => ({ readRoot: async () => r, ref, env, now });

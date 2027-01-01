@@ -17,9 +17,12 @@ const entries = [
 const status = { max: 3, used: 0, entryIds: [], signedIn: false, verified: false, voted: false };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
   vi.stubGlobal("fetch", vi.fn(async (url: string) => new Response(JSON.stringify(String(url).includes("votes") ? status : entries))));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });

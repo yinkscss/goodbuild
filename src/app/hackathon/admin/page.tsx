@@ -82,6 +82,8 @@ function ReportView({ r }: { r: HackathonReport }) {
   return (
     <div className="mt-8 space-y-4">
       <div className="flex flex-wrap gap-3">
+        <a href="/hackathon/admin/prize-batches" className="inline-flex rounded-full bg-violet px-5 py-3 text-sm text-white">Top 10 payout preparation</a>
+        <a href="/hackathon/admin/prize-claims" className="inline-flex rounded-full bg-violet px-5 py-3 text-sm text-white">Ranks 11–20 prize claims</a>
         <a href="/api/hackathon/export" className="inline-flex rounded-full bg-ink px-5 py-3 text-sm text-white">Export all signup emails & progress (CSV)</a>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">

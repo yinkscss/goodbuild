@@ -354,3 +354,6 @@ It starts the `ai-credits` service, limits it to `deepseek-v4-flash` at prices t
 - **Low credits:** one Telegram message under 2 dollars, at most every 6 hours.
 - **A payment that never arrives as credits:** the page keeps it and "Check again" is safe to press. After an hour, send GoodDollar the transaction.
 - **Who sees the text:** each call, with the person's request and the app's code, goes to an independent seller on AntSeed instead of DeepSeek.
+
+### Hackathon rank 11–20 prize requests (D287)
+Migration 0067 creates the award table. Deployment does not open any claims. The owner opens requests explicitly at `/hackathon/admin/prize-claims` after reviewing the frozen final results (214,955 G$ including earned approval bonuses). Funding is separate. Before any manually approved payment, reconcile the wallet's transfer history; CSV is an award/request record, not a proof the wallet is funded or that an unrecorded payment never happened. Configure `HACKATHON_PRIZE_PAYOUT_SENDER` only with the owner's approved public Celo sender address. It is not a private key. Without it, receipt recording stays off. After the separate payment, verify its hash on the admin page; only an exact, confirmed G$ transfer to the known award wallet is accepted. This feature never signs or sends a transaction, and it does not draw from or modify the daily reward bank.
