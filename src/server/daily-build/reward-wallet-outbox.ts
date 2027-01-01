@@ -1,6 +1,6 @@
 import "server-only";
 
-import { and, eq, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, lt, sql } from "drizzle-orm";
 import { decodeEventLog, decodeFunctionData, isAddress, keccak256, parseAbi, parseAbiItem, parseTransaction, recoverTransactionAddress, zeroAddress, type Address, type Hex, type PublicClient } from "viem";
 import { CELO_MAINNET_ID, GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import type { Db } from "@/server/db/client";
@@ -14,7 +14,7 @@ const TRANSFER=parseAbiItem("event Transfer(address indexed from,address indexed
 const LAG_MS=20_000;
 type Source="day"|"bonus"|"payback"|"prize";
 type Row=typeof rewardWalletOutbox.$inferSelect;
-export type WalletIntent={intentKey:string;source:Source;sender:Address;recipient:Address;amountWei:bigint;maxFeeWei:bigint};
+export type WalletIntent={intentKey:string;source:Source;sender:Address;recipient:Address;amountWei:bigint;maxFeeWei:bigint;authorization?:{owner:Address;digest:string}};
 type Scope={sender:Address;chainId:number;nonce:number;recipient:Address;token:Address;amountWei:bigint;maxFeeWei:bigint};
 export type FundingSnapshot={chainId:number;pendingNonce:number;minedNonce:number;gdWei:bigint;celoWei:bigint;protectedGdWei:bigint;protectedCeloWei:bigint;readAt:Date};
 export type OutboxAdapter={
@@ -29,11 +29,11 @@ export type ReceiptProof={canonical:boolean;chainId:number;hash:Hex;sender:Addre
 const lower=(a:string)=>a.toLowerCase();
 const valid=(a:string)=>isAddress(a,{strict:false})&&lower(a)!==zeroAddress;
 const safeAmount=(n:bigint)=>n>BigInt(0)&&n.toString().length<=78;
-const enabled=()=>process.env.REWARD_WALLET_OUTBOX_ENABLED==="true";
+export const walletOutboxEnabled=()=>process.env.REWARD_WALLET_OUTBOX_ENABLED==="true";
 const getRow=async(db:Db,key:string)=>(await db.select().from(rewardWalletOutbox).where(eq(rewardWalletOutbox.intentKey,key)))[0];
 const publicRow=(r:Row)=>({id:r.id,intentKey:r.intentKey,source:r.source,nonce:r.nonce,hash:r.expectedHash,status:r.status});
 function matches(r:Row,i:WalletIntent){
-  return r.source===i.source&&r.sender===lower(i.sender)&&r.recipient===lower(i.recipient)&&r.token===lower(GOODDOLLAR_MAINNET)&&r.amountWei===i.amountWei.toString()&&r.maxFeeWei===i.maxFeeWei.toString();
+  return r.source===i.source&&r.sender===lower(i.sender)&&r.recipient===lower(i.recipient)&&r.token===lower(GOODDOLLAR_MAINNET)&&r.amountWei===i.amountWei.toString()&&r.maxFeeWei===i.maxFeeWei.toString()&&r.authorizedBy===(i.authorization?lower(i.authorization.owner):null)&&r.authorizationDigest===(i.authorization?.digest??null);
 }
 export async function inspectSignedTransfer(raw:Hex,s:Scope) {
   const tx=parseTransaction(raw);
@@ -50,6 +50,8 @@ export async function walletReservations(db:Db,sender:Address,now=new Date()){
     celoWei:pending.reduce((n,r)=>n+BigInt(r.maxFeeWei),BigInt(0)),
     highestNonce:rows.reduce((n,r)=>Math.max(n,r.nonce),-1),
     unresolved:rows.filter(r=>r.status!=="confirmed"),
+    recentGdWei:pending.filter(r=>r.status==="confirmed").reduce((n,r)=>n+BigInt(r.amountWei),BigInt(0)),
+    recentCeloWei:pending.filter(r=>r.status==="confirmed").reduce((n,r)=>n+BigInt(r.maxFeeWei),BigInt(0)),
   };
 }
 /**
@@ -58,8 +60,10 @@ export async function walletReservations(db:Db,sender:Address,now=new Date()){
  * audited server code. Feature flag alone is NOT a migration or authorization mechanism.
  */
 export async function prepareWalletIntent(db:Db,i:WalletIntent,adapter:OutboxAdapter,now=new Date()){
-  if(!enabled())throw Error("Reward wallet outbox is disabled");
+  if(!walletOutboxEnabled())throw Error("Reward wallet outbox is disabled");
   if(!i.intentKey||i.intentKey.length>240||!valid(i.sender)||!valid(i.recipient)||!safeAmount(i.amountWei)||!safeAmount(i.maxFeeWei))throw Error("Invalid wallet intent");
+  if(i.source==="prize"&&(!i.authorization||!valid(i.authorization.owner)||!/^([0-9a-f]{64})$/.test(i.authorization.digest)))throw Error("Explicit owner authorization required");
+  if(i.source!=="prize"&&i.authorization)throw Error("Unexpected authorization");
   return db.transaction(async raw=>{
     const tx=raw as unknown as Db;
     await tx.execute(LOCK);
@@ -85,7 +89,7 @@ export async function prepareWalletIntent(db:Db,i:WalletIntent,adapter:OutboxAda
     const signed=await adapter.prepareSigned(scope);
     await (adapter.inspectSigned??inspectSignedTransfer)(signed,scope);
     const hash=keccak256(signed);
-    const [row]=await tx.insert(rewardWalletOutbox).values({intentKey:i.intentKey,source:i.source,chainId:CELO_MAINNET_ID,sender:lower(i.sender),recipient:lower(i.recipient),token:lower(GOODDOLLAR_MAINNET),amountWei:i.amountWei.toString(),maxFeeWei:i.maxFeeWei.toString(),nonce,rawTx:lower(signed),expectedHash:lower(hash),createdAt:now,updatedAt:now}).returning();
+    const [row]=await tx.insert(rewardWalletOutbox).values({intentKey:i.intentKey,source:i.source,chainId:CELO_MAINNET_ID,sender:lower(i.sender),recipient:lower(i.recipient),token:lower(GOODDOLLAR_MAINNET),amountWei:i.amountWei.toString(),maxFeeWei:i.maxFeeWei.toString(),nonce,rawTx:lower(signed),expectedHash:lower(hash),authorizedBy:i.authorization?lower(i.authorization.owner):null,authorizationDigest:i.authorization?.digest??null,createdAt:now,updatedAt:now}).returning();
     return publicRow(row);
   });
 }
@@ -96,7 +100,7 @@ export async function inspectWalletQueue(db:Db,sender:Address,now=new Date()){
 }
 /** Records unknown/observed/review only, without creating a new spend or claiming success. */
 export async function noteWalletResult(db:Db,key:string,hash:Hex,status:"unknown"|"observed"|"review",reason?:string,now=new Date()){
-  if(!enabled())throw Error("Reward wallet outbox is disabled");
+  if(!walletOutboxEnabled())throw Error("Reward wallet outbox is disabled");
   return db.transaction(async raw=>{
     const tx=raw as unknown as Db;await tx.execute(LOCK);
     const row=await getRow(tx,key);
@@ -108,7 +112,7 @@ export async function noteWalletResult(db:Db,key:string,hash:Hex,status:"unknown
 }
 /** Accept a proof only from the future canonical receipt adapter. Never marks a mismatched transfer paid. */
 export async function confirmWalletReceipt(db:Db,key:string,proof:ReceiptProof,now=new Date()){
-  if(!enabled())throw Error("Reward wallet outbox is disabled");
+  if(!walletOutboxEnabled())throw Error("Reward wallet outbox is disabled");
   return db.transaction(async raw=>{
     const tx=raw as unknown as Db;await tx.execute(LOCK);
     const row=await getRow(tx,key);
@@ -143,4 +147,88 @@ export async function verifyOutboxReceipt(db:Db,key:string,reader:Pick<PublicCli
   });
   if(matches.length!==1||!Number.isInteger(matches[0])||matches[0]<0)throw Error("Receipt does not contain one exact transfer");
   return {canonical:true,chainId:CELO_MAINNET_ID,hash,sender:row.sender as Address,recipient:row.recipient as Address,token:row.token as Address,amountWei:BigInt(row.amountWei),logIndex:matches[0],confirmations:Number(confirmations),success:true,blockTime:new Date(Number(block.timestamp)*1000)};
+}
+
+/** Internal-only record retrieval for the caller's same database transaction. Never expose rawTx through a route. */
+export async function savedWalletTransfer(db:Db,key:string) {
+  const row=await getRow(db,key);
+  if(!row)throw Error("Missing durable wallet outbox row");
+  return {nonce:row.nonce,rawTx:row.rawTx as Hex,hash:row.expectedHash as Hex};
+}
+
+/** Reconcile the legacy entitlement mirror. Idempotent recovery after a crash between ledger and mirror commits.
+ * Only daily sources have a legacy reward row. Prize status remains in its own entitlement ledger.
+ */
+export async function syncLegacyRewardMirror(db:Db,key:string){
+  if(!walletOutboxEnabled())throw Error("Reward wallet outbox is disabled");
+  return db.transaction(async raw=>{
+    const tx=raw as unknown as Db;await tx.execute(LOCK);
+    const row=await getRow(tx,key);
+    if(!row||row.source==="prize")return;
+    const [legacy]=await tx.select().from(dailyRewards).where(eq(dailyRewards.idempotencyKey,key));
+    if(!legacy||legacy.nonce!==row.nonce||legacy.rawTx?.toLowerCase()!==row.rawTx||legacy.amountWei!==row.amountWei||legacy.wallet.toLowerCase()!==row.recipient)throw Error("Daily reward mirror missing or changed");
+    if(row.status==="confirmed")await tx.update(dailyRewards).set({status:"confirmed",confirmedAt:row.confirmedAt,txHash:row.expectedHash}).where(eq(dailyRewards.idempotencyKey,key));
+    else if(row.status==="review")await tx.update(dailyRewards).set({status:"needs_review",error:row.reviewReason??"outbox_review",txHash:row.expectedHash}).where(eq(dailyRewards.idempotencyKey,key));
+    else await tx.update(dailyRewards).set({txHash:row.expectedHash}).where(eq(dailyRewards.idempotencyKey,key));
+  });
+}
+type SendReader={receiptReader?:Pick<PublicClient,"getChainId"|"getTransactionReceipt"|"getBlockNumber"|"getBlock">;status:(hash:Hex)=>Promise<"success"|"reverted"|null>;broadcast:(raw:Hex)=>Promise<Hex>};
+/** Dispatch only an already durable intent. No new signing or business transfer creation. */
+export async function dispatchWalletIntent(db:Db,key:string,chain:SendReader,now=new Date()){
+  if(!walletOutboxEnabled()||!chain.receiptReader)throw Error("Wallet outbox dispatch is disabled or receipt reader unavailable");
+  const row=await getRow(db,key);
+  if(!row)throw Error("Unknown wallet intent");
+  const hash=row.expectedHash as Hex;
+  if(row.status==="confirmed"||row.status==="review"){await syncLegacyRewardMirror(db,key);return publicRow(row)}
+  const settle=async()=>{
+    const status=await chain.status(hash);
+    if(status==="reverted")return noteWalletResult(db,key,hash,"review","reverted",now);
+    if(status==="success"){
+      try{
+        const proof=await verifyOutboxReceipt(db,key,chain.receiptReader!);
+        return await confirmWalletReceipt(db,key,proof,now);
+      }catch(error){
+        const message=(error as Error).message;
+        if(/wrong celo network|one exact transfer|exact transfer|owner review/i.test(message))return noteWalletResult(db,key,hash,"review","canonical receipt mismatch",now);
+        return noteWalletResult(db,key,hash,"observed",undefined,now);
+      }
+    }
+    return null;
+  };
+  let result=await settle();
+  if(!result&&row.status!=="observed"){
+    try{
+      const actual=await chain.broadcast(row.rawTx as Hex);
+      if(lower(actual)!==lower(hash))result=await noteWalletResult(db,key,hash,"review","unexpected broadcast hash",now);
+    }catch(error){
+      if(/nonce too low/i.test(String(error)))result=await settle()??await noteWalletResult(db,key,hash,"review","nonce used by a different transaction",now);
+    }
+    result??=await settle()??await noteWalletResult(db,key,hash,"unknown",undefined,now);
+  }
+  result??=publicRow(row);
+  await syncLegacyRewardMirror(db,key);
+  return result;
+}
+/** Service sweep processes only previously prepared/authorized intents in nonce order. */
+export async function resendWalletOutbox(db:Db,chain:SendReader,opts:{now?:Date;limit?:number}={}){
+  if(!walletOutboxEnabled()||!chain.receiptReader)throw Error("Wallet outbox dispatch is disabled or receipt reader unavailable");
+  const now=opts.now??new Date();
+  const rows=await db.select({key:rewardWalletOutbox.intentKey,nonce:rewardWalletOutbox.nonce}).from(rewardWalletOutbox)
+    .where(and(inArray(rewardWalletOutbox.status,["signed","unknown","observed"]),lt(rewardWalletOutbox.updatedAt,new Date(+now-120000))))
+    .orderBy(asc(rewardWalletOutbox.nonce)).limit(opts.limit??100);
+  // Repair a legacy mirror if a previous worker disappeared after durable state commit.
+  const repairs=await db.select({key:rewardWalletOutbox.intentKey}).from(rewardWalletOutbox).innerJoin(dailyRewards,eq(dailyRewards.idempotencyKey,rewardWalletOutbox.intentKey)).where(sql`
+    (${rewardWalletOutbox.status}='confirmed' and ${dailyRewards.status}<>'confirmed') or
+    (${rewardWalletOutbox.status}='review' and ${dailyRewards.status}<>'needs_review')`).limit(opts.limit??100);
+  for(const repair of repairs)await syncLegacyRewardMirror(db,repair.key);
+  const result={checked:rows.length,settled:0,resent:0,failed:[] as {nonce:number;error:string}[]};
+  for(const row of rows){
+    try{
+      const next=await dispatchWalletIntent(db,row.key,chain,now);
+      if(next.status==="confirmed")result.settled++;
+      else if(next.status==="review")result.failed.push({nonce:row.nonce,error:"Owner review required"});
+      else if(next.status==="unknown")result.resent++;
+    }catch(error){result.failed.push({nonce:row.nonce,error:(error as Error).message.slice(0,200)})}
+  }
+  return result;
 }

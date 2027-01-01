@@ -5,11 +5,12 @@ import { migrate } from "drizzle-orm/postgres-js/migrator";
 import postgres from "postgres";
 import { eq } from "drizzle-orm";
 import { encodeAbiParameters, encodeEventTopics, parseAbiItem, type Address, type Hex } from "viem";
+import { backfillConfirmedWalletRows, walletCutoverReadiness } from "./reward-wallet-cutover";
 import { users } from "@/server/db/schema";
 import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { createTestDb, type Db } from "@/server/db/client";
 import { dailyRewards, rewardWalletOutbox } from "@/server/db/daily-build-schema";
-import { confirmWalletReceipt, inspectWalletQueue, noteWalletResult, prepareWalletIntent, walletReservations, verifyOutboxReceipt, type FundingSnapshot, type OutboxAdapter, type WalletIntent } from "./reward-wallet-outbox";
+import { confirmWalletReceipt, dispatchWalletIntent, inspectWalletQueue, noteWalletResult, prepareWalletIntent, walletReservations, verifyOutboxReceipt, type FundingSnapshot, type OutboxAdapter, type WalletIntent } from "./reward-wallet-outbox";
 
 const sender="0x0000000000000000000000000000000000000001" as Address;
 const recipient="0x0000000000000000000000000000000000000002" as Address;
@@ -17,7 +18,7 @@ const now=new Date("2027-01-01T10:30:00Z");
 const big=BigInt;
 let db:Db;
 let client:ReturnType<typeof postgres>|undefined;
-const fixture=(key:string,source:WalletIntent["source"]="prize",amount=big(100)):WalletIntent=>({intentKey:key,source,sender,recipient,amountWei:amount,maxFeeWei:big(5)});
+const fixture=(key:string,source:WalletIntent["source"]="prize",amount=big(100)):WalletIntent=>({intentKey:key,source,sender,recipient,amountWei:amount,maxFeeWei:big(5),...(source==="prize"?{authorization:{owner:sender,digest:"a".repeat(64)}}:{})});
 const fresh=(opts:Partial<FundingSnapshot>={}):FundingSnapshot=>({chainId:42220,pendingNonce:10,minedNonce:10,gdWei:big(1000),celoWei:big(60),protectedGdWei:big(250),protectedCeloWei:big(10),readAt:now,...opts});
 const adapter=(opts:Partial<FundingSnapshot>={}):OutboxAdapter=>{
   return {funding:async()=>fresh(opts),prepareSigned:vi.fn(async(s)=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex),inspectSigned:async()=>undefined};
@@ -90,6 +91,22 @@ describe("dormant durable wallet outbox primitive",()=>{
     await expect(db.delete(rewardWalletOutbox).where(eq(rewardWalletOutbox.id,row.id))).rejects.toThrow();
     expect((await db.select().from(rewardWalletOutbox).where(eq(rewardWalletOutbox.id,row.id)))[0].status).toBe("confirmed");
   });
+
+  it("dispatch retry broadcasts only identical saved bytes and never after review or confirmation",async()=>{
+    const [user]=await db.insert(users).values({wallet:recipient}).returning();
+    const row=(await db.select().from(rewardWalletOutbox).where(eq(rewardWalletOutbox.intentKey,"payback:a")))[0];
+    await db.insert(dailyRewards).values({idempotencyKey:row.intentKey,kind:"payback",userId:user.id,root:recipient,gdDay:"2026-12-31",wallet:recipient,naira:10,amountWei:row.amountWei,ngnPerGd:"0.15",status:"signed",nonce:row.nonce,rawTx:row.rawTx,txHash:row.expectedHash});
+    const broadcast=vi.fn(async()=>{throw Error("network timeout")});
+    const chain={status:async()=>null,broadcast,receiptReader:{} as never};
+    const first=await dispatchWalletIntent(db,row.intentKey,chain,now);
+    const second=await dispatchWalletIntent(db,row.intentKey,chain,now);
+    expect(first.status).toBe("unknown");expect(second.hash).toBe(first.hash);
+    expect(broadcast.mock.calls).toEqual([[row.rawTx],[row.rawTx]]);
+    const paid=(await db.select().from(rewardWalletOutbox).where(eq(rewardWalletOutbox.intentKey,"prize:1")))[0];
+    const result=await dispatchWalletIntent(db,paid.intentKey,chain,now);
+    expect(result.status).toBe("confirmed");
+    expect(broadcast).toHaveBeenCalledTimes(2);
+  });
   it("fails closed on nonce replacement or review and never creates a new signed transaction",async()=>{
     const row=(await db.select().from(rewardWalletOutbox).where(eq(rewardWalletOutbox.intentKey,"day:a")))[0];
     const a=adapter({pendingNonce:13,minedNonce:13});
@@ -99,11 +116,14 @@ describe("dormant durable wallet outbox primitive",()=>{
     expect(a.prepareSigned).not.toHaveBeenCalled();
   });
   it("refuses cutover if any signed legacy reward is absent from the common outbox",async()=>{
-    const [user]=await db.insert(users).values({wallet:recipient}).returning();
+    const [user]=await db.select().from(users).where(eq(users.wallet,recipient));
     await db.insert(dailyRewards).values({idempotencyKey:"legacy:missing",kind:"day",userId:user.id,root:recipient,gdDay:"2026-12-31",wallet:recipient,naira:100,amountWei:"100",ngnPerGd:"0.15",status:"signed",nonce:42,rawTx:"0xabcd"});
     const a=adapter();
     await expect(prepareWalletIntent(db,fixture("new:prize"),a,now)).rejects.toThrow("Legacy reward ledger");
     expect(a.prepareSigned).not.toHaveBeenCalled();
+    expect(await walletCutoverReadiness(db,sender)).toMatchObject({legacyRows:2,pending:2,invalid:1,ready:false});
+    expect(await backfillConfirmedWalletRows(db,sender,{} as never)).toMatchObject({ready:false});
+    await expect(backfillConfirmedWalletRows(db,sender,{} as never,{apply:true})).rejects.toThrow("staging");
   });
 
 });

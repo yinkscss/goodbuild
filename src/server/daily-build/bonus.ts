@@ -1,13 +1,12 @@
 import { getAddress, type Address } from "viem";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 
-import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { gdDayKey, type GoodIdentity } from "@/server/credits/free-grants";
 import type { Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
 
 import type { PayClaim } from "./bank-store";
-import { signGdTransfer } from "./payout";
+import { prepareDailyTransfer } from "./reward-wallet-bridge";
 import { dailySettings } from "./rules";
 import { checkRewardsLow, REWARDS_SWITCH, sendSigned, settingOn, walletShort, type PayDeps, type PayResult } from "./service";
 
@@ -93,9 +92,7 @@ export async function payKeyed(
     if (held) return { row: null, skipped: held };
     // No day limit over everyone (D220). A wallet that can't cover this waits (tried again on the next tap or sweep).
     if (await walletShort(deps, wei, t, input.claim)) return { row: null, skipped: "wallet_low" };
-    const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
-    const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
-    const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(user.wallet), amountWei: wei, nonce });
+    const {nonce,rawTx}=await prepareDailyTransfer(t,{key,source:kind==="payback"?"payback":"bonus",recipient:getAddress(user.wallet),amountWei:wei,claim:input.claim??"other",now:deps.now??new Date()},{signer:deps.signer,chain:deps.chain});
     const [row] = await t
       .insert(dailyRewards)
       .values({ idempotencyKey: key, completionId: null, kind, userId: user.id, root, gdDay, wallet: user.wallet.toLowerCase(), naira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx })

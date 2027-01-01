@@ -9,7 +9,6 @@ import { referencesIn, resolveArgs } from "@/lib/deploy/manifest";
 import { publishedAppsDomain } from "@/lib/published-host";
 import { newLevelAt, POT_DAYS } from "@/lib/streak-levels";
 
-import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { checkpoint, loadFiles, recordUsage } from "@/server/agent/store";
 import type { ModelClient } from "@/server/agent/model";
 import { typeCheck, typeCheckMode } from "@/server/agent/type-check";
@@ -38,7 +37,9 @@ import { contractHash, guardEdits, isContractFile } from "./source";
 import { DAILY_ABI, dailyContractAddress, predictDeploy, type Completion } from "./contract";
 import { masterFor, pointerDayCode, POINTER_DAY_GAS, POINTER_SETUP, type MasterEntry, type Masters } from "./pointer";
 import { checkRewardsWallet, type SendAlert } from "@/server/alerts/wallet-low";
-import { rewardFeeWei, signGdTransfer, type RewardChain, type RewardSigner } from "./payout";
+import { rewardFeeWei, type RewardChain, type RewardSigner } from "./payout";
+import { prepareDailyTransfer } from "./reward-wallet-bridge";
+import { dispatchWalletIntent, walletOutboxEnabled, walletReservations } from "./reward-wallet-outbox";
 import { growSettings, WAITING_FRIENDS, growGate } from "./grow";
 import { drawProduct, fallbackLine, questTarget, questTypeFor, QUEST_TYPE_LABEL, QUEST_TYPE_LINE, type QuestType } from "./quests";
 import { bonusOn, chainDay, dailyBuildEnabled, dailySettings, graceDays, inRewardWindow, liveStreak, nairaFor, nextLevelDays, nextProductDay, nextStreak, rewardWindow, streakSavedByGrace, topUpGd, type DailySettings } from "./rules";
@@ -803,7 +804,7 @@ export async function walletShort(deps: Pick<PayDeps, "signer" | "chain" | "now"
     const justSent = db ? await justSentWei(db, deps) : BigInt(0);
     const [b, fees, pending] = await Promise.all([deps.chain.balances(deps.signer.address), deps.chain.fees(), db ? unminedPayouts(db, deps) : { count: 0, gdWei: BigInt(0) }]);
     if (b.gdWei < wei + pending.gdWei + justSent + keep.gdWei) return true;
-    return b.celoWei < rewardFeeWei(fees) * BigInt(pending.count + 1) + fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(keep.payouts);
+    return b.celoWei < ("maxFeeWei" in pending && pending.maxFeeWei!==undefined ? pending.maxFeeWei : rewardFeeWei(fees)*BigInt(pending.count)) + rewardFeeWei(fees) + fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(keep.payouts);
   } catch (error) {
     console.warn("[daily-build] rewards balance unreadable, payout held:", (error as Error).message);
     return true;
@@ -816,7 +817,8 @@ export async function walletShort(deps: Pick<PayDeps, "signer" | "chain" | "now"
  * moments ago is counted as if the balance didn't show it yet. That only ever makes the next one wait a little.
  */
 export const BALANCE_LAG_MS = 20_000;
-export async function justSentWei(db: Db, deps: Pick<PayDeps, "chain">): Promise<bigint> {
+export async function justSentWei(db: Db, deps: Pick<PayDeps, "chain"> & Partial<Pick<PayDeps,"signer">>): Promise<bigint> {
+  if(walletOutboxEnabled()){if(!deps.signer)throw Error("Reward wallet address unavailable");return (await walletReservations(db,deps.signer.address)).recentGdWei;}
   if (!deps.chain.minedNonce) return BigInt(0); // test chains answer at once
   const rows = await db.select({ amountWei: dailyRewards.amountWei }).from(dailyRewards).where(and(eq(dailyRewards.status, "confirmed"), gt(dailyRewards.confirmedAt, new Date(Date.now() - BALANCE_LAG_MS))));
   return rows.reduce((sum, r) => sum + BigInt(r.amountWei), BigInt(0));
@@ -826,7 +828,8 @@ export async function justSentWei(db: Db, deps: Pick<PayDeps, "chain">): Promise
  * Signed payouts the chain hasn't mined: their nonce is at or past the wallet's mined count. Without that count
  * (an older chain adapter), every `signed` row counts, which only ever holds a payout back.
  */
-export async function unminedPayouts(db: Db, deps: Pick<PayDeps, "signer" | "chain">): Promise<{ count: number; gdWei: bigint }> {
+export async function unminedPayouts(db: Db, deps: Pick<PayDeps, "signer" | "chain">): Promise<{ count: number; gdWei: bigint; maxFeeWei?:bigint }> {
+  if(walletOutboxEnabled()){if(!deps.signer)throw Error("Reward wallet address unavailable");const r=await walletReservations(db,deps.signer.address);return {count:r.unresolved.length,gdWei:r.gdWei-r.recentGdWei,maxFeeWei:r.celoWei};}
   const mined = deps.signer && deps.chain.minedNonce ? await deps.chain.minedNonce(deps.signer.address) : null;
   const where = mined === null ? eq(dailyRewards.status, "signed") : and(eq(dailyRewards.status, "signed"), gte(dailyRewards.nonce, mined));
   const rows = await db.select({ amountWei: dailyRewards.amountWei }).from(dailyRewards).where(where);
@@ -903,9 +906,7 @@ export async function payDay(db: Db, completionId: string, deps: PayDeps): Promi
     const wei = BigInt(gd) * BigInt(10) ** BigInt(18);
     if (await walletShort(deps, wei, t, "held")) return skip("wallet_low", String(price));
     // The nonce: after anything this wallet already signed, and never below what the chain has seen.
-    const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
-    const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
-    const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
+    const {nonce,rawTx}=await prepareDailyTransfer(t,{key,source:"day",recipient:getAddress(c.wallet),amountWei:wei,claim:"held",now:deps.now??new Date()},{signer:deps.signer,chain:deps.chain});
     const values = { naira: naira + owedNaira, amountWei: wei.toString(), ngnPerGd: String(price), status: "signed", nonce, rawTx, error: null };
     // Carried in this same locked transaction, only now that the payout is signed: a held retry never uses them up.
     if (carried.length) await t.update(dailyRewards).set({ error: "stipend_paid" }).where(inArray(dailyRewards.id, carried));
@@ -965,9 +966,7 @@ async function payBankDay(db: Db, c: typeof dailyCompletions.$inferSelect, deps:
     const wei = BigInt(row.amountWei);
     if (wei <= BigInt(0) || !deps.signer || !(await settingOn(t, REWARDS_SWITCH))) return row;
     if (await walletShort(deps, wei, t, row.error === BANK_LATE ? "held" : "bank")) return row;
-    const [maxRow] = await t.select({ n: sql<number | null>`max(${dailyRewards.nonce})` }).from(dailyRewards);
-    const nonce = Math.max(await deps.chain.pendingNonce(deps.signer.address), (maxRow?.n ?? -1) + 1);
-    const rawTx = await signGdTransfer(deps.signer, deps.chain, { token: GOODDOLLAR_MAINNET, to: getAddress(c.wallet), amountWei: wei, nonce });
+    const {nonce,rawTx}=await prepareDailyTransfer(t,{key,source:"day",recipient:getAddress(c.wallet),amountWei:wei,claim:row.error===BANK_LATE?"held":"bank",now:deps.now??new Date()},{signer:deps.signer,chain:deps.chain});
     return (await t.update(dailyRewards).set({ status: "signed", nonce, rawTx, error: null }).where(eq(dailyRewards.id, row.id)).returning())[0];
   });
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
@@ -1034,6 +1033,10 @@ export async function sendSigned(db: Db, rewardId: string, deps: Pick<PayDeps, "
   const [row] = await db.select().from(dailyRewards).where(eq(dailyRewards.id, rewardId)).limit(1);
   if (!row?.rawTx) throw new DailyError("not_found", "No signed payout.");
   const amountGd = Number(BigInt(row.amountWei) / BigInt(10) ** BigInt(18));
+  if(walletOutboxEnabled()){
+    const sent=await dispatchWalletIntent(db,row.idempotencyKey,deps.chain);
+    return {status:sent.status==="confirmed"?"confirmed":sent.status==="review"?"needs_review":"signed",amountGd,txHash:sent.hash};
+  }
   let hash = row.txHash as Hex | null;
   try {
     hash = await deps.chain.broadcast(row.rawTx as Hex);

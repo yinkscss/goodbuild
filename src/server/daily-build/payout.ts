@@ -21,6 +21,8 @@ export interface RewardSigner {
 }
 
 export interface RewardChain {
+  /** Canonical read adapter for dormant shared-outbox reconciliation. */
+  receiptReader?: Pick<PublicClient,"getChainId"|"getTransactionReceipt"|"getBlockNumber"|"getBlock">;
   pendingNonce(address: Address): Promise<number>;
   /** How many of this wallet's transactions are mined (D241). Optional: without it every signed payout counts as unmined. */
   minedNonce?(address: Address): Promise<number>;
@@ -48,6 +50,7 @@ export function loadRewardSigner(path = process.env.REWARDS_WALLET_KEY_FILE || D
 
 export function viemRewardChain(client: PublicClient = createPublicClient({ chain: celo, transport: http(process.env.CELO_RPC_URL || undefined) }) as PublicClient): RewardChain {
   return {
+    receiptReader:client,
     pendingNonce: (address) => client.getTransactionCount({ address, blockTag: "pending" }),
     minedNonce: (address) => client.getTransactionCount({ address, blockTag: "latest" }),
     fees: async () => {
@@ -83,8 +86,8 @@ export const rewardMaxFee = (fees: { maxFeePerGas: bigint }) => (fees.maxFeePerG
 /** The most CELO a payout can cost in network fees. Celo refuses the transaction unless the wallet holds this (D225). */
 export const rewardFeeWei = (fees: { maxFeePerGas: bigint }) => REWARD_GAS_LIMIT * rewardMaxFee(fees);
 
-export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, input: { token: Address; to: Address; amountWei: bigint; nonce: number }): Promise<Hex> {
-  const fees = await chain.fees();
+export async function signGdTransfer(signer: RewardSigner, chain: RewardChain, input: { token: Address; to: Address; amountWei: bigint; nonce: number; fees?: {maxFeePerGas: bigint; maxPriorityFeePerGas: bigint} }): Promise<Hex> {
+  const fees = input.fees ?? await chain.fees();
   return signer.signTransaction({
     type: "eip1559",
     chainId: celo.id,

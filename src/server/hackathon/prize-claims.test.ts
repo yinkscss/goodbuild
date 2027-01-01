@@ -9,6 +9,9 @@ import { hackathonApprovals, hackathonEntries, hackathonParticipants, hackathonP
 import { users } from "@/server/db/schema";
 import { listEntries } from "./community";
 import { batchForecast, previewPrizeBatches } from "./prize-batches";
+import { ownerBatchReview, prepareOwnerPrizeBatch } from "./prize-batch-owner";
+import { rewardWalletOutbox } from "@/server/db/daily-build-schema";
+import { POST as ownerBatchPost } from "@/app/api/hackathon/prize-batch-owner/route";
 import { freezePrizeAwards, getOwnPrize, prizeAdminList, prizeClaimsCsv, prizeSnapshot, recordPrizeReceipt, requestPrize, verifyPrizeReceipt } from "./prize-claims";
 
 const now=new Date("2027-01-01T09:00:00Z"), before=new Date("2026-12-31T12:00:00Z");
@@ -154,4 +157,48 @@ describe("read-only batch preparation",()=>{
     expect(batchForecast(funding,null,400000,4,2)).toBeNull();
     expect(batchForecast(funding,.1,400000,4,null)).toBeNull();
   });
+});
+
+describe("staging-only owner batch preparation",()=>{
+  it("requires exact owner preview, preserves rank 3 hold, prepares only durable exact award values and does not dispatch",async()=>{
+    await fixture();const expected=prizeSnapshot(await listEntries(db));
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_WALLET",admin.wallet);
+    vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","true");
+    vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","true");
+    try{
+      const preview=await ownerBatchReview(db,admin,1,now,expected);
+      expect(preview.rows.map(r=>r.rank)).toEqual([1,2,4,5]);
+      const deps={sender,maxFeeWei:BigInt(100),adapter:{funding:async()=>({chainId:42220,pendingNonce:0,minedNonce:0,gdWei:parseEther("1000000"),celoWei:BigInt(10000),protectedGdWei:parseEther("50000"),protectedCeloWei:BigInt(1000),readAt:now}),prepareSigned:vi.fn(async(s:{nonce:number})=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex),inspectSigned:async()=>undefined}};
+      await expect(prepareOwnerPrizeBatch(db,actors[0],{choice:1,digest:preview.digest,confirm:true},deps,now,expected)).rejects.toThrow("owner authorization");
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:1,digest:"0".repeat(64),confirm:true},deps,now,expected)).rejects.toThrow("preview changed");
+      const second=await ownerBatchReview(db,admin,2,now,expected);
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:2,digest:second.digest,confirm:true},deps,now,expected)).rejects.toThrow("Batch 1");
+      const held=await ownerBatchReview(db,admin,3,now,expected);
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:3,digest:held.digest,confirm:true},deps,now,expected)).rejects.toThrow("Rank 3");
+        const saved=await prepareOwnerPrizeBatch(db,admin,{choice:1,digest:preview.digest,confirm:true},deps,now,expected);
+        expect(saved).toHaveLength(4);
+        const rows=await db.select().from(rewardWalletOutbox);
+        expect(rows.map(r=>r.intentKey).sort()).toEqual(preview.rows.map(r=>`hackathon-prize:${HACKATHON.id}:rank:${r.rank}`).sort());
+        expect(rows.reduce((n,r)=>n+BigInt(r.amountWei),BigInt(0))).toBe(parseEther(String(preview.grossGd)));
+        expect(rows.every(r=>r.authorizationDigest===preview.digest&&r.authorizedBy===admin.wallet.toLowerCase())).toBe(true);
+      auth.user=admin;
+      const request=new Request("http://test/api/hackathon/prize-batch-owner",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({choice:1,digest:preview.digest,confirm:true})});
+      expect((await ownerBatchPost(request)).status).toBe(503);
+    }finally{vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","false");vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","false")}
+  });
+  it("rolls back every prepared intent when the full owner batch cannot preserve the daily reserve",async()=>{
+    await fixture();const expected=prizeSnapshot(await listEntries(db));
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_WALLET",admin.wallet);
+    vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","true");
+    vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","true");
+    try{
+      const preview=await ownerBatchReview(db,admin,1,now,expected);
+      const fake=vi.fn(async(s:{nonce:number})=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex);
+      const deps={sender,maxFeeWei:BigInt(100),adapter:{funding:async()=>({chainId:42220,pendingNonce:0,minedNonce:0,gdWei:parseEther(String(preview.rows[0].totalGd+50000)),celoWei:BigInt(10000),protectedGdWei:parseEther("50000"),protectedCeloWei:BigInt(1000),readAt:now}),prepareSigned:fake,inspectSigned:async()=>undefined}};
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:1,digest:preview.digest,confirm:true},deps,now,expected)).rejects.toThrow("Insufficient");
+      expect(fake).toHaveBeenCalledTimes(1);
+      expect(await db.select().from(rewardWalletOutbox)).toHaveLength(0);
+    }finally{vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","false");vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","false")}
+  });
+
 });

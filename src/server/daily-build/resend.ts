@@ -12,6 +12,7 @@ import type { Db } from "@/server/db/client";
 import { dailyRewards } from "@/server/db/daily-build-schema";
 
 import type { RewardChain } from "./payout";
+import { resendWalletOutbox, walletOutboxEnabled } from "./reward-wallet-outbox";
 
 /** A payout younger than this is still being sent by the request that signed it. */
 export const RESEND_AFTER_MS = 2 * 60 * 1000;
@@ -22,7 +23,8 @@ const ALREADY = /already known|known transaction|nonce too low|already imported/
 export type ResendFailure = { nonce: number | null; error: string; rawTx?: Hex };
 export type ResendResult = { checked: number; settled: number; resent: number; failed: ResendFailure[] };
 
-export async function resendStuckPayouts(db: Db, chain: Pick<RewardChain, "broadcast" | "status">, opts: { now?: Date; limit?: number } = {}): Promise<ResendResult> {
+export async function resendStuckPayouts(db: Db, chain: Pick<RewardChain, "broadcast" | "status" | "receiptReader">, opts: { now?: Date; limit?: number } = {}): Promise<ResendResult> {
+  if(walletOutboxEnabled())return resendWalletOutbox(db,chain,opts);
   const cutoff = new Date((opts.now ?? new Date()).getTime() - RESEND_AFTER_MS);
   const rows = await db
     .select()
