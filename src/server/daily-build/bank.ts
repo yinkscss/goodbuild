@@ -43,6 +43,7 @@ import {
 import { payKeyed } from "./bonus";
 import { growGate, WAITING_FRIENDS } from "./grow";
 import { rewardFeeWei } from "./payout";
+import { walletOutboxEnabled } from "./reward-wallet-outbox";
 import { addDays, dailySettings, graceDays, type DailySettings } from "./rules";
 import { justSentWei, OWED_REASONS, payDay, unminedPayouts, type PayDeps } from "./service";
 
@@ -137,7 +138,7 @@ export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain"
   const perPay = price > 0 && debt.payments > 0 ? debt.naira / debt.payments / price : 0;
   const payouts = held.people + shares.count + builders + (perPay > 0 ? Math.ceil(paybackGd / perPay) : 0);
   // Every payout's own fee, plus the larger amount Celo wants to see in the wallet for the last one.
-  const celoWei = fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(payouts) + rewardFeeWei(fees);
+  const celoWei = fees.maxFeePerGas * TYPICAL_PAYOUT_GAS * BigInt(payouts) + rewardFeeWei(fees) + (pending.maxFeeWei??ZERO);
   const addCeloWei = celoWei > b.celoWei ? celoWei - b.celoWei : ZERO;
   return {
     bankDay,
@@ -163,11 +164,13 @@ export async function bankFunding(db: Db, deps: Pick<PayDeps, "signer" | "chain"
 
 /** Open today's bank, or let an open one grow to what has been added since. It never goes down. */
 async function openOrGrow(db: Db, settings: DailyBankSettings, today: string, deps: PayDeps, now: Date): Promise<DailyBank | null> {
-  const f = await bankFunding(db, deps, now);
-  if (!f) return bankFor(db, today);
+  const initialFunding=walletOutboxEnabled()?null:await bankFunding(db,deps,now);
+  if(!walletOutboxEnabled()&&!initialFunding)return bankFor(db,today);
   return db.transaction(async (raw) => {
     const t = raw as unknown as Db;
     await lock(t);
+    const f=walletOutboxEnabled()?await bankFunding(t,deps,now):initialFunding;
+    if(!f)return bankFor(t,today);
     const bank = await bankFor(t, today);
     if (bank?.state === "split") return bank;
     if (!bank) {

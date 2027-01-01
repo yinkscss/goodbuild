@@ -6,9 +6,13 @@ import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
 import { HACKATHON } from "@/lib/hackathon-events";
 import { getDb, createTestDb, type Db } from "@/server/db/client";
 import { hackathonApprovals, hackathonEntries, hackathonParticipants, hackathonPrizeAwards } from "@/server/db/hackathon-schema";
-import { users } from "@/server/db/schema";
+import { sessions, users } from "@/server/db/schema";
 import { listEntries } from "./community";
 import { batchForecast, previewPrizeBatches } from "./prize-batches";
+import { ownerBatchReview, prepareOwnerPrizeBatch } from "./prize-batch-owner";
+import { makePrizeOwnerHandlers } from "./prize-owner-http";
+import { rewardWalletOutbox } from "@/server/db/daily-build-schema";
+import { POST as ownerBatchPost } from "@/app/api/hackathon/prize-batch-owner/route";
 import { freezePrizeAwards, getOwnPrize, prizeAdminList, prizeClaimsCsv, prizeSnapshot, recordPrizeReceipt, requestPrize, verifyPrizeReceipt } from "./prize-claims";
 
 const now=new Date("2027-01-01T09:00:00Z"), before=new Date("2026-12-31T12:00:00Z");
@@ -153,5 +157,90 @@ describe("read-only batch preparation",()=>{
     expect(batchForecast(null,.1,400000,4,2)).toBeNull();
     expect(batchForecast(funding,null,400000,4,2)).toBeNull();
     expect(batchForecast(funding,.1,400000,4,null)).toBeNull();
+  });
+});
+
+describe("staging-only owner batch preparation",()=>{
+  it("requires exact owner preview, preserves rank 3 hold, prepares only durable exact award values and does not dispatch",async()=>{
+    await fixture();const expected=prizeSnapshot(await listEntries(db));
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_WALLET",admin.wallet);
+    vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","true");
+    vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","true");
+    try{
+      const preview=await ownerBatchReview(db,admin,1,now,expected);
+      expect(preview.rows.map(r=>r.rank)).toEqual([1,2,4,5]);
+      const deps={sender,maxFeeWei:BigInt(100),adapter:{funding:async()=>({chainId:42220,pendingNonce:0,minedNonce:0,gdWei:parseEther("1000000"),celoWei:BigInt(10000),protectedGdWei:parseEther("50000"),protectedCeloWei:BigInt(1000),readAt:now}),prepareSigned:vi.fn(async(s:{nonce:number})=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex),inspectSigned:async()=>undefined}};
+      await expect(prepareOwnerPrizeBatch(db,actors[0],{choice:1,digest:preview.digest,confirm:true},deps,now,expected)).rejects.toThrow("owner authorization");
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:1,digest:"0".repeat(64),confirm:true},deps,now,expected)).rejects.toThrow("preview changed");
+      const second=await ownerBatchReview(db,admin,2,now,expected);
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:2,digest:second.digest,confirm:true},deps,now,expected)).rejects.toThrow("Batch 1");
+      const held=await ownerBatchReview(db,admin,3,now,expected);
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:3,digest:held.digest,confirm:true},deps,now,expected)).rejects.toThrow("Rank 3");
+        const saved=await prepareOwnerPrizeBatch(db,admin,{choice:1,digest:preview.digest,confirm:true},deps,now,expected);
+        expect(saved).toHaveLength(4);
+        const rows=await db.select().from(rewardWalletOutbox);
+        expect(rows.map(r=>r.intentKey).sort()).toEqual(preview.rows.map(r=>`hackathon-prize:${HACKATHON.id}:rank:${r.rank}`).sort());
+        expect(rows.reduce((n,r)=>n+BigInt(r.amountWei),BigInt(0))).toBe(parseEther(String(preview.grossGd)));
+        expect(rows.every(r=>r.authorizationDigest===preview.digest&&r.authorizedBy===admin.wallet.toLowerCase())).toBe(true);
+      auth.user=admin;
+      const request=new Request("http://test/api/hackathon/prize-batch-owner",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({choice:1,digest:preview.digest,confirm:true})});
+      expect((await ownerBatchPost(request)).status).toBe(403);
+    }finally{vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","false");vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","false")}
+  });
+  it("rolls back every prepared intent when the full owner batch cannot preserve the daily reserve",async()=>{
+    await fixture();const expected=prizeSnapshot(await listEntries(db));
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_WALLET",admin.wallet);
+    vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","true");
+    vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","true");
+    try{
+      const preview=await ownerBatchReview(db,admin,1,now,expected);
+      const fake=vi.fn(async(s:{nonce:number})=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex);
+      const deps={sender,maxFeeWei:BigInt(100),adapter:{funding:async()=>({chainId:42220,pendingNonce:0,minedNonce:0,gdWei:parseEther(String(preview.rows[0].totalGd+50000)),celoWei:BigInt(10000),protectedGdWei:parseEther("50000"),protectedCeloWei:BigInt(1000),readAt:now}),prepareSigned:fake,inspectSigned:async()=>undefined}};
+      await expect(prepareOwnerPrizeBatch(db,admin,{choice:1,digest:preview.digest,confirm:true},deps,now,expected)).rejects.toThrow("Insufficient");
+      expect(fake).toHaveBeenCalledTimes(1);
+      expect(await db.select().from(rewardWalletOutbox)).toHaveLength(0);
+    }finally{vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","false");vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","false")}
+  });
+
+});
+
+describe("owner HTTP action with fresh sign-in and expiring exact review ticket",()=>{
+  it("blocks stale/rotated sessions, CSRF, replay with changed digest, and expiry; prepares only synthetic intents after valid review",async()=>{
+    await fixture();const expected=prizeSnapshot(await listEntries(db));
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_WALLET",admin.wallet);
+    vi.stubEnv("HACKATHON_PRIZE_OWNER_ORIGIN","http://test");
+    vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","true");
+    vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","true");
+    const [signedIn]=await db.insert(sessions).values({userId:admin.id,chainId:42220,createdAt:new Date(+now-60000),expiresAt:new Date(+now+3600000)}).returning();
+    const [old]=await db.insert(sessions).values({userId:admin.id,chainId:42220,createdAt:new Date(+now-360000),expiresAt:new Date(+now+3600000)}).returning();
+    const [rotated]=await db.insert(sessions).values({userId:admin.id,chainId:42220,createdAt:new Date(+now-1000),expiresAt:new Date(+now+3600000),rotatedFrom:old.id}).returning();
+    let sessionId=signedIn.id, clock=now;
+    const sign=vi.fn(async(s:{nonce:number})=>("0x"+s.nonce.toString(16).padStart(2,"0")+"abcd") as Hex);
+    const deps={session:async()=>({user:admin,sessionId,chainId:42220}),db:async()=>db,now:()=>clock,expected,staging:{sender,maxFeeWei:BigInt(100),adapter:{funding:async()=>({chainId:42220,pendingNonce:0,minedNonce:0,gdWei:parseEther("1000000"),celoWei:BigInt(10000),protectedGdWei:parseEther("50000"),protectedCeloWei:BigInt(1000),readAt:clock}),prepareSigned:sign,inspectSigned:async()=>undefined}}};
+    const handlers=makePrizeOwnerHandlers(deps);
+    const url="http://test/api/hackathon/prize-batch-owner";
+    const review=()=>handlers.GET(new Request(url+"?choice=1",{headers:{"sec-fetch-site":"same-origin"}}));
+    try{
+      sessionId=old.id;expect((await review()).status).toBe(403);
+      sessionId=rotated.id;expect((await review()).status).toBe(403);
+      sessionId=signedIn.id;
+      const res=await review();expect(res.status).toBe(200);const preview=await res.json();
+      expect(preview.rows.map((r:{rank:number})=>r.rank)).toEqual([1,2,4,5]);
+      expect(Date.parse(preview.reviewTicket.expiresAt)-+now).toBe(120000);
+      const submit=(token:string|undefined,origin="http://test",digest=preview.digest)=>new Request(url,{method:"POST",headers:{"content-type":"application/json",origin,"sec-fetch-site":"same-origin",...(token?{"x-goodbuild-prize-review":token}:{})},body:JSON.stringify({choice:1,digest,confirm:true})});
+      expect((await handlers.POST(submit(undefined))).status).toBe(403);
+      expect((await handlers.POST(submit(preview.reviewTicket.token,"https://evil.invalid"))).status).toBe(403);
+      expect((await handlers.POST(submit(preview.reviewTicket.token,"http://test","a".repeat(64)))).status).toBe(403);
+      sessionId=rotated.id;expect((await handlers.POST(submit(preview.reviewTicket.token))).status).toBe(403);sessionId=signedIn.id;
+      clock=new Date(+now+120001);expect((await handlers.POST(submit(preview.reviewTicket.token))).status).toBe(403);clock=now;
+      expect(sign).not.toHaveBeenCalled();
+      const blocked=makePrizeOwnerHandlers({...deps,staging:undefined});
+      expect((await blocked.POST(submit(preview.reviewTicket.token))).status).toBe(503);
+      const sent=await handlers.POST(submit(preview.reviewTicket.token));expect(sent.status).toBe(200);
+      expect(await sent.json()).toMatchObject({stagingOnly:true,transferred:false});
+      expect(sign).toHaveBeenCalledTimes(4);
+      expect((await handlers.POST(submit(preview.reviewTicket.token))).status).toBe(200);
+      expect(sign).toHaveBeenCalledTimes(4);
+    }finally{vi.stubEnv("REWARD_WALLET_OUTBOX_ENABLED","false");vi.stubEnv("HACKATHON_PRIZE_STAGING_ENABLED","false")}
   });
 });

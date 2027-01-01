@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { boolean, check, customType, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 import { projects, users } from "./schema";
 
@@ -438,3 +438,37 @@ export const dailyGithub = pgTable(
   },
   (t) => [index("daily_github_user").on(t.userId)],
 );
+
+/** Dormant until all legacy rewards writers and reserve readers have been migrated together. */
+export const rewardWalletOutbox = pgTable("reward_wallet_outbox", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  intentKey: text("intent_key").notNull(),
+  source: text("source").notNull(),
+  chainId: integer("chain_id").notNull(),
+  sender: text("sender").notNull(),
+  recipient: text("recipient").notNull(),
+  token: text("token").notNull(),
+  amountWei: text("amount_wei").notNull(),
+  maxFeeWei: text("max_fee_wei").notNull(),
+  nonce: integer("nonce").notNull(),
+  rawTx: text("raw_tx").notNull(),
+  expectedHash: text("expected_hash").notNull(),
+  status: text("status").notNull().default("signed"),
+  createdAt: timestamp("created_at",{withTimezone:true}).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at",{withTimezone:true}).notNull().defaultNow(),
+  confirmedAt: timestamp("confirmed_at",{withTimezone:true}),
+  receiptLogIndex: integer("receipt_log_index"),
+  reviewReason: text("review_reason"),
+  authorizedBy: text("authorized_by"),
+  authorizationDigest: text("authorization_digest"),
+},t=>[
+  uniqueIndex("reward_wallet_outbox_intent_unique").on(t.intentKey),
+  uniqueIndex("reward_wallet_outbox_nonce_unique").on(t.chainId,t.sender,t.nonce),
+  uniqueIndex("reward_wallet_outbox_hash_unique").on(t.expectedHash),
+  index("reward_wallet_outbox_pending_idx").on(t.sender,t.status,t.nonce),
+  check("reward_wallet_outbox_amount_check",sql`${t.amountWei}~'^[1-9][0-9]{0,77}$' and ${t.maxFeeWei}~'^[1-9][0-9]{0,77}$'`),
+  check("reward_wallet_outbox_identity_check",sql`${t.chainId}=42220 and ${t.nonce}>=0 and ${t.sender}~'^0x[0-9a-f]{40}$' and ${t.recipient}~'^0x[0-9a-f]{40}$' and ${t.token}~'^0x[0-9a-f]{40}$' and ${t.expectedHash}~'^0x[0-9a-f]{64}$' and ${t.rawTx}~'^0x[0-9a-f]+$'`),
+  check("reward_wallet_outbox_source_check",sql`${t.source} in ('day','bonus','payback','prize') and ${t.status} in ('signed','unknown','observed','review','confirmed')`),
+  check("reward_wallet_outbox_owner_check",sql`(${t.source}='prize' and ${t.authorizedBy} is not null and ${t.authorizedBy}~'^0x[0-9a-f]{40}$' and ${t.authorizationDigest} is not null and ${t.authorizationDigest}~'^[0-9a-f]{64}$') or (${t.source}<>'prize' and ${t.authorizedBy} is null and ${t.authorizationDigest} is null)`),
+  check("reward_wallet_outbox_receipt_check",sql`(${t.status}='confirmed' and ${t.confirmedAt} is not null and ${t.receiptLogIndex}>=0 and ${t.receiptLogIndex} is not null) or (${t.status}<>'confirmed' and ${t.confirmedAt} is null and ${t.receiptLogIndex} is null)`),
+]);

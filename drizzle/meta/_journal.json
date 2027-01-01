@@ -477,6 +477,20 @@
       "when": 1798802871818,
       "tag": "0067_hackathon_prize_awards",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798804171686,
+      "tag": "0068_reward_wallet_outbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1798804519932,
+      "tag": "0069_reward_wallet_owner_authorization",
+      "breakpoints": true
     }
   ]
 }
