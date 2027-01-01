@@ -2,6 +2,12 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+## Rank 11–20 hackathon prize claims (1 Jan 2027, D287, branch `claude/hackathon-claims-20270101`)
+- Migration 0067 and `src/server/hackathon/prize-claims.ts`: exact final snapshot pinned and independently matched against production, immutable awards and idempotent requests, confirmed receipt reconciliation. No live awards created yet.
+- Owner-only page: `/hackathon/admin/prize-claims`. Opens requests manually, exports the ten awards, verifies a manually provided receipt. Claim card on `/home/hackathon` and its tabs, visible only to the winning account after opening.
+- **Off by default.** Only open when owner is ready; no automatic sender, no payment operation. Configure `HACKATHON_PRIZE_PAYOUT_SENDER` with the explicitly approved public Celo address when reconciling.
+- **Not verified:** live claim requests, real receipts, production deployment, or funding. Local tests use synthetic accounts and fake Celo receipts. No production funds were moved.
+
 ## Easier live app browsing (31 Dec 2026, D286, branch `claude/open-start-app-browser-20261231`)
 - `src/server/publish/directory.ts` classifies by the known template, searches and sorts all active public rows, returns only 18 cards. `published-apps.tsx` shares the view across Open stats and /apps, and makes the six-card landing section compact.
 - `/stats.json` stays complete; unpublished and disabled apps remain excluded. Unknown template IDs stay in Other apps. No private project ID or template identifier is sent into the cards.

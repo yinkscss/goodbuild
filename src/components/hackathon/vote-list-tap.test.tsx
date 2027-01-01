@@ -27,6 +27,8 @@ const HASH = `0x${"ab".repeat(32)}`;
 let request: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
   tap.mockReset();
   request = vi.fn(async (url: string, options?: RequestInit) => {
     const result = options?.method === "POST" ? { used: 1, max: 3, entryApprovals: 1 } : url.includes("votes") ? status : entries;
@@ -34,7 +36,7 @@ beforeEach(() => {
   });
   vi.stubGlobal("fetch", request);
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 const posts = () => request.mock.calls.filter(([, o]) => (o as RequestInit | undefined)?.method === "POST").map(([, o]) => JSON.parse(String((o as RequestInit).body)));
 

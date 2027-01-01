@@ -1,0 +1,133 @@
+// @vitest-environment node
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { eq } from "drizzle-orm";
+import { encodeAbiParameters, encodeEventTopics, parseAbiItem, parseEther, type Hex } from "viem";
+import { GOODDOLLAR_MAINNET } from "@/config/gooddollar";
+import { HACKATHON } from "@/lib/hackathon-events";
+import { getDb, createTestDb, type Db } from "@/server/db/client";
+import { hackathonApprovals, hackathonEntries, hackathonParticipants, hackathonPrizeAwards } from "@/server/db/hackathon-schema";
+import { users } from "@/server/db/schema";
+import { listEntries } from "./community";
+import { freezePrizeAwards, getOwnPrize, prizeAdminList, prizeClaimsCsv, prizeSnapshot, recordPrizeReceipt, requestPrize, verifyPrizeReceipt } from "./prize-claims";
+
+const now=new Date("2027-01-01T09:00:00Z"), before=new Date("2026-12-31T12:00:00Z");
+const address=(n:number)=>("0x"+n.toString(16).padStart(40,"0")) as Hex;
+const hash=("0x"+"ab".repeat(32)) as Hex;
+const blockHash=("0x"+"cd".repeat(32)) as Hex;
+const sender=address(999);
+let db:Db;
+let actors: (typeof users.$inferSelect)[];
+let admin: typeof users.$inferSelect;
+const auth = vi.hoisted(()=>({user:null as unknown,reader:null as unknown,db:null as unknown}));
+vi.mock("@/server/auth/http",()=>({requireSession:async()=>{if(!auth.user) throw Error("Unauthorized");return {user:auth.user}},errorResponse:()=>new Response(null,{status:401})}));
+vi.mock("@/server/db/client",async orig=>({...await orig<typeof import("@/server/db/client")>(),getDb:async()=>auth.db}));
+vi.mock("@/server/deploy/service",()=>({publicClientFor:()=>auth.reader}));
+import { GET as ownGet, POST as ownPost } from "@/app/api/hackathon/prize-claim/route";
+import { GET as adminGet, POST as adminPost } from "@/app/api/hackathon/prize-admin/route";
+import { GET as exportGet } from "@/app/api/hackathon/prize-admin/export/route";
+
+async function fixture(){
+  const ids = [...Array(22)].map((_,i)=>i+1);
+  const entries=await db.insert(hackathonEntries).values(ids.map((n,i)=>({hackathon:HACKATHON.id,userId:actors[i].id,alias:n===11?"=formula":"Builder "+n,title:"App "+n,pitch:"A useful app",liveUrl:n<=21?`https://app-${n}.goodbuildit.xyz`:"",createdAt:new Date(+before+i*1000)}))).returning();
+  const approvals=entries.flatMap((e,i)=>Array.from({length:i<21?21-i:0},(_,j)=>({entryId:e.id,goodidRoot:address(1000+i*100+j),createdAt:before})));
+  await db.insert(hackathonApprovals).values(approvals);
+  return entries;
+}
+async function opened(){
+  await fixture();
+  const expected=prizeSnapshot(await listEntries(db));
+  const awards=await freezePrizeAwards(db,admin.id,now,expected);
+  return {expected,awards};
+}
+function readerFor(a: {wallet:string;totalGd:number}, opts:{from?:Hex;to?:Hex;amount?:bigint;contract?:Hex;chain?:number;head?:bigint;timestamp?:bigint;success?:boolean;index?:number;duplicate?:boolean}={}){
+  const {from=sender,to=a.wallet as Hex,amount=parseEther(String(a.totalGd)),contract=GOODDOLLAR_MAINNET,chain=42220,head=BigInt(140),timestamp=BigInt(Math.floor(+now/1000)+60),success=true,index=1,duplicate=false}=opts;
+  const log={address:contract,topics:encodeEventTopics({abi:[parseAbiItem("event Transfer(address indexed from,address indexed to,uint256 value)")],eventName:"Transfer",args:{from,to}}),data:encodeAbiParameters([{type:"uint256"}],[amount]),logIndex:index,removed:false};
+  return {getChainId:async()=>chain,getTransactionReceipt:async()=>({status:success?"success":"reverted",transactionHash:hash,blockNumber:BigInt(100),blockHash,logs:duplicate?[log,{...log,logIndex:index+1}]:[log]}),getBlockNumber:async()=>head,getBlock:async()=>({hash:blockHash,timestamp})} as never;
+}
+beforeEach(async()=>{
+  db=await createTestDb();auth.db=db;auth.user=null;auth.reader=null;
+  actors=await db.insert(users).values(Array.from({length:22},(_,i)=>({wallet:address(i+1),goodidRoot:address(i+101),verifiedAt:before,ageOk:true,countryOk:true}))).returning();
+  [admin]=await db.insert(users).values({wallet:address(500)}).returning();
+  await db.insert(hackathonParticipants).values(actors.map(a=>({hackathon:HACKATHON.id,userId:a.id,email:"private@example.test",flowstate:"voted",createdAt:before})));
+  vi.stubEnv("ADMIN_WALLETS",admin.wallet);
+  vi.stubEnv("HACKATHON_PRIZE_PAYOUT_SENDER",sender);
+});
+describe("frozen rank prize claim requests",()=>{
+  it("stays closed by default, rejects pre-close and changed results, opens only ranks 11–20",async()=>{
+    await fixture();
+    expect(await getOwnPrize(db,actors[10])).toBeNull();
+    const expected=prizeSnapshot(await listEntries(db));
+    await expect(freezePrizeAwards(db,admin.id,before,expected)).rejects.toThrow("Voting is still open");
+    await expect(freezePrizeAwards(db,admin.id,now)).rejects.toThrow("verified snapshot");
+    expect(await prizeAdminList(db)).toHaveLength(0);
+    const list=await freezePrizeAwards(db,admin.id,now,expected);
+    expect(list.map(a=>a.rank)).toEqual([11,12,13,14,15,16,17,18,19,20]);
+    expect(list.reduce((n,a)=>n+a.totalGd,0)).toBe(expected.trancheGd);
+    expect(await getOwnPrize(db,actors[9])).toBeNull();
+    expect(await getOwnPrize(db,actors[20])).toBeNull();
+    expect(JSON.stringify(list)).not.toContain("private@example");
+    expect(JSON.stringify(list)).not.toContain("goodidRoot");
+    const old=list[0];
+    await db.update(hackathonEntries).set({title:"changed"}).where(eq(hackathonEntries.userId,actors[10].id));
+    expect((await freezePrizeAwards(db,admin.id,now,expected))[0]).toEqual(old);
+  });
+  it("fails closed with duplicate identities, or after-cutoff votes",async()=>{
+    await fixture();
+    const expected=prizeSnapshot(await listEntries(db));
+    await db.update(users).set({goodidRoot:actors[10].goodidRoot}).where(eq(users.id,actors[11].id));
+    await expect(freezePrizeAwards(db,admin.id,now,expected)).rejects.toThrow("appears more than once");
+    expect(await prizeAdminList(db)).toHaveLength(0);
+    const entry=(await db.select().from(hackathonEntries).where(eq(hackathonEntries.userId,actors[10].id)))[0];
+    await db.insert(hackathonApprovals).values({entryId:entry.id,goodidRoot:address(8888),createdAt:now});
+    await expect(freezePrizeAwards(db,admin.id,now,expected)).rejects.toThrow("records after the deadline");
+  });
+  it("authorizes only registered winning account and exact wallet; request retries return same durable record",async()=>{
+    await opened();
+    await expect(requestPrize(db,actors[0],actors[0].wallet,now)).rejects.toThrow("not eligible");
+    await expect(requestPrize(db,actors[10],actors[11].wallet,now)).rejects.toThrow("Confirm the wallet");
+    await expect(requestPrize(db,{...actors[10],goodidRoot:actors[11].goodidRoot},actors[10].wallet,now)).rejects.toThrow("not eligible");
+    const requested=await requestPrize(db,actors[10],actors[10].wallet,now);
+    expect(requested).toMatchObject({status:"requested",requestedAt:now.toISOString(),paidAt:null});
+    expect(await requestPrize(db,actors[10],actors[10].wallet,new Date(+now+9999))).toEqual(requested);
+    expect((await prizeAdminList(db)).filter(a=>a.status==="requested")).toHaveLength(1);
+    const [saved]=await db.select().from(hackathonPrizeAwards).where(eq(hackathonPrizeAwards.userId,actors[10].id));
+    await expect(db.update(hackathonPrizeAwards).set({wallet:actors[11].wallet}).where(eq(hackathonPrizeAwards.id,saved.id))).rejects.toThrow();
+    await expect(db.update(hackathonPrizeAwards).set({requestedAt:new Date(+now+1000)}).where(eq(hackathonPrizeAwards.id,saved.id))).rejects.toThrow();
+    await expect(db.delete(hackathonPrizeAwards).where(eq(hackathonPrizeAwards.id,saved.id))).rejects.toThrow();
+  });
+  it("specifically verifies Celo token, sender, recipient, amount, post-request timestamp, confirmations, success and unique log",async()=>{
+    const {awards}=await opened();const a=awards[0];
+    await requestPrize(db,actors[10],actors[10].wallet,now);
+    const request={wallet:a.wallet,totalGd:a.totalGd,requestedAt:now};
+    for(const opts of [{from:address(777)},{to:address(888)},{amount:BigInt(1)},{contract:address(4)},{chain:11142220},{head:BigInt(101)},{timestamp:BigInt(Math.floor(+now/1000)-1)},{success:false},{duplicate:true}]) {
+      await expect(verifyPrizeReceipt(readerFor(a,opts),hash,sender,request)).rejects.toThrow();
+    }
+    expect((await getOwnPrize(db,actors[10]))?.status).toBe("requested");
+    await expect(recordPrizeReceipt(db,admin.id,a.id,hash,readerFor(a),null)).rejects.toThrow("sender");
+    const paid=await recordPrizeReceipt(db,admin.id,a.id,hash,readerFor(a),sender);
+    expect(paid).toMatchObject({status:"paid",txHash:hash,paidLogIndex:1});
+    expect(await recordPrizeReceipt(db,admin.id,a.id,hash,readerFor(a),sender)).toEqual(paid);
+    await expect(recordPrizeReceipt(db,admin.id,a.id,("0x"+"ee".repeat(32)) as Hex,readerFor(a),sender)).rejects.toThrow("already");
+    // One batch may contain distinct logs; no reuse of the prior transfer's index.
+    const b=awards[1];await requestPrize(db,actors[11],actors[11].wallet,now);
+    await expect(recordPrizeReceipt(db,admin.id,b.id,hash,readerFor(b),sender)).rejects.toThrow("already been recorded");
+    await expect(recordPrizeReceipt(db,admin.id,b.id,hash,readerFor(b,{index:2}),sender)).resolves.toMatchObject({status:"paid",paidLogIndex:2});
+    expect(await prizeClaimsCsv(db)).toContain("'=formula");
+    expect(await prizeClaimsCsv(db)).not.toContain("App 13");
+  });
+  it("actual API handlers require auth, refuse admin operations from users, reject extra recipient/amount, and save one request",async()=>{
+    const {awards}=await opened();const a=awards[0];
+    const post=(url:string,body:unknown)=>new Request("http://local"+url,{method:"POST",body:JSON.stringify(body)});
+    expect((await ownGet()).status).toBe(401);
+    auth.user=actors[10];expect((await adminGet()).status).toBe(403);expect((await exportGet()).status).toBe(403);
+    expect((await ownGet()).status).toBe(200);
+    expect((await ownPost(post("/api/hackathon/prize-claim",{confirmWallet:a.wallet,amount:1}))).status).toBe(400);
+    expect((await ownPost(post("/api/hackathon/prize-claim",{confirmWallet:a.wallet}))).status).toBe(200);
+    expect((await adminPost(post("/api/hackathon/prize-admin",{action:"receipt",awardId:a.id,txHash:hash}))).status).toBe(403);
+    auth.user=admin;
+    expect((await adminPost(post("/api/hackathon/prize-admin",{action:"open",confirm:false}))).status).toBe(400);
+    expect((await adminGet()).status).toBe(200);
+    expect((await exportGet()).status).toBe(200);
+    expect((await prizeAdminList(await getDb())).filter(a=>a.status==="requested")).toHaveLength(1);
+  });
+});

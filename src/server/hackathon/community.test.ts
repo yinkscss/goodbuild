@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { createTestDb, type Db } from "@/server/db/client";
 import { eq } from "drizzle-orm";
@@ -16,7 +16,11 @@ import {
 let db: Db;
 beforeEach(async () => {
   db = await createTestDb();
+  // Exercise the advertised open phase, regardless of the actual day CI runs.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-20T12:00:00Z"));
 });
+afterEach(() => { vi.useRealTimers(); });
 const wallet = () =>
   `0x${randomUUID().replaceAll("-", "").padEnd(40, "0")}` as `0x${string}`;
 async function user({ voted = true, voteRecord = true } = {}) {
