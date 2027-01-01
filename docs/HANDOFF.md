@@ -25,6 +25,10 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 - **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).
 - **Found on the way, not fixed:** `GoodStaking` loses the rewards that stream while nobody is staking. They stay in the contract for good. People's stakes are safe.
 
+## Every agent gets the same project rules (1 Jan 2027, D288, branch `claude/rules-for-every-agent`)
+- `AGENTS.md` sends every agent to `CLAUDE.md`, which gains rule 10 (run it and see it work before saying done). Keep the text above the Next.js markers in `AGENTS.md`: `next dev` rewrites only what is between them.
+- **Not verified:** a cloud session of Codex or Cursor following it.
+
 ## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)
 - `game-rules.test.ts` only: "Medium and Hard answer within their time budgets" runs on a pretend clock. `chess.ts` is unchanged.
 - **Same weakness, not changed:** "Hard searches at least depth 8 inside its time budget" (four-in-a-row, same file) still times the real search. It reached exactly 8 in the run that failed.
