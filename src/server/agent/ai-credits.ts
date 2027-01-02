@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 
 import { MODEL_IDS, aiSdkClient, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
@@ -24,9 +25,32 @@ export interface AiCreditsConfig {
 
 /** AntSeed's name for DeepSeek Flash (antseed.com/docs/gateway/api, read 29 Dec 2026). */
 export const DEFAULT_CREDITS_MODEL = "deepseek-v4-flash";
+export const DEFAULT_SONNET_MODEL = "claude-sonnet-5-5";
+export const DEFAULT_OPUS_MODEL = "claude-opus-5-6";
+
+/**
+ * Claude uses a separate, deliberately provisioned gateway key for each tier. A gateway model label or a high
+ * trust score is not proof of upstream authorization. Operators only supply VERIFIED_PEER after verifying the
+ * seller's identity, rights to provide the model, data-handling terms, model quality and a bounded key policy
+ * (see docs/DEPLOY.md). The peer pin is hard: no automatic failover to another independent seller. Missing or
+ * inconsistent settings disable the route rather than widening access or spending the ordinary build key.
+ */
+export function claudeCreditsConfig(tier: "sonnet" | "review", env: Env = process.env): AiCreditsConfig | null {
+  const prefix = tier === "sonnet" ? "AI_CREDITS_SONNET_" : "AI_CREDITS_REVIEW_";
+  const other = tier === "sonnet" ? "AI_CREDITS_REVIEW_API_KEY" : "AI_CREDITS_SONNET_API_KEY";
+  const baseURL = env.AI_CREDITS_BASE_URL?.trim().replace(/\/+$/, "");
+  const apiKey = env[prefix + "API_KEY"]?.trim();
+  const peer = env[prefix + "VERIFIED_PEER"]?.trim().toLowerCase();
+  const model = env[prefix + "MODEL"]?.trim() || (tier === "sonnet" ? DEFAULT_SONNET_MODEL : DEFAULT_OPUS_MODEL);
+  const models = tier === "sonnet" ? [DEFAULT_SONNET_MODEL, "claude-sonnet-5.5", "sonnet-5.5"] : [DEFAULT_OPUS_MODEL, "claude-opus-5.6", "opus-5.6"];
+  if (env[prefix + "ENABLED"] !== "1" || !baseURL || !apiKey || !peer || !/^[a-f0-9]{40}$/.test(peer) || /^0+$/.test(peer) || !models.includes(model)) return null;
+  if ([env.AI_CREDITS_API_KEY, env[other], env.ANTHROPIC_API_KEY, env.DEEPSEEK_API_KEY].some((key) => key?.trim() === apiKey)) return null;
+  return { baseURL, apiKey, model: `${peer}@${model}` };
+}
+
 /** A seller that sends nothing for this long is given up on. Shorter than DeepSeek's own two minutes: there is a second way to go. */
 export const CREDITS_IDLE_MS = 45_000;
-/** After a failure, calls go straight to DeepSeek for this long, so an empty or broken gateway costs one slow call and not one per step. */
+/** After a failure, calls go straight to their direct provider for this long, so a broken gateway costs one slow call and not one per step. */
 export const COOLDOWN_MS = 2 * 60_000;
 
 export function aiCreditsConfig(env: Env = process.env): AiCreditsConfig | null {
@@ -125,6 +149,66 @@ export async function probeAiCredits(env: Env = process.env, fetcher: typeof fet
       signal: AbortSignal.timeout(20_000),
     });
     return res.ok ? true : res.status === 402 ? false : null;
+  } catch {
+    return null;
+  }
+}
+
+
+/**
+ * G$-funded Sonnet only for the runner's existing strong text calls. Preserve the tier, all SDK tools/cache
+ * options and existing billing; direct Claude remains the first fallback and the outer withFallback can
+ * subsequently use cheap. Images remain on the existing direct route until vision capability is verified.
+ * Never replay an emitted event. A gateway funds error after output must not pause the direct Anthropic account.
+ */
+export function withClaudeCredits(credits: ModelClient, direct: ModelClient, state: { until: number } = { until: 0 }, now: () => number = Date.now): ModelClient {
+  return {
+    async *stream(req) {
+      if (req.tier === "strong" && !hasPictures(req) && now() >= state.until) {
+        let emitted = false;
+        try {
+          for await (const event of credits.stream({ ...req, noRetries: true })) {
+            emitted = true;
+            yield event.type === "usage" ? { ...event, model: MODEL_IDS.strong } : event;
+          }
+          return;
+        } catch (error) {
+          if (req.signal?.aborted) throw error;
+          state.until = now() + COOLDOWN_MS;
+          // Never log the upstream error body: independent sellers may echo input.
+          console.warn(`[ai-credits-sonnet] ${emitted ? "a call broke off" : "a call failed"} (${error instanceof ProviderFundsError ? "no credits left" : "gateway unavailable"})`);
+          if (emitted) throw new ModelUnavailableError("The G$-funded Claude provider stopped halfway.");
+        }
+      }
+      yield* direct.stream(req);
+    },
+  };
+}
+
+/** A separate circuit breaker from DeepSeek. The Messages API expects Bearer (not x-api-key). */
+const sonnetCooldown = { until: 0 };
+export function strongClient(direct: ModelClient, env: Env = process.env): ModelClient {
+  const config = claudeCreditsConfig("sonnet", env);
+  if (!config) return direct;
+  const model = createAnthropic({ baseURL: config.baseURL, authToken: config.apiKey })(config.model);
+  return withClaudeCredits(aiSdkClient({ strong: model, cheap: model }, CREDITS_IDLE_MS), direct, sonnetCooldown);
+}
+
+/** A synthetic one-token probe only after opt-in and only for recovering an actual provider pause. */
+export async function probeClaudeCredits(env: Env = process.env, fetcher: typeof fetch = fetch): Promise<boolean | null> {
+  const config = claudeCreditsConfig("sonnet", env);
+  if (!config) return null;
+  try {
+    const res = await fetcher(`${config.baseURL}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${config.apiKey}`, "anthropic-version": "2023-06-01", "content-type": "application/json" },
+      body: JSON.stringify({ model: config.model, max_tokens: 1, messages: [{ role: "user", content: "ok" }] }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!res.ok) return res.status === 402 ? false : null;
+    const body = (await res.json()) as { type?: string; content?: unknown };
+    // Some sellers require streaming: an unsupported probe is inconclusive, never a positive health check.
+    return body.type === "message" && Array.isArray(body.content) ? true : null;
   } catch {
     return null;
   }

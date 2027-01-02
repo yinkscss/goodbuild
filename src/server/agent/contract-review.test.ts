@@ -48,7 +48,7 @@ describe("reading the review's answer", () => {
 });
 
 describe("asking through the G$ credits", () => {
-  const env = { AI_CREDITS_BASE_URL: "http://gateway/v1/", AI_CREDITS_API_KEY: "builds", AI_CREDITS_REVIEW_API_KEY: "review" };
+  const env = { AI_CREDITS_BASE_URL: "http://gateway/v1/", AI_CREDITS_API_KEY: "builds", AI_CREDITS_REVIEW_API_KEY: "review", AI_CREDITS_REVIEW_ENABLED: "1", AI_CREDITS_REVIEW_VERIFIED_PEER: "1234567890123456789012345678901234567890" };
   const answer = (content: string, finish_reason = "stop") => new Response(JSON.stringify({ choices: [{ message: { content }, finish_reason }] }));
   it("is off without its own key", () => {
     expect(creditsReviewer({ ...env, AI_CREDITS_REVIEW_API_KEY: "" })).toBeNull();
@@ -59,7 +59,7 @@ describe("asking through the G$ credits", () => {
     const [url, init] = f.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).toBe("http://gateway/v1/chat/completions");
     expect(init.headers).toMatchObject({ Authorization: "Bearer review" });
-    expect(JSON.parse(String(init.body))).toMatchObject({ model: "claude-opus-5-6" });
+    expect(JSON.parse(String(init.body))).toMatchObject({ model: "1234567890123456789012345678901234567890@claude-opus-5-6" });
   });
   it("answers nothing when it fails or is cut off, and then rests for a while", async () => {
     for (const bad of [() => new Response("no credits", { status: 402 }), () => answer('{"findings":[]}', "length"), () => answer(null as never)]) {

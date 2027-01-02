@@ -7,6 +7,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { contractHash } from "@/server/daily-build/source";
 import type { Db } from "@/server/db/client";
 import { messages } from "@/server/db/schema";
+import { claudeCreditsConfig, DEFAULT_OPUS_MODEL } from "./ai-credits";
 import { isTestFile } from "./checks";
 import { isTemplatePath } from "./contract-templates";
 import type { CustodyReason } from "./custody";
@@ -110,7 +111,7 @@ export type ContractReviewer = (prompt: string, signal?: AbortSignal) => Promise
 
 type Env = Record<string, string | undefined>;
 /** Opus on AntSeed, by the seller's own name for it. */
-export const DEFAULT_REVIEW_MODEL = "claude-opus-5-6";
+export const DEFAULT_REVIEW_MODEL = DEFAULT_OPUS_MODEL;
 /** The slowest answer from the seller we use was 16 seconds (30 Dec 2026). */
 export const REVIEW_TIMEOUT_MS = 90_000;
 /** After a failure, builds skip the review for this long instead of each waiting for it. */
@@ -123,10 +124,9 @@ const cooldown = { until: 0 };
  * It never falls back to another account.
  */
 export function creditsReviewer(env: Env = process.env, fetcher: typeof fetch = fetch, state: { until: number } = cooldown, now: () => number = Date.now): ContractReviewer | null {
-  const baseURL = env.AI_CREDITS_BASE_URL?.trim().replace(/\/+$/, "");
-  const apiKey = env.AI_CREDITS_REVIEW_API_KEY?.trim();
-  if (!baseURL || !apiKey) return null;
-  const model = env.AI_CREDITS_REVIEW_MODEL?.trim() || DEFAULT_REVIEW_MODEL;
+  const config = claudeCreditsConfig("review", env);
+  if (!config) return null;
+  const { baseURL, apiKey, model } = config;
   return async (prompt, signal) => {
     if (now() < state.until) return null;
     const timeout = AbortSignal.timeout(REVIEW_TIMEOUT_MS);
@@ -138,7 +138,7 @@ export function creditsReviewer(env: Env = process.env, fetcher: typeof fetch = 
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       const body = await res.text();
-      if (!res.ok) throw new Error(`HTTP ${res.status}: ${body.slice(0, 200)}`);
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const choice = (JSON.parse(body) as { choices?: Array<{ message?: { content?: unknown }; finish_reason?: string }> }).choices?.[0];
       const text = choice?.message?.content;
       // Cut off at the limit: half an answer could read as "nothing found".
@@ -147,7 +147,7 @@ export function creditsReviewer(env: Env = process.env, fetcher: typeof fetch = 
     } catch (error) {
       if (signal?.aborted) throw error;
       state.until = now() + REVIEW_COOLDOWN_MS;
-      console.warn(`[contract-review] skipped (${(error as Error).message.slice(0, 200)})`);
+      console.warn("[contract-review] skipped (gateway unavailable or incomplete answer)");
       return null;
     }
   };
