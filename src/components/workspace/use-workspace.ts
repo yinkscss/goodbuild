@@ -130,7 +130,7 @@ export async function visualCheckFailure(res: Response): Promise<string> {
   return CHECK_FAILED;
 }
 
-type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean; modelMode?: ModelMode };
+type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean; modelMode?: ModelMode; admissionKey?: string };
 
 const THINK_KEY = "gb:think";
 /** How often to look whether credit held by other builds is free again (D269). */
@@ -143,7 +143,12 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [error, setError] = React.useState<string | null>(null);
   const [needsCredits, setNeedsCredits] = React.useState(false);
   /** D184: the message a send was refused for credits on, sent again once credits land. */
-  const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
+  const [pendingSend, setPendingSendState] = React.useState<EnqueueBody | null>(null);
+  const pendingSendRef = React.useRef<EnqueueBody | null>(null);
+  const setPendingSend = React.useCallback((body: EnqueueBody | null) => {
+    pendingSendRef.current = body;
+    setPendingSendState(body);
+  }, []);
   const [qualityRecovery, setQualityRecovery] = React.useState<Array<{ id: number; body: EnqueueBody & { prompt: string }; sending?: boolean }>>([]);
   const nextQualityId = React.useRef(0);
   const inFlightQualityIds = React.useRef(new Set<number>());
@@ -177,6 +182,11 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
    */
   const enqueue = React.useCallback(
     async (body: EnqueueBody, onOutcome?: (recoverable: boolean) => void) => {
+      if (onOutcome && pendingSendRef.current) {
+        setError("Finish the earlier request waiting for credits before resending this request.");
+        onOutcome(false);
+        return;
+      }
       let recoverable = false;
       setError(null);
       setCheckFailed(null);
@@ -203,27 +213,35 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
         });
         if (res.ok) {
           recoverable = true;
-          setNeedsCredits(false);
-          setCreditsHeld(false);
-          setPendingSend(null);
+          if (!pendingSendRef.current || pendingSendRef.current === body) {
+            setNeedsCredits(false);
+            setCreditsHeld(false);
+            setPendingSend(null);
+          }
         }
         if (!res.ok) {
           const failure = await res.json().then((b: { error?: string; message?: string }) => b).catch(() => null);
           // D184: out of credits shows the one card, and the message waits to send once credits land. No error text.
           // D269: credit that other builds have set aside isn't missing, so never ask for more.
           if (res.status === 402 && failure?.error !== "one_build_at_a_time") {
-            const held = failure?.error === "credit_held";
-            setCreditsHeld(held);
-            setNeedsCredits(!held);
-            setPendingSend(body);
-            recoverable = true;
+            if (pendingSendRef.current && pendingSendRef.current !== body && (onOutcome || pendingSendRef.current.admissionKey)) {
+              setError("Finish the earlier request waiting for credits before resending this request.");
+            } else {
+              const held = failure?.error === "credit_held";
+              setCreditsHeld(held);
+              setNeedsCredits(!held);
+              setPendingSend(body);
+              recoverable = true;
+            }
           } else if (failure?.error === "model_mode_unavailable" && body.prompt) {
-            const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt } };
+            const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt, admissionKey: body.admissionKey ?? crypto.randomUUID() } };
             setQualityRecovery((items) => [...items, rejected]);
             recoverable = true;
-            setPendingSend(null);
-            setNeedsCredits(false);
-            setCreditsHeld(false);
+            if (!pendingSendRef.current || pendingSendRef.current === body) {
+              setPendingSend(null);
+              setNeedsCredits(false);
+              setCreditsHeld(false);
+            }
           } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : (res.status === 402 || failure?.error === "model_mode_unavailable") && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
       } catch {
@@ -233,7 +251,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
         onOutcome?.(recoverable);
       }
     },
-    [projectId, refresh, setPreviewError],
+    [projectId, refresh, setPreviewError, setPendingSend],
   );
 
   const retry = React.useCallback((jobId: string, useCredits = false, note?: string) => {
@@ -261,8 +279,10 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
           }
           else setError(body.message ?? "Couldn't pick up this build. Reload and try again.");
         } else {
-          setNeedsCredits(false);
-          setCreditsHeld(false);
+          if (!pendingSendRef.current) {
+            setNeedsCredits(false);
+            setCreditsHeld(false);
+          }
           // The builder has the crash now; a newer one reported meanwhile stays.
           if (carried) setPreviewError((current) => (current === carried ? null : current));
         }
@@ -440,21 +460,32 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     [projectId, refresh, setPreviewError],
   );
 
+  /** A recovered request carries its admission key through the existing credit flow. A failed
+   * credit-triggered resend must return to its explicit recovery card, not lose the prompt/key. */
+  const enqueueCreditPending = React.useCallback((body: EnqueueBody) => {
+    sending.current = sending.current.then(() => enqueue(body, body.admissionKey && body.prompt ? (recoverable) => {
+      if (!recoverable) {
+        const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt! } };
+        setQualityRecovery(items => [...items, rejected]);
+      }
+    } : undefined));
+  }, [enqueue]);
+
   // D269: while other builds hold the credit, look again now and then. Once it's free, the waiting message goes.
   React.useEffect(() => {
     if (!creditsHeld) return;
     const timer = setInterval(() => {
       void refresh()
         .then((next) => {
-          if (!next || next.creditsHeld) return;
+          if (!next || next.creditsHeld || pendingSendRef.current !== pendingSend) return;
           setCreditsHeld(false);
           setPendingSend(null);
-          if (pendingSend) void enqueue(pendingSend);
+          if (pendingSend) enqueueCreditPending(pendingSend);
         })
         .catch(() => undefined);
     }, HELD_CHECK_MS);
     return () => clearInterval(timer);
-  }, [creditsHeld, pendingSend, refresh, enqueue]);
+  }, [creditsHeld, pendingSend, refresh, enqueueCreditPending, setPendingSend]);
 
   const [uploading, setUploading] = React.useState(0);
   const upload = React.useCallback(
@@ -564,7 +595,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     qualityRecovery: qualityRecovery.map(({id,body,sending}) => ({ id, prompt: body.prompt, assetIds: body.assetIds ?? [], sending })),
     resendQuality: (id, mode) => {
       const pending = qualityRecovery.find((item) => item.id === id);
-      if (!pending || inFlightQualityIds.current.has(id)) return;
+      if (!pending || inFlightQualityIds.current.has(id) || pendingSendRef.current) return;
       inFlightQualityIds.current.add(id);
       setQualityRecovery(items => items.map(item => item.id === id ? { ...item, sending: true } : item));
       sending.current = sending.current.then(() => enqueue({ ...pending.body, modelMode: mode }, (recoverable) => {
@@ -591,10 +622,11 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     heldPrompt: creditsHeld ? (pendingSend?.prompt ?? null) : null,
     pendingSend: pendingSend !== null,
     sendPending: () => {
-      const body = pendingSend;
+      const body = pendingSendRef.current;
+      if (!body) return;
       setPendingSend(null);
       setNeedsCredits(false);
-      if (body) void enqueue(body);
+      enqueueCreditPending(body);
     },
     upload,
     removeAsset,

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { modelMode, type ModelMode } from "@/lib/model-modes";
 import { claudeCreditsConfig } from "@/server/agent/ai-credits";
 import { isContinuation, jevMode } from "../agent/jev";
@@ -54,6 +55,8 @@ type QueueArgs = {
   mode: TurnMode;
   prompt?: string;
   userMessageId?: string;
+  /** Client retry key for a new recovery message only, namespaced to owner + project. */
+  admissionKey?: string;
   intake?: boolean;
   retryOfJobId?: string;
   /** With a retry (D164): what else is wrong, such as the preview's error, added to the saved draft's notes for the builder. */
@@ -80,6 +83,14 @@ type QueueArgs = {
   held?: boolean;
 };
 
+/** The existing unique user-message index is the durable admission ledger for recovery resends.
+ * Namespace the untrusted UUID to owner/project so a key cannot replay another person's request. */
+function admissionMessageId(args: Pick<QueueArgs, "projectId" | "userId" | "admissionKey">): string | undefined {
+  if (!args.admissionKey) return undefined;
+  const hex = createHash("sha256").update(JSON.stringify([args.projectId, args.userId, args.admissionKey.toLowerCase()])).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 /**
  * Queue a turn. The user message is saved now (queued), so a reload before the job starts
  * still shows the prompt. Answering an existing queued message (the landing page's first
@@ -103,7 +114,7 @@ async function queueTurn(tx: Db, args: QueueArgs, funding: FundingSource, holdMi
   } else {
     const [m] = await tx
       .insert(messages)
-      .values({ projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.think ? { think: true } : {}), ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
+      .values({ ...(args.admissionKey ? { id: admissionMessageId(args) } : {}), projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.think ? { think: true } : {}), ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
       .returning({ id: messages.id });
     messageId = m.id;
   }
@@ -140,6 +151,13 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
     // Serialise retries, milestone advancement and first-delivery admission per project.
     const [project] = await tx.select().from(projects).where(and(eq(projects.id, args.projectId), eq(projects.ownerId, args.userId))).for("update");
     if (!project) throw new Error("project_not_found");
+    if (args.admissionKey) {
+      const [existing] = await tx.select().from(turnJobs).where(and(eq(turnJobs.userMessageId, admissionMessageId(args)!), eq(turnJobs.projectId, args.projectId), eq(turnJobs.userId, args.userId)));
+      if (existing) {
+        if (existing.prompt !== args.prompt?.trim()) throw new Error("idempotency_conflict");
+        return { job: existing }; // Never reserve credits or create another job after a lost acknowledgement.
+      }
+    }
     if (args.userMessageId) {
       const [existing] = await tx.select().from(turnJobs).where(eq(turnJobs.userMessageId, args.userMessageId));
       if (existing) return { job: existing };

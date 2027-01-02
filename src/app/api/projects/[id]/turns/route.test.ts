@@ -76,6 +76,49 @@ describe("POST turns", () => {
     expect(message.meta?.modelMode).toBe("fast");
   });
 
+  it("idempotently replays a lost recovery acknowledgement without a duplicate job or hold", async () => {
+    await useUpFree();
+    await postLedgerEntry(db, {userId,kind:"deposit",amountMicro:5_000_000,idempotencyKey:"recovery-topup"});
+    const key = randomUUID();
+    const payload = {prompt:"Build the saved request",modelMode:"fast",admissionKey:key};
+    const first = await send(projectId,payload);
+    expect(first.status).toBe(202);
+    const original = await first.json();
+    // Even if the person selects Auto on their second explicit attempt, a lost response must not
+    // silently schedule a second job at another tier. The first admitted job owns that key.
+    const again = await send(projectId,{...payload,modelMode:"auto"});
+    expect(again.status).toBe(202);
+    expect(await again.json()).toEqual(original);
+    expect(await db.select().from(turnJobs)).toHaveLength(1);
+    const [m] = await db.select().from(messages).where(eq(messages.id,original.messageId));
+    expect(m.meta?.modelMode).toBe("fast");
+    const [balance] = await db.select().from(balances).where(eq(balances.userId,userId));
+    expect(balance.reservedMicro).toBe(1_000_000);
+    expect((await send(projectId,{...payload,prompt:"Different request"})).status).toBe(409);
+    expect((await send(projectId,{...payload,modelMode:"advanced"})).status).toBe(400);
+    expect((await send(projectId,{...payload,userMessageId:original.messageId})).status).toBe(400);
+    expect((await db.select().from(turnJobs)).length).toBe(1);
+    const secondKey = randomUUID();
+    const [a,b] = await Promise.all([send(projectId,{...payload,admissionKey:secondKey}),send(projectId,{...payload,admissionKey:secondKey})]);
+    expect(a.status).toBe(202);
+    expect(b.status).toBe(202);
+    expect(await a.json()).toEqual(await b.json());
+    expect(await db.select().from(turnJobs)).toHaveLength(2);
+    const [afterConcurrent] = await db.select().from(balances).where(eq(balances.userId,userId));
+    expect(afterConcurrent.reservedMicro).toBe(2_000_000);
+
+    // A different owner/project using the same client UUID gets a different namespaced message.
+    const wallet = `0x${randomUUID().replaceAll("-","")}`;
+    const [other] = await db.insert(users).values({wallet}).returning({id:users.id});
+    const [otherProject] = await db.insert(projects).values({ownerId:other.id,name:"Other",chainId:11142220,currentVersion:1}).returning({id:projects.id});
+    session={user:{id:other.id,wallet}};
+    expect((await send(projectId,payload)).status).toBe(404);
+    const otherResult = await send(otherProject.id,payload);
+    expect(otherResult.status).toBe(202);
+    expect((await otherResult.json()).messageId).not.toBe(original.messageId);
+    expect(await db.select().from(turnJobs)).toHaveLength(3);
+  });
+
   it("refuses at the free limit with the same 402 as before, and queues nothing", async () => {
     await useUpFree();
     const res = await send(projectId, { prompt: "Build it" });

@@ -255,12 +255,13 @@ export function ChatPanel({
         {ws.qualityRecovery?.map((item) => (
           <section key={item.id} className="rounded-block bg-canvas p-4 text-sm" role="alert" aria-label="Advanced request not queued" aria-busy={item.sending}>
             <p className="font-semibold text-ink">Advanced is unavailable</p>
-            <p className="mt-1 text-xs text-grey-600">Your request was not queued. Choose how to send it, or discard it.</p>
+            <p className="mt-1 text-xs text-grey-600">Choose how to send your saved request, or discard it. Repeated attempts won’t queue it twice.</p>
             <p className="mt-3 max-h-32 overflow-auto break-words whitespace-pre-wrap text-ink">{item.prompt}</p>
             {item.assetIds.length > 0 && <p className="mt-1 text-xs text-grey-600">{item.assetIds.length} attached {item.assetIds.length === 1 ? "file" : "files"} will go with this request.</p>}
+            {ws.pendingSend && <p className="mt-2 text-xs text-grey-600">Finish the earlier request waiting for credits before resending.</p>}
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={item.sending} onClick={() => ws.resendQuality?.(item.id, "auto")} className="rounded-full bg-violet px-3 py-2 text-xs font-medium text-white outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Auto</button>
-              <button type="button" disabled={item.sending} onClick={() => ws.resendQuality?.(item.id, "fast")} className="rounded-full bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Fast</button>
+              <button type="button" disabled={item.sending || ws.pendingSend} onClick={() => ws.resendQuality?.(item.id, "auto")} className="rounded-full bg-violet px-3 py-2 text-xs font-medium text-white outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Auto</button>
+              <button type="button" disabled={item.sending || ws.pendingSend} onClick={() => ws.resendQuality?.(item.id, "fast")} className="rounded-full bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Fast</button>
               <button type="button" disabled={item.sending} onClick={() => ws.discardQuality?.(item.id)} className="rounded-full px-3 py-2 text-xs text-grey-600 outline-none focus-visible:shadow-focus disabled:opacity-50">Discard</button>
             </div>
           </section>
