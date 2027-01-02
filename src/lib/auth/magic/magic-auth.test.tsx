@@ -101,6 +101,19 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("app-specific wallet detection", () => {
+  it("refreshes an injected wallet marker that becomes available after the page mounted", async () => {
+    await mount();
+    expect(auth.detected).toMatchObject({ minipay: false, valora: false });
+    win.ethereum = provider({ isMiniPay: true });
+    act(() => { window.dispatchEvent(new Event("ethereum#initialized")); });
+    await waitFor(() => expect(auth.detected).toMatchObject({ minipay: true, valora: false }));
+    win.ethereum = provider({ isValora: true });
+    act(() => { window.dispatchEvent(new Event("ethereum#initialized")); });
+    await waitFor(() => expect(auth.detected).toMatchObject({ minipay: false, valora: true }));
+  });
+});
+
 describe("OKX Wallet in sign-in (D92)", () => {
   it("shows it as detected when window.okxwallet exists, and not otherwise", async () => {
     win.okxwallet = provider();

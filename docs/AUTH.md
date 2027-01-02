@@ -13,7 +13,7 @@
 
 ## Requirement (user)
 - No prompt can be sent without a connected wallet and a signed-in session.
-- Users can sign in with **email**, which creates an embedded wallet for them, or with an **external wallet** (MetaMask, OKX Wallet, MiniPay/Valora, WalletConnect).
+- Users can sign in with **email**, which creates an embedded wallet for them, or with an **external wallet** (MetaMask, OKX Wallet, MiniPay, or WalletConnect, including Valora).
 
 ## Options compared
 | | Privy | thirdweb in-app wallets | MetaMask Embedded (ex-Web3Auth) | Reown AppKit | Dynamic |
@@ -40,7 +40,7 @@
 2. **Prompt gating.** Pressing **Send** (or Cmd/Ctrl+Enter) while logged out:
    - saves the prompt to `sessionStorage` (`gb:pendingPrompt`);
    - opens the **Connect modal** over the page, with the typed prompt still visible behind it;
-   - offers "Continue with email" (OTP) or a wallet list: MetaMask, OKX Wallet, MiniPay/Valora, WalletConnect.
+   - offers "Continue with email" (OTP) or a wallet list: MetaMask, OKX Wallet and WalletConnect; MiniPay and Valora get separate named choices only when their respective provider flags are positively detected. Valora always connects through WalletConnect, which remains available in browsers without the flag.
 3. **Connect.**
    - Email: enter the OTP, then Magic creates (or reopens) the embedded wallet.
    - Wallet: connect it.

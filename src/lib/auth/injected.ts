@@ -1,13 +1,13 @@
 import type { EIP1193Provider } from "viem";
 
-import type { ExternalWalletId } from "./types";
+import type { ExternalWalletId, WalletDetectionId } from "./types";
 
 /**
  * Finding browser wallets, kept free of module state so it can be tested: each function takes what
  * the page has announced (EIP-6963) and the window. magic-auth.tsx owns the live state and calls these.
  */
 
-export type Injected = EIP1193Provider & { isMetaMask?: boolean; isMiniPay?: boolean; providers?: Injected[] } & Record<string, unknown>;
+export type Injected = EIP1193Provider & { isMetaMask?: boolean; isMiniPay?: boolean; isValora?: boolean; providers?: Injected[] } & Record<string, unknown>;
 
 /** EIP-6963: wallets announce themselves with a reverse-DNS id, so "MetaMask" can mean MetaMask and nothing else. */
 export type Announced = { info: { rdns: string; name: string }; provider: Injected };
@@ -42,7 +42,7 @@ export function findMetaMask(announced: ReadonlyMap<string, Announced>, win: Wal
   // Wallets that do not announce (older MetaMask): accept window.ethereum only when nothing else claims to own it.
   if (announced.size > 0) return undefined;
   // OKX's extension can take over window.ethereum. The flags are not in OKX's docs, so also refuse the OKX object itself.
-  return legacyProviders(win).find((p) => p.isMetaMask && !p.isMiniPay && p !== win?.okxwallet && !IMPERSONATORS.some((k) => p[k]));
+  return legacyProviders(win).find((p) => p.isMetaMask && !p.isMiniPay && p.isValora !== true && p !== win?.okxwallet && !IMPERSONATORS.some((k) => p[k]));
 }
 
 /** The announced OKX wallet, else the global OKX documents. A global without a request method is not a wallet. */
@@ -54,17 +54,21 @@ export function findOkx(announced: ReadonlyMap<string, Announced>, win: WalletWi
 }
 
 export function pickInjected(id: ExternalWalletId | string, announced: ReadonlyMap<string, Announced>, win: WalletWindow | undefined): Injected | undefined {
-  if (id === "minipay") return injectedProviders(announced, win).find((p) => p.isMiniPay);
+  if (id === "minipay") return injectedProviders(announced, win).find((p) => p.isMiniPay === true && typeof p.request === "function");
   if (id === "metamask") return findMetaMask(announced, win);
   if (id === "okx") return findOkx(announced, win);
   return undefined;
 }
 
-export function detectInstalled(announced: ReadonlyMap<string, Announced>, win: WalletWindow | undefined): Partial<Record<ExternalWalletId, boolean>> {
+export function detectInstalled(announced: ReadonlyMap<string, Announced>, win: WalletWindow | undefined): Partial<Record<WalletDetectionId, boolean>> {
   return {
     metamask: !!findMetaMask(announced, win),
     okx: !!findOkx(announced, win),
-    minipay: injectedProviders(announced, win).some((p) => p.isMiniPay),
+    minipay: !!pickInjected("minipay", announced, win),
+    // Celo's wallet support guide documents the isValora flag. Not every Valora browser exposes it;
+    // without a positive signal, leave the generic WalletConnect choice available instead.
+    // Valora's supported connection is WalletConnect v2, never the MiniPay injected rail.
+    valora: injectedProviders(announced, win).some((p) => p.isValora === true && typeof p.request === "function"),
   };
 }
 

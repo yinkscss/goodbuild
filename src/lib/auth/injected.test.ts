@@ -72,8 +72,30 @@ describe("OKX is never taken for MetaMask", () => {
 
 describe("detecting, labelling and explaining", () => {
   it("reports OKX, MetaMask and MiniPay separately", () => {
-    expect(detectInstalled(new Map(), { okxwallet: provider() })).toEqual({ metamask: false, okx: true, minipay: false });
-    expect(detectInstalled(new Map(), { ethereum: provider({ isMiniPay: true }) })).toEqual({ metamask: false, okx: false, minipay: true });
+    expect(detectInstalled(new Map(), { okxwallet: provider() })).toEqual({ metamask: false, okx: true, minipay: false, valora: false });
+    expect(detectInstalled(new Map(), { ethereum: provider({ isMiniPay: true }) })).toEqual({ metamask: false, okx: false, minipay: true, valora: false });
+  });
+
+  it("defaults to no app-specific wallets without a positive provider signal", () => {
+    expect(detectInstalled(new Map(), undefined)).toEqual({ metamask: false, okx: false, minipay: false, valora: false });
+    expect(detectInstalled(new Map(), { ethereum: provider({ isMiniPay: "false", isValora: "true" }) })).toMatchObject({ minipay: false, valora: false });
+    expect(detectInstalled(new Map(), { ethereum: provider({ isMiniPay: true, isValora: true }, null) })).toMatchObject({ minipay: false, valora: false });
+  });
+
+  it("recognises a positive Valora signal without treating it as MiniPay or MetaMask", () => {
+    const valora = provider({ isValora: true, isMetaMask: true });
+    expect(detectInstalled(new Map(), { ethereum: valora })).toMatchObject({ valora: true, minipay: false, metamask: false });
+    expect(pickInjected("minipay", new Map(), { ethereum: valora })).toBeUndefined();
+  });
+
+  it("recognises app-specific providers announced after the page loaded", () => {
+    const announced = new Map<string, Announced>();
+    const miniPay = provider({ isMiniPay: true });
+    announce(announced, "test.minipay", miniPay);
+    expect(detectInstalled(announced, {})).toMatchObject({ minipay: true, valora: false });
+    expect(pickInjected("minipay", announced, {})).toBe(miniPay);
+    announce(announced, "test.valora", provider({ isValora: true }));
+    expect(detectInstalled(announced, {})).toMatchObject({ minipay: true, valora: true });
   });
 
   it("names every external wallet", () => {

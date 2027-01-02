@@ -7,14 +7,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
 import { lastMagicApp, PARTNERS, type Partner, type PartnerId } from "@/lib/auth/partners";
-import type { Attestation, ExternalWalletId } from "@/lib/auth/types";
+import type { Attestation, ExternalWalletId, WalletDetectionId } from "@/lib/auth/types";
 import { shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-const WALLETS: Array<{ id: ExternalWalletId; name: string; hint: string; tile: string; letter: string }> = [
+const WALLETS: Array<{ id: WalletDetectionId; name: string; hint: string; tile: string; letter: string }> = [
   { id: "metamask", name: "MetaMask", hint: "Extension or app", tile: "#F6851B", letter: "M" },
   { id: "okx", name: "OKX Wallet", hint: "Extension or app", tile: "#000000", letter: "O" },
-  { id: "minipay", name: "MiniPay / Valora", hint: "Celo wallets", tile: "#35D07F", letter: "V" },
+  { id: "minipay", name: "MiniPay", hint: "Celo wallet", tile: "#35D07F", letter: "M" },
+  { id: "valora", name: "Valora", hint: "Celo wallet", tile: "#35D07F", letter: "V" },
   { id: "walletconnect", name: "WalletConnect", hint: "Any other wallet", tile: "#3B99FC", letter: "W" },
 ];
 
@@ -131,6 +132,9 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
   const [attested, setAttested] = React.useState(false);
   const [problem, setProblem] = React.useState<{ at: "field" | "tick"; text: string } | null>(null);
   const offered = auth.partners ?? [];
+  // App-specific rows are only useful inside those wallets. WalletConnect stays available to
+  // Valora users whose browser doesn't expose a positive Valora signal.
+  const wallets = WALLETS.filter(({ id }) => (id !== "minipay" && id !== "valora") || auth.detected[id] === true);
   // "Continue with <partner>" (D234, D279): the email form signs in with the person's wallet from that partner. Someone
   // who came in that way last time lands on it again, while the partner is still offered.
   const [via, setVia] = React.useState<PartnerId | null>(() => offered.find((id) => id === lastMagicApp()) ?? null);
@@ -419,14 +423,14 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
           <p className="mt-5 mb-2 text-[13px] font-semibold" id={`${fieldId}-wallets`}>Or connect a wallet</p>
           {/* Two across from 360 px. A narrower phone gets one across, so no name is cut. */}
           <ul className="grid grid-cols-[repeat(auto-fit,minmax(148px,1fr))] gap-2" aria-labelledby={`${fieldId}-wallets`}>
-            {WALLETS.map((w) => {
+            {wallets.map((w) => {
               const isDetected = Boolean(auth.detected[w.id]);
               return (
-                <li key={w.id}>
+                <li key={w.id} className={cn(w.id === "walletconnect" && wallets.length % 2 === 1 && "col-span-full")}>
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={() => onWallet(w.id)}
+                    onClick={() => onWallet(w.id === "valora" ? "walletconnect" : w.id)}
                     className="flex h-full min-h-14 w-full items-center gap-2 rounded-block bg-canvas px-2 py-2 text-left transition-colors duration-200 ease-gb outline-none hover:bg-tint focus-visible:shadow-focus disabled:opacity-55"
                   >
                     <span
