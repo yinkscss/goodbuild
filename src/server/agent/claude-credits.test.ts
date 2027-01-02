@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeCreditsConfig, strongClient, withClaudeCredits, COOLDOWN_MS, probeClaudeCredits } from "./ai-credits";
-import { MODEL_IDS, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
+import { MODEL_IDS, ModelInterruptedError, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
 import { creditsReviewer } from "./contract-review";
 import { modelClient } from "./index";
 import { createTestDb } from "@/server/db/client";
@@ -99,7 +99,7 @@ describe("G$ Sonnet before direct Claude", () => {
     const fallback = fake("direct");
     const partial = withClaudeCredits(mid.client, fallback.client, { until: 0 });
     const err = await collect(partial).catch((e: Error) => e);
-    expect(err).toBeInstanceOf(ModelUnavailableError);
+    expect(err).toBeInstanceOf(ModelInterruptedError);
     expect(err).not.toBeInstanceOf(ProviderFundsError);
     expect(fallback.requests).toHaveLength(0);
     await collect(partial);

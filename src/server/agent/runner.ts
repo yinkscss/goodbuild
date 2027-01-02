@@ -25,7 +25,7 @@ import { typeCheck, typeCheckMode, type TypeCheckMode } from "./type-check";
 import { dbAssetStore, type AssetStore } from "./asset-store";
 import { ASSETS_MODULE, assetManifest, assetsModule, reviewImage, visionImage } from "./assets";
 import { HISTORY_WINDOW, memoryBlock, updateMemory, type Memory, type MemoryMessage } from "./memory";
-import { MODEL_IDS, TIER_FOR, ModelUnavailableError, ProviderFundsError, type ChatMessage, type Effort, type ModelClient, type ModelEvent, type ModelTier, type ToolCall, type UserPart } from "./model";
+import { MODEL_IDS, TIER_FOR, ModelInterruptedError, ModelUnavailableError, ProviderFundsError, type ChatMessage, type Effort, type ModelClient, type ModelEvent, type ModelTier, type ToolCall, type UserPart } from "./model";
 import { INTAKE_MAX_TOKENS, INTAKE_PROMPT, PLAN_ASK_TOOL_NAME, askedJustBefore, fallbackIntake, intakeTools, intakeContext, isGameRequest, latestIntake, parseIntake, parsePlanQuestions, planBrief } from "./plan-intake";
 import { BUILD_TOOLS, SPEC_TOOLS, V2_BUILD_TOOLS, contextWithPicks, planTools, systemPrompt } from "./prompt";
 import { CONTRACT_WORK, SPEC_LAST_ROUNDS, SPEC_MAX_ROUNDS, V2_LIMITS, usesHarnessV2 } from "./harness";
@@ -499,7 +499,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           } catch (error) {
             stopIfRequested();
             // An empty provider account fails every attempt the same way: no point retrying.
-            if (strictClaude || attempt >= 1 || !(error instanceof ModelUnavailableError) || error instanceof ProviderFundsError) throw error;
+            if (strictClaude || attempt >= 1 || !(error instanceof ModelUnavailableError) || error instanceof ModelInterruptedError || error instanceof ProviderFundsError) throw error;
             log("! the AI provider failed mid-response; retrying once");
             replyText = "";
             deltas.length = 0;

@@ -96,6 +96,15 @@ export class ModelUnavailableError extends Error {
   }
 }
 
+/** A new routed provider already emitted data. Retrying the call would replay the request on a
+ * different provider and could duplicate output; only the person's explicit Retry may resume. */
+export class ModelInterruptedError extends ModelUnavailableError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelInterruptedError";
+  }
+}
+
 /**
  * GoodBuild's own account with the AI provider is out of money (HTTP 402, "Insufficient Balance"). Every build
  * fails the same way until the owner tops it up, so retrying is pointless and the owner is told (23 Nov 2026).

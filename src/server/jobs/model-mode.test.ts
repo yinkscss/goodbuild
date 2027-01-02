@@ -7,6 +7,8 @@ import { signInUser } from "@/server/auth/service";
 import { createProjectFromPrompt } from "@/server/projects";
 import { canStartPaidBuild } from "@/server/credits/cap";
 import { postLedgerEntry } from "@/server/credits/ledger";
+import { withClaudeCredits } from "@/server/agent/ai-credits";
+import { ModelUnavailableError, type ModelClient } from "@/server/agent/model";
 import { scriptedModel } from "@/server/agent/fake-model";
 import { runTurn } from "@/server/agent/runner";
 import { claimJob, jobContext, startTurn } from "./jobs";
@@ -54,6 +56,31 @@ describe("request quality admission and persistence", { timeout: 60_000 }, () =>
     await runTurn({db, model:model.client, job:ctx}, {projectId:args.projectId,userId:args.userId,mode:"build",userMessageId:claimed.userMessageId},()=>{});
     expect(model.requests.some(r => r.tier === "strong" && r.strictClaude)).toBe(true);
     expect(model.requests.filter(r => r.strictClaude).every(r => r.tier === "strong")).toBe(true);
+  });
+
+  it("does not re-ask or switch providers after a partial routed response in Auto", async () => {
+    const {db, args} = await fixture();
+    const started = await startTurn(db, args, { FREE_POLICY: "legacy" });
+    if (!("job" in started)) throw Error("Expected admitted build");
+    const claimed = await claimJob(db, "interrupted-fixture");
+    if (!claimed) throw Error("Job not claimed");
+    let routed = 0, direct = 0;
+    const route: ModelClient = { async *stream() { routed++; yield { type: "text", delta: "Partial" }; throw new ModelUnavailableError("synthetic network break"); } };
+    const firstPass = scriptedModel([
+      {tools:[{name:"set_plan",args:{summary:"A club",steps:["Write the page"]}}]},
+      {tools:[{name:"create_file",args:{path:"src/App.tsx",content:'import { Missing } from "./Missing"; export default function App(){return <main><Missing /></main>}'}}]},
+      {text:"Done"},
+    ]);
+    const fallback: ModelClient = { async *stream(req) {
+      if (req.tier === "strong") direct++;
+      yield* firstPass.client.stream(req);
+    } };
+    // Use a routed provider on the first strong text call in the real runner.
+    const model = withClaudeCredits(route, fallback, { until: 0 });
+    const ctx = await jobContext(db, claimed, "interrupted-fixture", new AbortController().signal);
+    await runTurn({db, model, job:ctx}, {projectId:args.projectId,userId:args.userId,mode:"build",userMessageId:claimed.userMessageId},()=>{});
+    expect(routed).toBe(1);
+    expect(direct).toBe(0);
   });
 
   it("runs explicit Fast through real runner, including the strong fix steps, without changing funding", async () => {

@@ -3,7 +3,7 @@ import "server-only";
 import { createAnthropic } from "@ai-sdk/anthropic";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 
-import { MODEL_IDS, aiSdkClient, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
+import { MODEL_IDS, aiSdkClient, ModelInterruptedError, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
 
 /**
  * GoodBuild's AI credits, bought with G$ (D281). GoodDollar's vault takes G$ on Celo and funds a wallet on AntSeed, a
@@ -177,7 +177,7 @@ export function withClaudeCredits(credits: ModelClient, direct: ModelClient, sta
           state.until = now() + COOLDOWN_MS;
           // Never log the upstream error body: independent sellers may echo input.
           console.warn(`[ai-credits-sonnet] ${emitted ? "a call broke off" : "a call failed"} (${error instanceof ProviderFundsError ? "no credits left" : "gateway unavailable"})`);
-          if (emitted) throw new ModelUnavailableError("The G$-funded Claude provider stopped halfway.");
+          if (emitted) throw new ModelInterruptedError("The AI provider stopped halfway. Retry to continue from the saved work.");
         }
       }
       if (req.strictClaude) throw new ModelUnavailableError("Advanced is temporarily unavailable. Select Auto or Fast for another request.");
