@@ -44,7 +44,7 @@ import { decideFunding } from "@/server/credits/cap";
 import { alertProviderFunds } from "./provider-alert";
 import { pauseProvider, providerOf } from "./provider-status";
 import { FAILED_PART_REFUND, SERVICE_REFUND, refundDecision } from "@/server/credits/refund-cap";
-import { CREDITS_PAUSED_MESSAGE, OutOfCreditsError, ensureHoldKeepGoing, fitCall, headroomMicro, worstCaseCallMicro, MIN_FITTED_OUTPUT_TOKENS } from "@/server/credits/holds";
+import { CREDITS_PAUSED_MESSAGE, OutOfCreditsError, ensureHold, ensureHoldKeepGoing, fitCall, headroomMicro, worstCaseCallMicro, MIN_FITTED_OUTPUT_TOKENS } from "@/server/credits/holds";
 import { fillMiniApp, type MiniAppInfo } from "./kits/mini-app";
 import { formatCredits } from "@/lib/credits-math";
 import { postLedgerEntry } from "@/server/credits/ledger";
@@ -401,7 +401,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     const fitToCredit = async <R extends { tier: ModelTier; messages: ChatMessage[]; tools?: unknown[]; maxTokens: number; strictClaude?: boolean }>(asked: R): Promise<R> => {
       const jobId = job.jobId;
       if (funding !== "paid" || !jobId) return asked;
-      const room = await job.commit((tx) => headroomMicro(tx, jobId));
+      const room = await job.commit((tx) => headroomMicro(tx, jobId, { overdraft: !asked.strictClaude }));
       if (room === null) return asked;
       // Keep going while any credit is left: if not even the smallest call fits its worst case, run it small
       // on the fast model anyway (the real charge is far below the worst case). Pause only at zero.
@@ -1998,7 +1998,7 @@ function checkedAgainstHold(model: ModelClient, job: TurnJobContext): ModelClien
       const worst = worstCaseCallMicro(MODEL_IDS[request.tier], request);
       if (job.funding === "platform") {
         if (!(await job.commit((tx) => sponsorshipCanCall(tx, jobId, worst)))) throw new SponsorshipExhaustedError();
-      } else if (!(await job.commit((tx) => ensureHoldKeepGoing(tx, jobId, worst)))) throw new OutOfCreditsError();
+      } else if (!(await job.commit((tx) => request.strictClaude ? ensureHold(tx, jobId, worst) : ensureHoldKeepGoing(tx, jobId, worst)))) throw new OutOfCreditsError();
       yield* model.stream({ ...request, ...(job.funding === "platform" ? { noRetries: true } : {}) });
     },
   };

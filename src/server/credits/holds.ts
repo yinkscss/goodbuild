@@ -238,13 +238,13 @@ export async function ensureHoldKeepGoing(tx: Db, jobId: string, worstMicro: num
  * no other build has set aside. Null for a job that isn't paid (nothing to fit). 0 for a job that has
  * ended. Locks the job's row, then the balances row (the usual order). Moves no money.
  */
-export async function headroomMicro(tx: Db, jobId: string): Promise<number | null> {
+export async function headroomMicro(tx: Db, jobId: string, options: { overdraft?: boolean } = {}): Promise<number | null> {
   const [job] = await tx.select({ userId: turnJobs.userId, holdMicro: turnJobs.holdMicro, funding: turnJobs.funding, status: turnJobs.status }).from(turnJobs).where(eq(turnJobs.id, jobId)).for("update");
   if (!job || job.funding !== "paid") return null;
   if (job.status !== "queued" && job.status !== "running") return 0;
   const balance = await lockBalance(tx, job.userId);
   // D184: a running build may finish its part on the overdraft.
-  return job.holdMicro + Math.max(0, balance.availableMicro + overdraftMicro());
+  return job.holdMicro + Math.max(0, balance.availableMicro + (options.overdraft === false ? 0 : overdraftMicro()));
 }
 
 /**

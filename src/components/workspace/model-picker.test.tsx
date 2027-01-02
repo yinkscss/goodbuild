@@ -37,3 +37,19 @@ it("offers Advanced only on available builds, shows usage warning, blocks a stal
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
   expect(send).toHaveBeenCalledWith("Change the app", "build", "advanced");
 });
+
+
+it("lets a stale Advanced selection recover when a question opens", () => {
+  const send = vi.fn();
+  const view = (answeringQuestion: boolean) => <Composer assets={[]} assetUrls={{}} onUpload={vi.fn()} onRemove={vi.fn()} onChangeKind={vi.fn()} uploading={false} running={false} estimate={{buildMicro:70000, planMicro:0}} availableMicro={1_000_000} onSend={send} placeholder="Ask" advancedAvailable answeringQuestion={answeringQuestion} />;
+  const { rerender } = render(view(false));
+  const picker = screen.getByRole("combobox");
+  fireEvent.change(picker, {target:{value:"advanced"}});
+  fireEvent.change(screen.getByPlaceholderText("Ask"),{target:{value:"My answer"}});
+  rerender(view(true));
+  expect(picker).not.toBeDisabled();
+  expect(screen.getByRole("button",{name:"Send"})).toBeDisabled();
+  fireEvent.change(picker,{target:{value:"auto"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  expect(send).toHaveBeenCalledWith("My answer","build");
+});

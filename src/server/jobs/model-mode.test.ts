@@ -6,6 +6,7 @@ import { messages, projects, turnJobs } from "@/server/db/schema";
 import { signInUser } from "@/server/auth/service";
 import { createProjectFromPrompt } from "@/server/projects";
 import { canStartPaidBuild } from "@/server/credits/cap";
+import { headroomMicro } from "@/server/credits/holds";
 import { postLedgerEntry } from "@/server/credits/ledger";
 import { withClaudeCredits } from "@/server/agent/ai-credits";
 import { ModelUnavailableError, type ModelClient } from "@/server/agent/model";
@@ -56,6 +57,22 @@ describe("request quality admission and persistence", { timeout: 60_000 }, () =>
     await runTurn({db, model:model.client, job:ctx}, {projectId:args.projectId,userId:args.userId,mode:"build",userMessageId:claimed.userMessageId},()=>{});
     expect(model.requests.some(r => r.tier === "strong" && r.strictClaude)).toBe(true);
     expect(model.requests.filter(r => r.strictClaude).every(r => r.tier === "strong")).toBe(true);
+  });
+
+  it("Advanced does not borrow the legacy overdraft for an unaffordable strong call", async () => {
+    const {db,args} = await fixture();
+    await db.update(projects).set({ currentVersion: 1 }).where(eq(projects.id, args.projectId));
+    await postLedgerEntry(db, { userId: args.userId, kind: "deposit", amountMicro: 1, idempotencyKey: "tiny-fixture" });
+    const started = await startTurn(db, { ...args, modelMode: "advanced" }, { ...enabled, PAID_MIN_START_MICRO: "1" });
+    if (!("job" in started)) throw Error("Expected admitted tiny credit build");
+    expect(await db.transaction(tx => headroomMicro(tx as unknown as typeof db, started.job.id, {overdraft:false}))).toBe(1);
+    const claimed = await claimJob(db, "tiny-fixture");
+    if (!claimed) throw Error("Job not claimed");
+    const model = scriptedModel([{text:"Would have cost money"}]);
+    const ctx = await jobContext(db, claimed, "tiny-fixture", new AbortController().signal);
+    const record = await runTurn({db, model:model.client, job:ctx}, {projectId:args.projectId,userId:args.userId,mode:"build",userMessageId:claimed.userMessageId},()=>{});
+    expect(model.requests.filter(r => r.strictClaude)).toHaveLength(0);
+    expect(record.paused === "credits" || record.error?.includes("credits ran out")).toBe(true);
   });
 
   it("does not re-ask or switch providers after a partial routed response in Auto", async () => {

@@ -536,7 +536,7 @@ export function Composer({
             aria-label="Response quality for next message"
             value={quality}
             onChange={(e) => setQuality(e.target.value as ModelMode)}
-            disabled={answeringQuestion}
+            disabled={answeringQuestion && !blockedQuality}
             className={cn("h-8 appearance-none rounded-full bg-transparent pl-3 pr-7 text-xs font-medium text-ink outline-none disabled:opacity-50", quality === "advanced" ? "w-[118px]" : "w-[76px]")}
           >
             <option value="auto">Auto</option>
