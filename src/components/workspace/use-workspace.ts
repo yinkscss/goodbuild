@@ -46,6 +46,10 @@ export interface UseWorkspace {
   /** A message refused for credits is waiting to send (D184). */
   pendingSend: boolean;
   sendPending: () => void;
+  /** Explicit recovery only: rejected premium prompts and attachments stay in this visit's chat. */
+  qualityRecovery?: Array<{ id: number; prompt: string; assetIds: string[] }>;
+  resendQuality?: (id: number, mode: "auto" | "fast") => void;
+  discardQuality?: (id: number) => void;
   clearNeedsCredits: () => void;
   /** D269: the last send or retry was refused because other builds hold this person's credit. It isn't "out of credits". */
   creditsHeld: boolean;
@@ -140,6 +144,9 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [needsCredits, setNeedsCredits] = React.useState(false);
   /** D184: the message a send was refused for credits on, sent again once credits land. */
   const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
+  const [qualityRecovery, setQualityRecovery] = React.useState<Array<{ id: number; body: EnqueueBody & { prompt: string } }>>([]);
+  const nextQualityId = React.useRef(0);
+  const handledQualityIds = React.useRef(new Set<number>());
   const [creditsHeld, setCreditsHeld] = React.useState(false);
   const [previewError, setPreviewErrorState] = React.useState<PreviewError | null>(null);
   // The crash as it is now, for a retry to remember which one its note carried (D164).
@@ -206,6 +213,12 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
             setCreditsHeld(held);
             setNeedsCredits(!held);
             setPendingSend(body);
+          } else if (failure?.error === "model_mode_unavailable" && body.prompt) {
+            const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt } };
+            setQualityRecovery((items) => [...items, rejected]);
+            setPendingSend(null);
+            setNeedsCredits(false);
+            setCreditsHeld(false);
           } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : (res.status === 402 || failure?.error === "model_mode_unavailable") && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
       } catch {
@@ -542,6 +555,18 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     running: (Boolean(live) && live?.phase === "running") || state.jobs.length > 0,
     send,
     retry,
+    qualityRecovery: qualityRecovery.map(({id,body}) => ({ id, prompt: body.prompt, assetIds: body.assetIds ?? [] })),
+    resendQuality: (id, mode) => {
+      const pending = qualityRecovery.find((item) => item.id === id);
+      if (!pending || handledQualityIds.current.has(id)) return;
+      handledQualityIds.current.add(id);
+      setQualityRecovery(items => items.filter(item => item.id !== id));
+      sending.current = sending.current.then(() => enqueue({ ...pending.body, modelMode: mode }));
+    },
+    discardQuality: (id) => {
+      handledQualityIds.current.add(id);
+      setQualityRecovery(items => items.filter(item => item.id !== id));
+    },
     previewError,
     stop,
     answerPlan,

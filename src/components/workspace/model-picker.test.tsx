@@ -53,3 +53,14 @@ it("lets a stale Advanced selection recover when a question opens", () => {
   fireEvent.click(screen.getByRole("button",{name:"Send"}));
   expect(send).toHaveBeenCalledWith("My answer","build");
 });
+
+it("forwards a selected Fast mode if a plan question opens before sending", () => {
+  const send = vi.fn();
+  const view = (answeringQuestion: boolean) => <Composer assets={[]} assetUrls={{}} onUpload={vi.fn()} onRemove={vi.fn()} onChangeKind={vi.fn()} uploading={false} running={false} estimate={{buildMicro:70000, planMicro:0}} availableMicro={1_000_000} onSend={send} placeholder="Ask" advancedAvailable answeringQuestion={answeringQuestion} />;
+  const {rerender}=render(view(false));
+  fireEvent.change(screen.getByRole("combobox"),{target:{value:"fast"}});
+  rerender(view(true));
+  fireEvent.change(screen.getByPlaceholderText("Ask"),{target:{value:"A different build request"}});
+  fireEvent.click(screen.getByRole("button",{name:"Send"}));
+  expect(send).toHaveBeenCalledWith("A different build request","build","fast");
+});

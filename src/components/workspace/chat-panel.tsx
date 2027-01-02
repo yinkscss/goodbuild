@@ -252,6 +252,19 @@ export function ChatPanel({
             {ws.error}
           </p>
         )}
+        {ws.qualityRecovery?.map((item) => (
+          <section key={item.id} className="rounded-block bg-canvas p-4 text-sm" role="alert" aria-label="Advanced request not queued">
+            <p className="font-semibold text-ink">Advanced is unavailable</p>
+            <p className="mt-1 text-xs text-grey-600">Your request was not queued. Choose how to send it, or discard it.</p>
+            <p className="mt-3 max-h-32 overflow-auto break-words whitespace-pre-wrap text-ink">{item.prompt}</p>
+            {item.assetIds.length > 0 && <p className="mt-1 text-xs text-grey-600">{item.assetIds.length} attached {item.assetIds.length === 1 ? "file" : "files"} will go with this request.</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => ws.resendQuality?.(item.id, "auto")} className="rounded-full bg-violet px-3 py-2 text-xs font-medium text-white outline-none focus-visible:shadow-focus">Send with Auto</button>
+              <button type="button" onClick={() => ws.resendQuality?.(item.id, "fast")} className="rounded-full bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus-visible:shadow-focus">Send with Fast</button>
+              <button type="button" onClick={() => ws.discardQuality?.(item.id)} className="rounded-full px-3 py-2 text-xs text-grey-600 outline-none focus-visible:shadow-focus">Discard</button>
+            </div>
+          </section>
+        ))}
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
         {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
@@ -412,7 +425,7 @@ export function Composer({
 
   function submit() {
     if (!value.trim() || blockedQuality) return;
-    if (quality === "auto" || answeringQuestion) onSend(value, mode);
+    if (quality === "auto") onSend(value, mode);
     else onSend(value, mode, quality);
     setValue("");
     setQuality("auto");
