@@ -10,6 +10,7 @@ export default function PrivacyPage() {
         <li>Your wallet address, and that you confirmed you are 18 or over and not a US person.</li>
         <li>Your prompts, chat, uploaded files and the code generated for your projects.</li>
         <li>Your deployments and published apps, and how much AI each build used.</li>
+        <li>If you register after following a tagged partner link, we keep its partner name with your new account to count referrals in aggregate. We do not share individual referral records with the partner or use them for rewards.</li>
         <li>What you ask our Telegram helper bot and what it answers, so it can follow the conversation. These chats are deleted after 7 days. We keep a list of the questions people ask it for longer, so we can improve the answers.</li>
       </ul>
       <h2>Who else sees it</h2>
@@ -46,7 +47,7 @@ export default function PrivacyPage() {
       </ul>
       <p>The app preview inside GoodBuild keeps test data in your browser only, and none of it reaches our server.</p>
       <h2>Cookies</h2>
-      <p>One cookie keeps you signed in, and another protects the sign-in step. If you sign in to a published app, that app gets its own cookie, which lasts up to 7 days and works only on that app. We don&apos;t use advertising cookies.</p>
+      <p>One cookie keeps you signed in, and another protects the sign-in step. If you sign in to a published app, that app gets its own cookie, which lasts up to 7 days and works only on that app. A tagged partner link can also save the partner name in your browser&apos;s tab storage. The referral marker is valid for up to 24 hours and consumed at sign-in. We don&apos;t use advertising cookies.</p>
       <h2>Your data</h2>
       <p>
         To see or delete your data, write to <ContactLine />. We can&apos;t remove anything already on a blockchain.

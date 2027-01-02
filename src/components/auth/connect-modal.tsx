@@ -6,7 +6,7 @@ import { ArrowLeft, ChevronRight, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useAuth } from "@/lib/auth/context";
-import { lastMagicApp, PARTNERS, type Partner, type PartnerId } from "@/lib/auth/partners";
+import { lastMagicApp, PARTNERS, partnerSignInLabel, type Partner, type PartnerId } from "@/lib/auth/partners";
 import type { Attestation, ExternalWalletId, WalletDetectionId } from "@/lib/auth/types";
 import { shortAddress } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -119,6 +119,19 @@ function Problem({ id, className, children }: { id?: string; className?: string;
     <p id={id} className={cn("flex items-start gap-2 text-[13px] text-danger", className)} role="alert">
       <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-danger" aria-hidden />
       <span>{children}</span>
+    </p>
+  );
+}
+
+/** A new user's visit to the partner is not the existing member's GoodBuild sign-in. */
+function PartnerReferralLink({ partner }: { partner: Partner }) {
+  if (!partner.referralUrl) return null;
+  return (
+    <p className="mt-1 px-1 text-xs text-grey-600">
+      New to {partner.name}?{" "}
+      <a href={partner.referralUrl} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-8 items-center text-violet font-medium underline underline-offset-2 outline-none focus-visible:shadow-focus">
+        Join {partner.name}
+      </a>
     </p>
   );
 }
@@ -394,6 +407,7 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
               </button>
             </p>
           )}
+          <PartnerReferralLink partner={partner} />
         </div>
       ) : (
         <>
@@ -410,11 +424,12 @@ function ConnectModalBody({ reason, busy }: { reason: SignInReason; busy: boolea
                     {/* eslint-disable-next-line @next/next/no-img-element -- a small static partner mark */}
                     <img src={PARTNERS[id].logo} alt="" className="size-9 rounded-[12px] bg-surface p-1" />
                     <span className="flex-1">
-                      <span className="block text-sm font-semibold">Continue with {PARTNERS[id].name}</span>
+                      <span className="block text-sm font-semibold">{partnerSignInLabel(id)}</span>
                       <span className="block text-xs text-grey-600">{PARTNERS[id].hint}</span>
                     </span>
                     <ChevronRight className="size-4 shrink-0 text-violet" aria-hidden />
                   </button>
+                  <PartnerReferralLink partner={PARTNERS[id]} />
                 </li>
               ))}
             </ul>

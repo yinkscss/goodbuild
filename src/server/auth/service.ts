@@ -3,6 +3,7 @@ import "server-only";
 import { and, eq, gt, isNull, or } from "drizzle-orm";
 
 import { isPartner, type PartnerId } from "@/lib/auth/partners";
+import type { PartnerReferral } from "@/lib/auth/partner-referrals";
 import type { Db } from "@/server/db/client";
 import { sessions, users, type User } from "@/server/db/schema";
 import { SESSION_ROTATE_AFTER_SECONDS, SESSION_ROTATE_GRACE_SECONDS, SESSION_TTL_SECONDS } from "./config";
@@ -30,7 +31,7 @@ export type StoredWalletKind = WalletKind | PartnerId;
  */
 export async function signInUser(
   db: Db,
-  input: { wallet: string; walletKind: StoredWalletKind; email?: string; attestation?: Attestation },
+  input: { wallet: string; walletKind: StoredWalletKind; email?: string; attestation?: Attestation; signupReferral?: PartnerReferral },
   now = new Date(),
 ): Promise<User> {
   const wallet = input.wallet.toLowerCase();
@@ -54,7 +55,7 @@ export async function signInUser(
   }
   const [created] = await db
     .insert(users)
-    .values({ wallet, email: input.email, walletKind: input.walletKind, ageOk: true, countryOk: true, attestedAt: now, lastSeenAt: now })
+    .values({ wallet, email: input.email, walletKind: input.walletKind, ageOk: true, countryOk: true, attestedAt: now, lastSeenAt: now, signupReferral: input.signupReferral })
     .onConflictDoUpdate({ target: users.wallet, set: { lastSeenAt: now } })
     .returning();
   await enqueueRegistryEvent(db, { kind: "BuilderJoined", key: `builder:${created.id}`, userId: created.id });

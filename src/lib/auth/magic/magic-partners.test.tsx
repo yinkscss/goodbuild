@@ -229,7 +229,7 @@ describe.each(["gooddrops", "goodcash"] as const)("signing in with %s", (id) => 
     await act(async () => {
       await auth.getWalletClient().catch((e: unknown) => (error = e));
     });
-    expect((error as Error).message).toContain(`Your ${NAMES[id]} sign-in has timed out. Choose Continue with ${NAMES[id]} again`);
+    expect((error as Error).message).toContain(`Your ${NAMES[id]} sign-in has timed out. Choose ${id === "gooddrops" ? "Sign in with" : "Continue with"} ${NAMES[id]} again`);
   });
 
   it("keeps the label, says it is off, and still signs out when the partner is switched off", async () => {

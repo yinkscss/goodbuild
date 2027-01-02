@@ -152,7 +152,7 @@ describe("connect modal", () => {
   it("hides both app-specific wallet choices in an ordinary browser", async () => {
     await openModal(makeAuth({ partners: ["gooddrops"] }));
     expect(screen.queryByRole("button", { name: /minipay|valora/i })).toBeNull();
-    for (const name of [/metamask/i, /okx wallet/i, /walletconnect/i, /continue with email/i, /continue with gooddrops/i]) {
+    for (const name of [/metamask/i, /okx wallet/i, /walletconnect/i, /continue with email/i, /sign in with gooddrops/i]) {
       expect(screen.getByRole("button", { name })).toBeInTheDocument();
     }
   });
@@ -192,12 +192,17 @@ describe("connect modal", () => {
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz");
   });
 
-  it("offers Continue with GoodDrops and sends the code through GoodDrops' Magic app (D234)", async () => {
+  it("offers Sign in with GoodDrops and sends the code through GoodDrops' Magic app (D234)", async () => {
     localStorage.clear();
     const auth = makeAuth({ partners: ["gooddrops"] });
     await openModal(auth);
+    const referral = screen.getByRole("link", { name: /join gooddrops/i });
+    expect(referral).toHaveAttribute("href", "https://www.gooddrops.xyz/?via=goodbuild");
+    expect(referral).toHaveAttribute("target", "_blank");
+    expect(referral).toHaveAttribute("rel", "noopener noreferrer");
     await userEvent.click(screen.getByRole("checkbox"));
-    await userEvent.click(screen.getByRole("button", { name: /continue with goodDrops/i }));
+    await userEvent.click(screen.getByRole("button", { name: /sign in with goodDrops/i }));
+    expect(screen.getByRole("link", { name: /join gooddrops/i })).toHaveAttribute("href", "https://www.gooddrops.xyz/?via=goodbuild");
     await userEvent.type(screen.getByLabelText(/your gooddrops email/i), "ada@lagosbuilders.xyz");
     await userEvent.click(screen.getByRole("button", { name: /^continue$/i }));
     expect(auth.sendEmailCode).toHaveBeenCalledWith("ada@lagosbuilders.xyz", "gooddrops");
@@ -205,16 +210,17 @@ describe("connect modal", () => {
     expect(screen.getByLabelText(/email address/i)).toBeInTheDocument();
   });
 
-  it("hides Continue with GoodDrops when it is switched off", async () => {
+  it("hides Sign in with GoodDrops when it is switched off", async () => {
     await openModal(makeAuth());
-    expect(screen.queryByRole("button", { name: /continue with gooddrops/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /sign in with gooddrops/i })).toBeNull();
+    expect(screen.queryByRole("link", { name: /join gooddrops/i })).toBeNull();
   });
 
   it("offers Continue with GoodCash next to GoodDrops and sends the code through GoodCash's Magic app (D279)", async () => {
     localStorage.clear();
     const auth = makeAuth({ partners: ["gooddrops", "goodcash"] });
     await openModal(auth);
-    expect(screen.getByRole("button", { name: /continue with gooddrops/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /sign in with gooddrops/i })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(screen.getByRole("button", { name: /continue with goodcash/i }));
     expect(screen.getByRole("dialog")).toHaveAccessibleName("Sign in with GoodCash");

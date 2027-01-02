@@ -2,6 +2,7 @@ import { keccak256, toHex } from "viem";
 import { createSiweMessage } from "viem/siwe";
 
 import type { MagicApp } from "./partners";
+import { capturePartnerReferral, clearPartnerReferral } from "./partner-referrals";
 import type { Attestation, SessionUser, WalletKind } from "./types";
 
 /** Chains a sign-in message may name. Sign-in costs nothing on either. */
@@ -85,6 +86,7 @@ export async function signInWithEthereum(args: SignInArgs): Promise<SessionUser>
   const f = args.fetchImpl ?? fetch;
   const loc = args.location ?? window.location;
   const now = args.now ?? new Date();
+  const signupReferral = typeof window === "undefined" ? undefined : capturePartnerReferral(window.location.search);
 
   const nonceRes = await f("/api/auth/nonce", { cache: "no-store", credentials: "same-origin" });
   if (!nonceRes.ok) throw new SignInError(await errorCode(nonceRes));
@@ -116,10 +118,11 @@ export async function signInWithEthereum(args: SignInArgs): Promise<SessionUser>
     method: "POST",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message, signature, walletKind: args.walletKind, magicApp: args.magicApp, attestation: args.attestation, didToken }),
+    body: JSON.stringify({ message, signature, walletKind: args.walletKind, magicApp: args.magicApp, attestation: args.attestation, didToken, signupReferral }),
   });
   if (!verifyRes.ok) throw new SignInError(await errorCode(verifyRes));
   const { user } = (await verifyRes.json()) as { user: SessionUser };
+  if (signupReferral) clearPartnerReferral();
   return user;
 }
 

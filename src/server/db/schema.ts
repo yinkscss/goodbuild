@@ -34,7 +34,11 @@ export const users = pgTable("users", {
   showBadge: boolean("show_badge").notNull().default(true),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   lastSeenAt: timestamp("last_seen_at", { withTimezone: true }).notNull().defaultNow(),
-});
+  /** Public partner referral link tag, set at account creation only. Never an award or membership claim. */
+  signupReferral: text("signup_referral").$type<"gooddrops">(),
+}, (t) => [
+  check("users_signup_referral_check", sql`${t.signupReferral} is null or ${t.signupReferral} = 'gooddrops'`),
+]);
 
 /** Server-side session rows so sign-out and rotation can revoke a cookie. */
 export const sessions = pgTable(

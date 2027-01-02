@@ -41,7 +41,7 @@ export async function POST(request: Request) {
       ? (await magicAdmin().users.getMetadataByToken(body.didToken)).email ?? undefined
       : undefined;
     const db = await getDb();
-    let user = await signInUser(db, { wallet: address, walletKind: partner ?? body.walletKind, email, attestation: body.attestation });
+    let user = await signInUser(db, { wallet: address, walletKind: partner ?? body.walletKind, email, attestation: body.attestation, signupReferral: body.signupReferral });
     // A partner's wallet is often already face-verified with GoodDollar (D234): read that from Celo now, so the
     // person shows as verified straight away instead of after pressing Verify. Never blocks sign-in.
     if (partner && !user.verifiedAt) {

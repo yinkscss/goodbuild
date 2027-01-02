@@ -13,6 +13,8 @@ export const verifyBody = z.object({
   didToken: z.string().min(20).max(8000).optional(),
   /** Which Magic app made an email wallet (D234): ours, or a partner's (shared sign-in). Defaults to ours. */
   magicApp: z.enum(["own", ...PARTNER_IDS]).optional(),
+  /** An optional public link tag, unrelated to verified identity or rewards. */
+  signupReferral: z.literal("gooddrops").optional(),
   attestation: z
     .object({
       ageOk: z.boolean(),
