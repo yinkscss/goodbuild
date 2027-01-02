@@ -62,6 +62,8 @@ export type ModelEvent =
 
 export interface ModelRequest {
   tier: ModelTier;
+  /** A user-selected advanced text build must use the verified credit route only. */
+  strictClaude?: boolean;
   messages: ChatMessage[];
   tools?: ToolSpec[];
   maxTokens: number;
@@ -91,6 +93,15 @@ export class ModelUnavailableError extends Error {
   constructor(message: string) {
     super(message);
     this.name = "ModelUnavailableError";
+  }
+}
+
+/** A new routed provider already emitted data. Retrying the call would replay the request on a
+ * different provider and could duplicate output; only the person's explicit Retry may resume. */
+export class ModelInterruptedError extends ModelUnavailableError {
+  constructor(message: string) {
+    super(message);
+    this.name = "ModelInterruptedError";
   }
 }
 

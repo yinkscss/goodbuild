@@ -1,5 +1,8 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
+import { modelMode, type ModelMode } from "@/lib/model-modes";
+import { claudeCreditsConfig } from "@/server/agent/ai-credits";
 import { isContinuation, jevMode } from "../agent/jev";
 import { and, asc, eq, gt, inArray, sql } from "drizzle-orm";
 
@@ -52,6 +55,8 @@ type QueueArgs = {
   mode: TurnMode;
   prompt?: string;
   userMessageId?: string;
+  /** Client retry key for a new recovery message only, namespaced to owner + project. */
+  admissionKey?: string;
   intake?: boolean;
   retryOfJobId?: string;
   /** With a retry (D164): what else is wrong, such as the preview's error, added to the saved draft's notes for the builder. */
@@ -69,6 +74,7 @@ type QueueArgs = {
   assetIds?: string[];
   /** D190: thinking on for this message (the brain pill). Off by default. */
   think?: boolean;
+  modelMode?: ModelMode;
   /**
    * D177: the automatic re-run of a build that failed because GoodBuild's AI account was empty. It waits while builds
    * are paused and keeps the failed build's funding as it was: its unspent free allowance moves to it, or a credit
@@ -76,6 +82,14 @@ type QueueArgs = {
    */
   held?: boolean;
 };
+
+/** The existing unique user-message index is the durable admission ledger for recovery resends.
+ * Namespace the untrusted UUID to owner/project so a key cannot replay another person's request. */
+function admissionMessageId(args: Pick<QueueArgs, "projectId" | "userId" | "admissionKey">): string | undefined {
+  if (!args.admissionKey) return undefined;
+  const hex = createHash("sha256").update(JSON.stringify([args.projectId, args.userId, args.admissionKey.toLowerCase()])).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
 
 /**
  * Queue a turn. The user message is saved now (queued), so a reload before the job starts
@@ -100,12 +114,12 @@ async function queueTurn(tx: Db, args: QueueArgs, funding: FundingSource, holdMi
   } else {
     const [m] = await tx
       .insert(messages)
-      .values({ projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.think ? { think: true } : {}), ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
+      .values({ ...(args.admissionKey ? { id: admissionMessageId(args) } : {}), projectId: args.projectId, role: "user", content: prompt, status: "queued", meta: { mode: args.mode, ...(args.think ? { think: true } : {}), ...(args.retryOfJobId ? { action: "retry", retryOfJobId: args.retryOfJobId } : {}), ...(args.assetIds ? { assetIds: args.assetIds } : {}) } })
       .returning({ id: messages.id });
     messageId = m.id;
   }
   const [job] = await tx.insert(turnJobs).values({ projectId: args.projectId, userId: args.userId, mode: args.mode, prompt, userMessageId: messageId, funding, holdMicro, retryOfJobId: args.retryOfJobId, baseVersion: args.baseVersion ?? 0, deliveryIndex: args.deliveryIndex }).returning();
-  await tx.update(messages).set({ meta: sql`coalesce(${messages.meta}, '{}'::jsonb) || ${JSON.stringify({ mode: args.mode, jobId: job.id, ...(args.think ? { think: true } : {}), ...(args.buildFromIntake ? { buildFromIntake:true } : {}), ...(args.jev ? { jev: args.jev } : {}), ...(args.intake ? { intake: true } : {}), ...(args.action ? { turnAction: args.action } : {}) })}::jsonb` }).where(eq(messages.id, messageId));
+  await tx.update(messages).set({ meta: sql`coalesce(${messages.meta}, '{}'::jsonb) || ${JSON.stringify({ mode: args.mode, jobId: job.id, ...(args.modelMode && args.modelMode !== "auto" ? { modelMode: modelMode(args.modelMode) } : {}), ...(args.think ? { think: true } : {}), ...(args.buildFromIntake ? { buildFromIntake:true } : {}), ...(args.jev ? { jev: args.jev } : {}), ...(args.intake ? { intake: true } : {}), ...(args.action ? { turnAction: args.action } : {}) })}::jsonb` }).where(eq(messages.id, messageId));
   return job;
 }
 
@@ -137,6 +151,13 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
     // Serialise retries, milestone advancement and first-delivery admission per project.
     const [project] = await tx.select().from(projects).where(and(eq(projects.id, args.projectId), eq(projects.ownerId, args.userId))).for("update");
     if (!project) throw new Error("project_not_found");
+    if (args.admissionKey) {
+      const [existing] = await tx.select().from(turnJobs).where(and(eq(turnJobs.userMessageId, admissionMessageId(args)!), eq(turnJobs.projectId, args.projectId), eq(turnJobs.userId, args.userId)));
+      if (existing) {
+        if (existing.prompt !== args.prompt?.trim()) throw new Error("idempotency_conflict");
+        return { job: existing }; // Never reserve credits or create another job after a lost acknowledgement.
+      }
+    }
     if (args.userMessageId) {
       const [existing] = await tx.select().from(turnJobs).where(eq(turnJobs.userMessageId, args.userMessageId));
       if (existing) return { job: existing };
@@ -159,7 +180,12 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
       if ((await activeJobs(tx, project.id)).length) throw new Error("retry_busy");
       const [original] = await tx.select().from(messages).where(eq(messages.id, source.userMessageId));
       const originalAction = original?.meta?.turnAction as TurnAction | undefined;
-      args = { ...args, think: original?.meta?.think === true, action: originalAction, jev:original?.meta?.jev as QueueArgs["jev"], buildFromIntake:original?.meta?.buildFromIntake === true, mode: source.mode as TurnMode, prompt: (original?.meta?.buildFromIntake === true || originalAction === "start_building" || originalAction === "skip_questions" || (!original?.meta?.jev && /^(Skip the questions, just build it|Start building)[.!]?$/i.test(source.prompt))) ? (await tx.select().from(buildDeliveries).where(eq(buildDeliveries.projectId, project.id)))[0]?.plan.goal ?? source.prompt : source.prompt, userMessageId: undefined, intake: Boolean(original?.meta?.intake), assetIds: original?.meta?.assetIds as string[] | undefined, deliveryIndex: source.deliveryIndex ?? undefined };
+      args = { ...args, modelMode: modelMode(original?.meta?.modelMode), think: original?.meta?.think === true, action: originalAction, jev:original?.meta?.jev as QueueArgs["jev"], buildFromIntake:original?.meta?.buildFromIntake === true, mode: source.mode as TurnMode, prompt: (original?.meta?.buildFromIntake === true || originalAction === "start_building" || originalAction === "skip_questions" || (!original?.meta?.jev && /^(Skip the questions, just build it|Start building)[.!]?$/i.test(source.prompt))) ? (await tx.select().from(buildDeliveries).where(eq(buildDeliveries.projectId, project.id)))[0]?.plan.goal ?? source.prompt : source.prompt, userMessageId: undefined, intake: Boolean(original?.meta?.intake), assetIds: original?.meta?.assetIds as string[] | undefined, deliveryIndex: source.deliveryIndex ?? undefined };
+    }
+    // Ordinary plans and first-intake builds remain automatic; advanced is paid established-project coding only.
+    if (args.modelMode === "advanced") {
+      if (!claudeCreditsConfig("sonnet", env) || args.mode !== "build" || args.intake || project.currentVersion === 0) throw new Error("model_mode_unavailable");
+      args.useCredits = true; // Explicit choice; never consume platform sponsorship for Advanced.
     }
     if (!source && jevMode(env) === "on" && (args.mode === "build" || args.intake)) {
       args.jev = { advance: args.continueDelivery === true, ...(args.action ? { reuse: args.action } : {}) };
@@ -220,6 +246,7 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
       if (source.funding === "platform" && !allowance) throw new Error("retry_not_held");
       const decision = allowance ? { allowed: true as const, funding: "platform" as const, holdMicro: 0 } : await decideStart(tx, { userId: args.userId, projectId: args.projectId, mode: args.mode }, env);
       if (!decision.allowed) return { refused: decision };
+      if (args.modelMode === "advanced" && decision.funding !== "paid") throw new Error("model_mode_unavailable");
       const job = await queueTurn(tx, args, decision.funding, decision.holdMicro);
       if (allowance) await tx.update(buildSponsorships).set({ jobId: job.id }).where(eq(buildSponsorships.jobId, source.id));
       const [draft] = await tx.select().from(buildDrafts).where(eq(buildDrafts.jobId, source.id));
@@ -233,6 +260,7 @@ export async function startTurn(db: Db, args: QueueArgs, env: Record<string, str
     // decideStart still refuses when they have none, and the workspace then offers a top-up.
     const decision = sponsored ? { allowed: true as const, funding: "platform" as const, holdMicro: 0 } : await decideStart(tx, { userId: args.userId, projectId: args.projectId, mode: args.mode }, env);
     if (!decision.allowed) return { refused: decision };
+    if (args.modelMode === "advanced" && decision.funding !== "paid") throw new Error("model_mode_unavailable");
     const job = await queueTurn(tx, args, decision.funding, decision.holdMicro);
     if (sponsored && key) await tx.insert(buildSponsorships).values({ jobId: job.id, allowanceKey: key, limitMicro: limit });
     if (source) {

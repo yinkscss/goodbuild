@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { ModelMode } from "@/lib/model-modes";
 
 import { applyTurnEvent, emptyTurn, type LiveTurn } from "@/lib/live-turn";
 import { AUTO_FIX_LEAD, isInfraError, previewFixPrompt, shouldAutoFix, type PreviewError } from "@/lib/preview-errors";
@@ -18,7 +19,7 @@ export interface UseWorkspace {
   running: boolean;
   /** Queue a prompt on the server; it runs after any turn ahead of it (AI_AGENT.md §4). */
   /** `skipPlan` builds even on a project's first message, for a plan the person already approved. */
-  send: (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => void;
+  send: (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction; modelMode?: ModelMode }) => void;
   /** D190: thinking on for this person's builds (the brain pill). Off by default, so builds are fast. */
   think: boolean;
   setThink: (on: boolean) => void;
@@ -45,6 +46,10 @@ export interface UseWorkspace {
   /** A message refused for credits is waiting to send (D184). */
   pendingSend: boolean;
   sendPending: () => void;
+  /** Explicit recovery only: rejected premium prompts and attachments stay in this visit's chat. */
+  qualityRecovery?: Array<{ id: number; prompt: string; assetIds: string[]; sending?: boolean }>;
+  resendQuality?: (id: number, mode: "auto" | "fast") => void;
+  discardQuality?: (id: number) => void;
   clearNeedsCredits: () => void;
   /** D269: the last send or retry was refused because other builds hold this person's credit. It isn't "out of credits". */
   creditsHeld: boolean;
@@ -125,7 +130,7 @@ export async function visualCheckFailure(res: Response): Promise<string> {
   return CHECK_FAILED;
 }
 
-type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean };
+type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean; modelMode?: ModelMode; admissionKey?: string };
 
 const THINK_KEY = "gb:think";
 /** How often to look whether credit held by other builds is free again (D269). */
@@ -138,7 +143,16 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [error, setError] = React.useState<string | null>(null);
   const [needsCredits, setNeedsCredits] = React.useState(false);
   /** D184: the message a send was refused for credits on, sent again once credits land. */
-  const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
+  const [pendingSend, setPendingSendState] = React.useState<EnqueueBody | null>(null);
+  const pendingSendRef = React.useRef<EnqueueBody | null>(null);
+  const setPendingSend = React.useCallback((body: EnqueueBody | null) => {
+    pendingSendRef.current = body;
+    setPendingSendState(body);
+  }, []);
+  const [qualityRecovery, setQualityRecovery] = React.useState<Array<{ id: number; body: EnqueueBody & { prompt: string }; sending?: boolean }>>([]);
+  const nextQualityId = React.useRef(0);
+  const inFlightQualityIds = React.useRef(new Set<number>());
+  const recoveryAssets = React.useMemo(() => new Set([...qualityRecovery.flatMap(item => item.body.assetIds ?? []), ...(pendingSend?.assetIds ?? [])]), [qualityRecovery, pendingSend]);
   const [creditsHeld, setCreditsHeld] = React.useState(false);
   const [previewError, setPreviewErrorState] = React.useState<PreviewError | null>(null);
   // The crash as it is now, for a retry to remember which one its note carried (D164).
@@ -167,7 +181,13 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
    * queue behind a running turn on the server, so they survive a reload or a closed tab.
    */
   const enqueue = React.useCallback(
-    async (body: EnqueueBody) => {
+    async (body: EnqueueBody, onOutcome?: (recoverable: boolean) => void) => {
+      if (onOutcome && pendingSendRef.current) {
+        setError("Finish the earlier request waiting for credits before resending this request.");
+        onOutcome(false);
+        return;
+      }
+      let recoverable = false;
       setError(null);
       setCheckFailed(null);
       // A new message answers whatever the preview showed; a crash after it is shown again.
@@ -192,28 +212,46 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
           body: JSON.stringify(body),
         });
         if (res.ok) {
-          setNeedsCredits(false);
-          setCreditsHeld(false);
-          setPendingSend(null);
+          recoverable = true;
+          if (!pendingSendRef.current || pendingSendRef.current === body) {
+            setNeedsCredits(false);
+            setCreditsHeld(false);
+            setPendingSend(null);
+          }
         }
         if (!res.ok) {
           const failure = await res.json().then((b: { error?: string; message?: string }) => b).catch(() => null);
           // D184: out of credits shows the one card, and the message waits to send once credits land. No error text.
           // D269: credit that other builds have set aside isn't missing, so never ask for more.
           if (res.status === 402 && failure?.error !== "one_build_at_a_time") {
-            const held = failure?.error === "credit_held";
-            setCreditsHeld(held);
-            setNeedsCredits(!held);
-            setPendingSend(body);
-          } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : res.status === 402 && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
+            if (pendingSendRef.current && pendingSendRef.current !== body && (onOutcome || pendingSendRef.current.admissionKey)) {
+              setError("Finish the earlier request waiting for credits before resending this request.");
+            } else {
+              const held = failure?.error === "credit_held";
+              setCreditsHeld(held);
+              setNeedsCredits(!held);
+              setPendingSend(body);
+              recoverable = true;
+            }
+          } else if (failure?.error === "model_mode_unavailable" && body.prompt) {
+            const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt, admissionKey: body.admissionKey ?? crypto.randomUUID() } };
+            setQualityRecovery((items) => [...items, rejected]);
+            recoverable = true;
+            if (!pendingSendRef.current || pendingSendRef.current === body) {
+              setPendingSend(null);
+              setNeedsCredits(false);
+              setCreditsHeld(false);
+            }
+          } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : (res.status === 402 || failure?.error === "model_mode_unavailable") && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
       } catch {
         setError("Couldn't reach GoodBuild. Check your connection and try again.");
       } finally {
         await refresh().catch(() => undefined);
+        onOutcome?.(recoverable);
       }
     },
-    [projectId, refresh, setPreviewError],
+    [projectId, refresh, setPreviewError, setPendingSend],
   );
 
   const retry = React.useCallback((jobId: string, useCredits = false, note?: string) => {
@@ -241,8 +279,10 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
           }
           else setError(body.message ?? "Couldn't pick up this build. Reload and try again.");
         } else {
-          setNeedsCredits(false);
-          setCreditsHeld(false);
+          if (!pendingSendRef.current) {
+            setNeedsCredits(false);
+            setCreditsHeld(false);
+          }
           // The builder has the crash now; a newer one reported meanwhile stays.
           if (carried) setPreviewError((current) => (current === carried ? null : current));
         }
@@ -257,8 +297,8 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   // The files waiting above the composer go with the next message sent (read at send time).
   const pendingAssets = React.useRef<string[]>([]);
   React.useLayoutEffect(() => {
-    pendingAssets.current = state.assets.filter((a) => a.pending).map((a) => a.id);
-  }, [state.assets]);
+    pendingAssets.current = state.assets.filter((a) => a.pending && !recoveryAssets.has(a.id)).map((a) => a.id);
+  }, [state.assets, recoveryAssets]);
   // D190: the brain pill. Remembered in this browser only; off when storage is blocked.
   const [think, setThinkState] = React.useState(false);
   const thinkRef = React.useRef(false);
@@ -284,12 +324,12 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   }, []);
 
   const send = React.useCallback(
-    (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => {
+    (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction; modelMode?: ModelMode }) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
       const assetIds = pendingAssets.current;
       pendingAssets.current = [];
-      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(thinkRef.current ? { think: true } : {}), ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}) }));
+      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(thinkRef.current ? { think: true } : {}), ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}), ...(opts?.modelMode ? { modelMode: opts.modelMode } : {}) }));
     },
     [enqueue],
   );
@@ -420,21 +460,32 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     [projectId, refresh, setPreviewError],
   );
 
+  /** A recovered request carries its admission key through the existing credit flow. A failed
+   * credit-triggered resend must return to its explicit recovery card, not lose the prompt/key. */
+  const enqueueCreditPending = React.useCallback((body: EnqueueBody) => {
+    sending.current = sending.current.then(() => enqueue(body, body.admissionKey && body.prompt ? (recoverable) => {
+      if (!recoverable) {
+        const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt! } };
+        setQualityRecovery(items => [...items, rejected]);
+      }
+    } : undefined));
+  }, [enqueue]);
+
   // D269: while other builds hold the credit, look again now and then. Once it's free, the waiting message goes.
   React.useEffect(() => {
     if (!creditsHeld) return;
     const timer = setInterval(() => {
       void refresh()
         .then((next) => {
-          if (!next || next.creditsHeld) return;
+          if (!next || next.creditsHeld || pendingSendRef.current !== pendingSend) return;
           setCreditsHeld(false);
           setPendingSend(null);
-          if (pendingSend) void enqueue(pendingSend);
+          if (pendingSend) enqueueCreditPending(pendingSend);
         })
         .catch(() => undefined);
     }, HELD_CHECK_MS);
     return () => clearInterval(timer);
-  }, [creditsHeld, pendingSend, refresh, enqueue]);
+  }, [creditsHeld, pendingSend, refresh, enqueueCreditPending, setPendingSend]);
 
   const [uploading, setUploading] = React.useState(0);
   const upload = React.useCallback(
@@ -536,11 +587,26 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     onCaptureSkipped,
     onPreviewError,
     changeAssetKind,
-    state,
+    state: recoveryAssets.size ? { ...state, assets: state.assets.map(a => recoveryAssets.has(a.id) ? { ...a, pending: false } : a) } : state,
     live,
     running: (Boolean(live) && live?.phase === "running") || state.jobs.length > 0,
     send,
     retry,
+    qualityRecovery: qualityRecovery.map(({id,body,sending}) => ({ id, prompt: body.prompt, assetIds: body.assetIds ?? [], sending })),
+    resendQuality: (id, mode) => {
+      const pending = qualityRecovery.find((item) => item.id === id);
+      if (!pending || inFlightQualityIds.current.has(id) || pendingSendRef.current) return;
+      inFlightQualityIds.current.add(id);
+      setQualityRecovery(items => items.map(item => item.id === id ? { ...item, sending: true } : item));
+      sending.current = sending.current.then(() => enqueue({ ...pending.body, modelMode: mode }, (recoverable) => {
+        inFlightQualityIds.current.delete(id);
+        setQualityRecovery(items => recoverable ? items.filter(item => item.id !== id) : items.map(item => item.id === id ? { ...item, sending: false } : item));
+      }));
+    },
+    discardQuality: (id) => {
+      if (inFlightQualityIds.current.has(id)) return;
+      setQualityRecovery(items => items.filter(item => item.id !== id));
+    },
     previewError,
     stop,
     answerPlan,
@@ -556,10 +622,11 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     heldPrompt: creditsHeld ? (pendingSend?.prompt ?? null) : null,
     pendingSend: pendingSend !== null,
     sendPending: () => {
-      const body = pendingSend;
+      const body = pendingSendRef.current;
+      if (!body) return;
       setPendingSend(null);
       setNeedsCredits(false);
-      if (body) void enqueue(body);
+      enqueueCreditPending(body);
     },
     upload,
     removeAsset,

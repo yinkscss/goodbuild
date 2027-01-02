@@ -7,7 +7,7 @@ import { providerStatus } from "@/server/db/provider-schema";
 import { sendTelegram } from "@/server/support/ticket";
 import { buyerWallet, creditsBalance, LOW_CREDITS_USD } from "@/server/ai-credits/topup";
 import { checkAiCredits } from "@/server/alerts/wallet-low";
-import { aiCreditsConfig, probeAiCredits } from "./ai-credits";
+import { aiCreditsConfig, probeAiCredits, probeClaudeCredits } from "./ai-credits";
 import { MODEL_IDS } from "./model";
 
 /**
@@ -79,6 +79,7 @@ export async function pauseProvider(db: Db, provider: Provider, reason: string, 
   await ensureRow(db, provider);
   // D281: an empty DeepSeek account stops nothing while the AI credits bought with G$ still answer.
   if (provider === "deepseek" && (await probeAiCredits(env, fetcher)) === true) return false;
+  if (provider === "anthropic" && (await probeClaudeCredits(env, fetcher)) === true) return false;
   const rows = await db
     .update(providerStatus)
     .set({ pausedAt: new Date(), reason: reason.slice(0, 500), updatedAt: new Date() })
@@ -219,6 +220,8 @@ export async function runProviderChecks(db: Db, env: Env = process.env, fetcher:
       else if ((await probeAiCredits(env, fetcher)) === true) resumed = (await resumeProvider(db, provider, "the AI credits work", env, fetcher)) || resumed;
     } else if ((await probeAnthropic(env, fetcher)) === true) {
       resumed = (await resumeProvider(db, provider, "a test call worked", env, fetcher)) || resumed;
+    } else if ((await probeClaudeCredits(env, fetcher)) === true) {
+      resumed = (await resumeProvider(db, provider, "the G$ Sonnet route works", env, fetcher)) || resumed;
     }
   }
   if (env.DEEPSEEK_API_KEY && (await claim(db, "deepseek", "lastBalanceCheckAt", BALANCE_EVERY_MS, now))) {

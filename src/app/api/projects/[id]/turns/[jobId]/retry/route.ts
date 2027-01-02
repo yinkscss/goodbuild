@@ -19,6 +19,7 @@ export async function POST(request: Request, ctx: RouteContext<"/api/projects/[i
     kickWorker();
     return NextResponse.json({ jobId: started.job.id, messageId: started.job.userMessageId, status: started.job.status }, { status: 202 });
   } catch (error) {
+    if (error instanceof Error && error.message === "model_mode_unavailable") return NextResponse.json({ error: "model_mode_unavailable", message: "Advanced is unavailable for this retry. Your saved draft is intact; retry when Advanced is available again. To use Auto or Fast, send a new request from the composer." }, { status: 409 });
     const reason = error instanceof Error ? error.message : "";
     if (["project_not_found", "retry_not_found"].includes(reason)) return NextResponse.json({ error: "not_found" }, { status: 404 });
     if (["retry_stale", "retry_busy", "retry_not_failed"].includes(reason)) return NextResponse.json({ error: reason, message: "This build has been superseded or is already running. Reload to continue from the current version." }, { status: 409 });

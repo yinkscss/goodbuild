@@ -10,13 +10,14 @@ import { pickEstimates, realEstimates, type WorkspaceEstimate } from "@/server/c
 import { dbAssetStore } from "@/server/agent/asset-store";
 import { publicAssetOrigin, publicAssetUrl } from "@/server/agent/asset-url";
 import type { AssetInfo } from "@/server/agent/assets";
+import { claudeCreditsConfig } from "@/server/agent/ai-credits";
 import { MODEL_IDS, TIER_FOR } from "@/server/agent/model";
 import { systemPrompt } from "@/server/agent/prompt";
 import { listVersions, loadFiles } from "@/server/agent/store";
 import { starterFiles, withStarterHelpers } from "@/server/agent/template";
 import { activeJobs } from "@/server/jobs/jobs";
 import { projectWaiting } from "@/server/agent/provider-status";
-import { shouldOfferVerification } from "@/server/credits/cap";
+import { canStartPaidBuild, shouldOfferVerification } from "@/server/credits/cap";
 import { freePolicy } from "@/server/credits/free-grants";
 import { availableMicro } from "@/server/credits/available";
 import { getCredits } from "@/server/credits";
@@ -72,6 +73,7 @@ export interface WorkspaceState {
   freePolicy: "verified" | "legacy";
   /** Paid credit plus free AI left, in micro-USD (null when the ledger is unreadable). Shown in the header chip. */
   availableMicro: number | null;
+  advancedAvailable?: boolean;
   jobs: Array<{ id: string; status: "queued" | "running"; userMessageId: string; assistantMessageId: string | null; mode: string }>;
   /** D177: a queued request of this project waits for GoodBuild's empty AI account, and starts on its own when it works. */
   aiPaused?: boolean;
@@ -127,6 +129,7 @@ export async function workspaceState(db: Db, projectId: string, ownerId: string)
     upgradableContracts: contracts.upgradable,
     offerVerification: await shouldOfferVerification(db, ownerId),
     freePolicy: freePolicy(process.env),
+    advancedAvailable: Boolean(project.currentVersion && claudeCreditsConfig("sonnet") && await canStartPaidBuild(db, { userId: ownerId, projectId }).catch(() => false)),
     remembered: ((project.memory as { decisions?: string[] } | null)?.decisions ?? []).slice(0, 15),
     availableMicro: await availableMicro(db, ownerId, (await getCredits(ownerId, db)).balanceMicro),
     // D185: from what builds really cost lately; the formula only where there's too little data.

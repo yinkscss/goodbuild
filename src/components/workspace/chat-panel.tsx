@@ -14,6 +14,7 @@ import { CONTINUE_PROMPT, FIX_PROMPT, previewFixPrompt } from "@/lib/preview-err
 import { milestoneName } from "@/lib/plain-words";
 import { isSubmitShortcut } from "@/lib/prompt";
 import { isNearBottom } from "@/lib/scroll";
+import type { ModelMode } from "@/lib/model-modes";
 import type { TurnMode, TurnRecord } from "@/lib/turn-types";
 import { cn } from "@/lib/utils";
 import { DeployButton } from "@/components/deploy/deploy-trigger";
@@ -93,10 +94,10 @@ export function ChatPanel({
   // The newest reply's questions are still open: a typed answer in the composer answers the next one.
   const openIntake = lastRecord?.intake && !running && (lastRecord.intake.for === "plan" || !state.project.currentVersion) ? lastRecord.intake : null;
   const openQuestion = openIntake ? openIntake.questions[nextQuestion(openIntake)] : undefined;
-  const onComposerSend = (prompt: string, mode: TurnMode) => {
+  const onComposerSend = (prompt: string, mode: TurnMode, modelMode?: ModelMode) => {
     const text = prompt.trim();
     if (lastAssistantId && openQuestion && mode === (openIntake?.for === "plan" ? "plan" : "build") && text.length <= PLAN_OTHER_MAX) ws.answerPlan(lastAssistantId, openQuestion.id, { picks: [], other: text });
-    else send(prompt, mode);
+    else send(prompt, mode, modelMode ? { modelMode } : undefined);
   };
   // "Change something" on a drafted plan: the composer, in Plan mode, with the cursor in it.
   const [composerCue, setComposerCue] = React.useState(0);
@@ -251,6 +252,20 @@ export function ChatPanel({
             {ws.error}
           </p>
         )}
+        {ws.qualityRecovery?.map((item) => (
+          <section key={item.id} className="rounded-block bg-canvas p-4 text-sm" role="alert" aria-label="Advanced request not queued" aria-busy={item.sending}>
+            <p className="font-semibold text-ink">Advanced is unavailable</p>
+            <p className="mt-1 text-xs text-grey-600">Choose how to send your saved request, or discard it. Repeated attempts won’t queue it twice.</p>
+            <p className="mt-3 max-h-32 overflow-auto break-words whitespace-pre-wrap text-ink">{item.prompt}</p>
+            {item.assetIds.length > 0 && <p className="mt-1 text-xs text-grey-600">{item.assetIds.length} attached {item.assetIds.length === 1 ? "file" : "files"} will go with this request.</p>}
+            {ws.pendingSend && <p className="mt-2 text-xs text-grey-600">Finish the earlier request waiting for credits before resending.</p>}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" disabled={item.sending || ws.pendingSend} onClick={() => ws.resendQuality?.(item.id, "auto")} className="rounded-full bg-violet px-3 py-2 text-xs font-medium text-white outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Auto</button>
+              <button type="button" disabled={item.sending || ws.pendingSend} onClick={() => ws.resendQuality?.(item.id, "fast")} className="rounded-full bg-surface px-3 py-2 text-xs font-medium text-ink outline-none focus-visible:shadow-focus disabled:opacity-50">Send with Fast</button>
+              <button type="button" disabled={item.sending} onClick={() => ws.discardQuality?.(item.id)} className="rounded-full px-3 py-2 text-xs text-grey-600 outline-none focus-visible:shadow-focus disabled:opacity-50">Discard</button>
+            </div>
+          </section>
+        ))}
         {next.works && <LogoChip projectId={state.project.id} assets={state.assets} onUpload={ws.upload} uploading={ws.uploading} onUse={suggest} disabled={running} />}
         {next.publish && publish && onPublish && <PublishNextStep info={publish} onPublish={onPublish} />}
         {!running && !waitingNext && state.delivery && state.delivery.completed > 0 && state.delivery.completed < state.delivery.milestones.length && (
@@ -321,6 +336,8 @@ export function ChatPanel({
         estimate={state.estimate}
         availableMicro={state.availableMicro}
         onSend={onComposerSend}
+        advancedAvailable={state.advancedAvailable}
+        answeringQuestion={Boolean(openQuestion)}
         think={ws.think}
         onThink={ws.setThink}
         onStop={ws.stop}
@@ -357,6 +374,8 @@ export function Composer({
   onStop,
   placeholder,
   focusCue = 0,
+  advancedAvailable = false,
+  answeringQuestion = false,
 }: {
   /** `pending`: uploaded since the last message; shown as chips and sent with the next one. */
   assets: Array<AssetInfo & { pending?: boolean }>;
@@ -369,7 +388,9 @@ export function Composer({
   estimate: { buildMicro: number; planMicro: number; buildHighMicro?: number; nextPartMicro?: number };
   /** What the person can spend now (paid plus free); null when unknown. Below a build's estimate, the composer says so (D138). */
   availableMicro?: number | null;
-  onSend: (prompt: string, mode: TurnMode) => void;
+  onSend: (prompt: string, mode: TurnMode, modelMode?: ModelMode) => void;
+  advancedAvailable?: boolean;
+  answeringQuestion?: boolean;
   onStop?: () => Promise<void>;
   /** D190: the brain pill. Without onThink there is no pill. */
   think?: boolean;
@@ -380,6 +401,10 @@ export function Composer({
 }) {
   const [value, setValue] = React.useState("");
   const [mode, setMode] = React.useState<TurnMode>("build");
+  const [quality, setQuality] = React.useState<ModelMode>("auto");
+  const canAdvanced = Boolean(advancedAvailable && mode === "build" && !answeringQuestion);
+  // Do not silently send at another tier when a stale selection becomes unavailable.
+  const blockedQuality = quality === "advanced" && !canAdvanced;
   const ref = React.useRef<HTMLTextAreaElement>(null);
 
   React.useLayoutEffect(() => {
@@ -400,9 +425,11 @@ export function Composer({
   }, [focusCue]);
 
   function submit() {
-    if (!value.trim()) return;
-    onSend(value, mode);
+    if (!value.trim() || blockedQuality) return;
+    if (quality === "auto") onSend(value, mode);
+    else onSend(value, mode, quality);
     setValue("");
+    setQuality("auto");
   }
 
   const est = mode === "plan" ? estimate.planMicro : estimate.buildMicro;
@@ -468,7 +495,7 @@ export function Composer({
         className="block w-full resize-none bg-transparent px-1 text-sm leading-[22px] outline-none placeholder:text-grey-400 focus-visible:shadow-none"
       />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-        <div className="flex items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
         <AttachMenu onUpload={(f, k) => void onUpload(f, k)} uploading={uploading} />
         {earlier.length > 0 && (
           <button
@@ -517,11 +544,35 @@ export function Composer({
             {think && <span className="hidden sm:inline">Think</span>}
           </button>
         )}
+        <label className="relative inline-flex h-8 shrink-0 items-center rounded-full bg-surface text-grey-600 hover:text-violet focus-within:shadow-focus">
+          <span className="sr-only">Response quality for next message</span>
+          <select
+            aria-label="Response quality for next message"
+            value={quality}
+            onChange={(e) => setQuality(e.target.value as ModelMode)}
+            disabled={answeringQuestion && !blockedQuality}
+            className={cn("h-8 appearance-none rounded-full bg-transparent pl-3 pr-7 text-xs font-medium text-ink outline-none disabled:opacity-50", quality === "advanced" ? "w-[118px]" : "w-[76px]")}
+          >
+            <option value="auto">Auto</option>
+            <option value="fast">Fast</option>
+            <option value="advanced" disabled={!canAdvanced}>Advanced{canAdvanced ? "" : " · unavailable"}</option>
+            <option value="expert" disabled>Expert · unavailable</option>
+          </select>
+          <ChevronDown className="pointer-events-none absolute right-2 size-3" aria-hidden />
+        </label>
+        {blockedQuality && <span className="text-xs text-warning" role="status">Advanced is unavailable. Choose Auto or Fast.</span>}
+        {quality !== "auto" && !blockedQuality && !answeringQuestion && (
+          <span className="basis-full text-[11px] text-grey-600" aria-live="polite">
+            {quality === "fast" ? "Lower-cost text steps. Image work stays automatic." : "More capable text building, paid by usage. Image work stays automatic."}
+          </span>
+        )}
         {/* D164: what the toggle means, in words a phone shows too (hover titles don't show on phones). */}
         <span className="min-w-0 text-[11px] text-grey-600" aria-live="polite">{mode === "plan" ? "Talk it through. Nothing changes." : think ? "Thinks it through. Takes longer." : "Changes your app."}</span>
         </div>
         <div className="ml-auto flex items-center gap-2 sm:gap-3">
-          {short ? (
+          {quality === "advanced" && !blockedQuality ? (
+            <span className="text-xs text-grey-600">Higher credit usage</span>
+          ) : short ? (
             <span className="text-xs text-warning" role="status">
               ≈ {formatCredits(est)} · you have {formatCreditsShort(Math.max(availableMicro ?? 0, 0))} {running ? "· runs after this build" : ""}
             </span>
@@ -545,7 +596,7 @@ export function Composer({
           )}
           <button
             type="submit"
-            disabled={!value.trim()}
+            disabled={!value.trim() || blockedQuality}
             aria-label={running ? "Queue message" : "Send"}
             className="grid size-9 place-items-center rounded-full bg-violet text-white outline-none hover:bg-violet/92 focus-visible:shadow-focus disabled:opacity-55"
           >

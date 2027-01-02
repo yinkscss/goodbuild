@@ -2,6 +2,13 @@
 
 Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoever continues in Claude Code. Read CLAUDE.md and docs/BUILD_PROMPT_STAGE1.md first; this file only covers where things stand.
 
+
+## G$-funded Claude routes (2 Jan 2027)
+- Owner wants both DeepSeek and Claude, not an architecture that is constrained by the original D281 rollout. Existing strong text work can route through a pinned Sonnet seller before direct Claude; the separate Opus second-reader route remains optional. No change to user credit prices, sponsored tiers, keys or wallet operations.
+- Each Claude route requires an explicit enable, its own distinct capped gateway key and a verified peer pin. Default off; no production setting changed. See `docs/DEPLOY.md` for eligibility checks, live catalog observations, budget and activation/rollback.
+- Some Sonnet sellers meet the current trust, health and price criteria; their rights to offer Claude and their data-handling terms are not established. The prior Opus review seller exceeds its previous caps; Banter is a candidate, but model quality and upstream authorization are unverified. Do not bypass the gates.
+- Verification uses only synthetic test inputs; actual eligible seller multi-turn tool and contract tests are still required before activation.
+
 ## Rank 11–20 hackathon prize claims (1 Jan 2027, D287, branch `claude/hackathon-claims-20270101`)
 - Migration 0067 and `src/server/hackathon/prize-claims.ts`: exact final snapshot pinned and independently matched against production, immutable awards and idempotent requests, confirmed receipt reconciliation. No live awards created yet.
 - Owner-only page: `/hackathon/admin/prize-claims`. Opens requests manually, exports the ten awards, verifies a manually provided receipt. Claim card on `/home/hackathon` and its tabs, visible only to the winning account after opening.
@@ -22,7 +29,7 @@ Written 4 Nov 2026 at the end of the first build session (claude.ai), for whoeve
 
 ## A second reader for contracts that hold money (30 Dec 2026, D284, branch `claude/opus-contract-review`)
 - `src/server/agent/contract-review.ts` (question, answer, client, saved result), the step after the contract-test step in `runner.ts`, the warning in `deploy/service.ts`. The answer is saved in the build's call list, so a restarted build doesn't ask twice.
-- **Off until `AI_CREDITS_REVIEW_API_KEY` is set** (docs/DEPLOY.md, AI credits).
+- **Off until the distinct key, explicit enable and validated peer pin are configured** (docs/DEPLOY.md, AI credits).
 - **Found on the way, not fixed:** `GoodStaking` loses the rewards that stream while nobody is staking. They stay in the contract for good. People's stakes are safe.
 
 ## The chess time test no longer depends on the machine (30 Dec 2026, D283, branch `claude/chess-test-steady`)

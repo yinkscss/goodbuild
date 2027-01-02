@@ -1,6 +1,7 @@
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 
+import { ComposerPreview } from "./composer-preview";
 import { AirtimePreview } from "./airtime-preview";
 import { CreditsPreview } from "./credits-preview";
 import { AuthPreview } from "./auth-preview";
@@ -35,7 +36,8 @@ export default function PreviewPage({ searchParams }: PageProps<"/dev/preview">)
 }
 
 async function Preview({ searchParams }: { searchParams: PageProps<"/dev/preview">["searchParams"] }) {
-  const { state, deploy, minipay, next, header, daily, cashout, airtime, onboard, credits } = await searchParams;
+  const { state, deploy, minipay, next, header, daily, cashout, airtime, onboard, credits, composer } = await searchParams;
+  if (typeof composer === "string") return <ComposerPreview advanced={composer === "advanced"} />;
   if (typeof credits === "string") return <CreditsPreview state={credits} />;
   if (typeof onboard === "string") return <OnboardPreview state={onboard} />;
   if (typeof airtime === "string") return <AirtimePreview state={airtime} />;
