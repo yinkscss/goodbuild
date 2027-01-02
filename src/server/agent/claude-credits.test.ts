@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { claudeCreditsConfig, strongClient, withClaudeCredits, COOLDOWN_MS, probeClaudeCredits } from "./ai-credits";
-import { MODEL_IDS, ModelInterruptedError, ModelUnavailableError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
+import { MODEL_IDS, ModelInterruptedError, ProviderFundsError, type ModelClient, type ModelEvent, type ModelRequest } from "./model";
 import { creditsReviewer } from "./contract-review";
 import { modelClient } from "./index";
 import { createTestDb } from "@/server/db/client";
