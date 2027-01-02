@@ -47,7 +47,7 @@ export interface UseWorkspace {
   pendingSend: boolean;
   sendPending: () => void;
   /** Explicit recovery only: rejected premium prompts and attachments stay in this visit's chat. */
-  qualityRecovery?: Array<{ id: number; prompt: string; assetIds: string[] }>;
+  qualityRecovery?: Array<{ id: number; prompt: string; assetIds: string[]; sending?: boolean }>;
   resendQuality?: (id: number, mode: "auto" | "fast") => void;
   discardQuality?: (id: number) => void;
   clearNeedsCredits: () => void;
@@ -144,9 +144,10 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   const [needsCredits, setNeedsCredits] = React.useState(false);
   /** D184: the message a send was refused for credits on, sent again once credits land. */
   const [pendingSend, setPendingSend] = React.useState<EnqueueBody | null>(null);
-  const [qualityRecovery, setQualityRecovery] = React.useState<Array<{ id: number; body: EnqueueBody & { prompt: string } }>>([]);
+  const [qualityRecovery, setQualityRecovery] = React.useState<Array<{ id: number; body: EnqueueBody & { prompt: string }; sending?: boolean }>>([]);
   const nextQualityId = React.useRef(0);
-  const handledQualityIds = React.useRef(new Set<number>());
+  const inFlightQualityIds = React.useRef(new Set<number>());
+  const recoveryAssets = React.useMemo(() => new Set([...qualityRecovery.flatMap(item => item.body.assetIds ?? []), ...(pendingSend?.assetIds ?? [])]), [qualityRecovery, pendingSend]);
   const [creditsHeld, setCreditsHeld] = React.useState(false);
   const [previewError, setPreviewErrorState] = React.useState<PreviewError | null>(null);
   // The crash as it is now, for a retry to remember which one its note carried (D164).
@@ -175,7 +176,8 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
    * queue behind a running turn on the server, so they survive a reload or a closed tab.
    */
   const enqueue = React.useCallback(
-    async (body: EnqueueBody) => {
+    async (body: EnqueueBody, onOutcome?: (recoverable: boolean) => void) => {
+      let recoverable = false;
       setError(null);
       setCheckFailed(null);
       // A new message answers whatever the preview showed; a crash after it is shown again.
@@ -200,6 +202,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
           body: JSON.stringify(body),
         });
         if (res.ok) {
+          recoverable = true;
           setNeedsCredits(false);
           setCreditsHeld(false);
           setPendingSend(null);
@@ -213,9 +216,11 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
             setCreditsHeld(held);
             setNeedsCredits(!held);
             setPendingSend(body);
+            recoverable = true;
           } else if (failure?.error === "model_mode_unavailable" && body.prompt) {
             const rejected = { id: nextQualityId.current++, body: { ...body, prompt: body.prompt } };
             setQualityRecovery((items) => [...items, rejected]);
+            recoverable = true;
             setPendingSend(null);
             setNeedsCredits(false);
             setCreditsHeld(false);
@@ -225,6 +230,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
         setError("Couldn't reach GoodBuild. Check your connection and try again.");
       } finally {
         await refresh().catch(() => undefined);
+        onOutcome?.(recoverable);
       }
     },
     [projectId, refresh, setPreviewError],
@@ -271,8 +277,8 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   // The files waiting above the composer go with the next message sent (read at send time).
   const pendingAssets = React.useRef<string[]>([]);
   React.useLayoutEffect(() => {
-    pendingAssets.current = state.assets.filter((a) => a.pending).map((a) => a.id);
-  }, [state.assets]);
+    pendingAssets.current = state.assets.filter((a) => a.pending && !recoveryAssets.has(a.id)).map((a) => a.id);
+  }, [state.assets, recoveryAssets]);
   // D190: the brain pill. Remembered in this browser only; off when storage is blocked.
   const [think, setThinkState] = React.useState(false);
   const thinkRef = React.useRef(false);
@@ -550,21 +556,24 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
     onCaptureSkipped,
     onPreviewError,
     changeAssetKind,
-    state,
+    state: recoveryAssets.size ? { ...state, assets: state.assets.map(a => recoveryAssets.has(a.id) ? { ...a, pending: false } : a) } : state,
     live,
     running: (Boolean(live) && live?.phase === "running") || state.jobs.length > 0,
     send,
     retry,
-    qualityRecovery: qualityRecovery.map(({id,body}) => ({ id, prompt: body.prompt, assetIds: body.assetIds ?? [] })),
+    qualityRecovery: qualityRecovery.map(({id,body,sending}) => ({ id, prompt: body.prompt, assetIds: body.assetIds ?? [], sending })),
     resendQuality: (id, mode) => {
       const pending = qualityRecovery.find((item) => item.id === id);
-      if (!pending || handledQualityIds.current.has(id)) return;
-      handledQualityIds.current.add(id);
-      setQualityRecovery(items => items.filter(item => item.id !== id));
-      sending.current = sending.current.then(() => enqueue({ ...pending.body, modelMode: mode }));
+      if (!pending || inFlightQualityIds.current.has(id)) return;
+      inFlightQualityIds.current.add(id);
+      setQualityRecovery(items => items.map(item => item.id === id ? { ...item, sending: true } : item));
+      sending.current = sending.current.then(() => enqueue({ ...pending.body, modelMode: mode }, (recoverable) => {
+        inFlightQualityIds.current.delete(id);
+        setQualityRecovery(items => recoverable ? items.filter(item => item.id !== id) : items.map(item => item.id === id ? { ...item, sending: false } : item));
+      }));
     },
     discardQuality: (id) => {
-      handledQualityIds.current.add(id);
+      if (inFlightQualityIds.current.has(id)) return;
       setQualityRecovery(items => items.filter(item => item.id !== id));
     },
     previewError,

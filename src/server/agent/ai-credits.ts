@@ -160,6 +160,9 @@ export async function probeAiCredits(env: Env = process.env, fetcher: typeof fet
  * options and existing billing; direct Claude remains the first fallback and the outer withFallback can
  * subsequently use cheap. Images remain on the existing direct route until vision capability is verified.
  * Never replay an emitted event. A gateway funds error after output must not pause the direct Anthropic account.
+ * Both automatic and explicit Advanced traffic respect this process-wide Sonnet circuit breaker: after
+ * a failure, avoid hammering a known-unhealthy independent seller. Strict requests fail clearly for
+ * the cooldown window rather than bypassing it, retrying, or exposing input to a different provider.
  */
 export function withClaudeCredits(credits: ModelClient, direct: ModelClient, state: { until: number } = { until: 0 }, now: () => number = Date.now): ModelClient {
   return {
