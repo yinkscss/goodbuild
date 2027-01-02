@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { parseSiweMessage } from "viem/siwe";
 
 import { SignInError, parseChainId, signInChainFor, signInWithEthereum } from "./session-client";
+import { capturePartnerReferral } from "./partner-referrals";
+
+beforeEach(() => sessionStorage.clear());
 
 const account = privateKeyToAccount(generatePrivateKey());
 const loc = { host: "goodbuild.test", origin: "https://goodbuild.test" };
@@ -37,6 +40,18 @@ describe("signInWithEthereum", () => {
     expect(parsed).toMatchObject({ domain: "goodbuild.test", nonce: "n0nce0123456789a", chainId: 42220 });
     expect(posted.attestation).toEqual(yes);
     expect(posted.walletKind).toBe("external");
+  });
+
+  it("sends the tagged signup source through the verified sign-in and consumes it only on success", async () => {
+    capturePartnerReferral("?via=gooddrops");
+    const args = { address: account.address, walletChainId: 42220, walletKind: "external" as const, attestation: yes,
+      sign: (message: string) => account.signMessage({ message }), location: loc };
+    await expect(signInWithEthereum({...args, fetchImpl: fakeFetch(() => Response.json({ error: "attestation_required" }, { status: 403 }))})).rejects.toBeInstanceOf(SignInError);
+    expect(capturePartnerReferral("")).toBe("gooddrops");
+    let posted: Record<string, unknown> = {};
+    await signInWithEthereum({...args, fetchImpl: fakeFetch(body => { posted=body; return Response.json({user:{id:"u1"}}); })});
+    expect(posted.signupReferral).toBe("gooddrops");
+    expect(capturePartnerReferral("")).toBeUndefined();
   });
 
   it("maps a wallet rejection to a friendly error", async () => {

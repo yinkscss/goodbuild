@@ -477,6 +477,13 @@
       "when": 1798802871818,
       "tag": "0067_hackathon_prize_awards",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1798892841516,
+      "tag": "0068_gooddrops_linked_signups",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,2 @@
+ALTER TABLE "users" ADD COLUMN "signup_referral" text;--> statement-breakpoint
+ALTER TABLE "users" ADD CONSTRAINT "users_signup_referral_check" CHECK ("users"."signup_referral" is null or "users"."signup_referral" = 'gooddrops');

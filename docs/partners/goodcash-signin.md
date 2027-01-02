@@ -114,7 +114,7 @@ Both teams, before announcing. Steps 1 to 7 can run on `localhost:3000` once Goo
 3. If that wallet is face-verified, the app shows it as verified.
 4. Reload the page. The wallet comes back without a new code.
 5. Sign out, then sign in with our own email sign-in. It gives the usual GoodBuild wallet.
-6. "Continue with GoodDrops" still works.
+6. "Sign in with GoodDrops" still works.
 7. Our Magic user count does not go up from step 1.
 8. Do one 28-day build with the GoodCash wallet: the deploy and the reward. Note whether Magic shows a confirmation pop-up. That setting belongs to GoodCash's Magic app.
 9. Do one cash out, and one small naira top-up (₦1,000), which tests the signature on Base.

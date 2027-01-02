@@ -3249,6 +3249,7 @@ On deploy, with the wallet topped up, the worker sends nonces 161–178 within a
 - **Limits:** passkey members can't use it, and wallet-app members connect their wallet directly. Signing in sends no transaction, so people count on Season 5 through check-ins, builds and taps as usual.
 - **Also fixed:** signing out failed halfway when the person's partner was switched off.
 - **X post:** none, because GoodCash is switched off until it agrees, and the new sheet is only a change of look. Post it when the row goes live.
+- **GoodDrops referral links (2 Jan 2027, owner):** the existing-member button says “Sign in with GoodDrops” and still opens Magic. A separate “Join GoodDrops” anchor uses the partner’s exact `?via=goodbuild` link. The reciprocal `?via=gooddrops` tag is stored only on first verified-account creation and counted privately (see [GoodDrops partner docs](partners/gooddrops.md)); neither tag nor wallet kind is proof of membership or reward eligibility. GoodDrops supplies its own aggregate conversion count.
 - **Not verified:** any real GoodCash sign-in, signing on Base with a GoodCash wallet, and "Continue with GoodBuild" on goodcash.xyz. All need GoodCash's side. Steps: `docs/partners/goodcash-signin.md`.
 
 ### D285. The owner's Telegram messages say exactly how much to top up (31 Dec 2026; extends D209, D261, D267)

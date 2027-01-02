@@ -8,8 +8,9 @@ import { shortAddress } from "../../format";
 import { AuthContextProvider } from "../context";
 import { detectInstalled, missingWalletMessage, pickInjected as pickInjectedFrom, walletLabel, type Announced, type Injected, type WalletWindow } from "../injected";
 import { isCaip25ScopeError, requestMetaMaskAccount, walletConnectMetadata } from "../metamask";
-import { emailWalletLabel, isPartner, PARTNER_IDS, PARTNERS, rememberMagicApp, type MagicApp, type PartnerId, type PartnerKeys } from "../partners";
+import { emailWalletLabel, isPartner, PARTNER_IDS, PARTNERS, partnerSignInLabel, rememberMagicApp, type MagicApp, type PartnerId, type PartnerKeys } from "../partners";
 import { installSessionWatch } from "../session-expiry";
+import { capturePartnerReferral, clearPartnerReferral } from "../partner-referrals";
 import { SignInError, endSession, fetchSession, parseChainId, signInWithEthereum } from "../session-client";
 import type { Attestation, AuthApi, AuthPhase, ExternalWalletId, SessionUser, WalletState } from "../types";
 import { switchWalletChain, switchWalletTo, walletClientFor } from "../wallet-client";
@@ -109,6 +110,9 @@ async function createMagic(key: string, withBase: boolean): Promise<MagicInstanc
 
 function MagicBridge({ publishableKey, partnerKeys, children }: { publishableKey: string; partnerKeys: PartnerKeys; children: React.ReactNode }) {
   const [user, setUser] = React.useState<SessionUser | null>(null);
+  React.useEffect(() => {
+    capturePartnerReferral(window.location.search);
+  }, []);
   const [sessionChecked, setSessionChecked] = React.useState(false);
   const [phase, setPhase] = React.useState<AuthPhase>("idle");
   const [error, setError] = React.useState<string | null>(null);
@@ -199,7 +203,7 @@ function MagicBridge({ publishableKey, partnerKeys, children }: { publishableKey
               "email_wallet_expired",
               app === "own"
                 ? EMAIL_AGAIN
-                : `Your ${PARTNERS[app].name} sign-in has timed out. Choose Continue with ${PARTNERS[app].name} again to carry on. Your account and apps stay the same.`,
+                : `Your ${PARTNERS[app].name} sign-in has timed out. Choose ${partnerSignInLabel(app)} again to carry on. Your account and apps stay the same.`,
             );
           return null;
         }
@@ -244,6 +248,7 @@ function MagicBridge({ publishableKey, partnerKeys, children }: { publishableKey
       .catch(() => null)
       .then((u) => {
         if (!alive) return;
+        if (u) clearPartnerReferral();
         setUser(u);
         setSessionChecked(true);
       });

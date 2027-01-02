@@ -4,7 +4,7 @@
 
 ## How it works
 - A Magic wallet belongs to the Magic app (publishable key) that created it. The same email gives two different wallets in two different apps. Linking accounts would give a GoodDrops player a second wallet that GoodDollar's face check can't verify, because the face is already used.
-- So "Continue with GoodDrops" runs a **second Magic instance with GoodDrops' publishable key**. The person types their GoodDrops email, enters the 6-digit code on goodbuildit.xyz, and gets their existing GoodDrops wallet. That wallet is already face-verified and has their G$.
+- So "Sign in with GoodDrops" runs a **second Magic instance with GoodDrops' publishable key**. The person types their GoodDrops email, enters the 6-digit code on goodbuildit.xyz, and gets their existing GoodDrops wallet. That wallet is already face-verified and has their G$.
 - GoodDrops' Moonshard and GoodCash sign-ins work the same way.
 
 ## Our side (built)
@@ -21,7 +21,7 @@
   - Our `MAGIC_SECRET_KEY` can't look up wallets from GoodDrops' Magic app. So a GoodDrops wallet signs in on its SIWE signature alone, the same as MetaMask or MiniPay.
   - We don't receive the email.
   - The user row is stored with `wallet_kind = "gooddrops"`. The browser sees `walletKind: "embedded"` and `magicApp: "gooddrops"`, so fee handling is the same as for our own email wallets.
-- **UI:** the sign-in modal has a "Continue with GoodDrops" row with their logo (`public/partners/gooddrops.svg`, from gooddrops.xyz/logo-mark.svg).
+- **UI:** the sign-in modal has a "Sign in with GoodDrops" row with their logo (`public/partners/gooddrops.svg`, from gooddrops.xyz/logo-mark.svg).
   - It opens an email field labelled "Your GoodDrops email".
   - The modal remembers that choice for the next visit.
 
@@ -39,7 +39,7 @@
 2. Add `https://gooddrops.xyz` and `https://www.gooddrops.xyz` to **our** Magic app's allowed origins, so they can build "Continue with GoodBuild" on their side.
 
 **Smoke test (both teams):**
-1. A GoodDrops tester signs in here with "Continue with GoodDrops".
+1. A GoodDrops tester signs in here with "Sign in with GoodDrops".
 2. The address shown is their GoodDrops wallet, and the app treats it as face-verified.
 3. Our own email sign-in still works.
 4. Our Magic user count does not go up.
@@ -52,3 +52,11 @@
 - The vote gates for credits and hackathon entries stay on during the campaign.
 - **This is not what the GoodDrops founder asked for.** Tell him before players join.
 - `wallet_kind = "gooddrops"` comes from the browser, so any wallet can claim it. Never use it for campaign attribution or rewards. Count by GoodDollar identity root.
+
+
+## Reciprocal referral links (2 Jan 2027)
+**Owner decision:** use “Sign in with GoodDrops” for existing GoodDrops members; keep it as the shared Magic sign-in, not a redirect. Add a separate “Join GoodDrops” link for new members. GoodDrops receives the exact outbound tag https://www.gooddrops.xyz/?via=goodbuild and supplies its own aggregate registration count. Do not append a user identifier or email to this public link.
+
+For GoodDrops to refer new accounts to GoodBuild, share https://goodbuildit.xyz/?via=gooddrops. The originating tab accepts only this one recognised tag. It remembers the source name and time for up to 24 hours (validity), sends just the source through the usual SIWE sign-in, and consumes the marker after success. Migration 0068 adds a nullable `users.signup_referral` recorded only when the verified-wallet account is first inserted; returning sessions cannot change it. Legacy accounts stay null. No click log or third-party analytics, and the privacy page discloses the tag.
+
+Owners see the aggregate at `/home/referrals/admin`: newly registered accounts from the inbound link and distinct verified identity roots among them. This is **link-tagged signup analytics**, not a verified statement that a wallet belongs to GoodDrops, not an award, and not FlowState/campaign attribution. Do not count mutable `wallet_kind`; no identity, wallet address or email is exposed in the partner aggregate. We cannot measure GoodDrops' site registrations without their own reporting. No changes to referral reward logic, votes or payouts.

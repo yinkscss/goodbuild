@@ -19,7 +19,11 @@ export interface Partner {
   onByDefault: boolean;
   /** Registers Base too, for the GoodCash top-up permit (D122). The partner's Magic dashboard must allow its RPC host. */
   base: boolean;
-  /** Under "Continue with <name>" in the list of ways in. */
+  /** Label for the partner sign-in button, if it differs from the default. */
+  signInLabel?: string;
+  /** Public link for people who want to join the partner, separate from shared sign-in. */
+  referralUrl?: string;
+  /** Under the partner sign-in button in the list of ways in. */
   hint: string;
   /** Under the title of the partner's own step. */
   line: string;
@@ -30,6 +34,8 @@ export interface Partner {
 export const PARTNERS = {
   gooddrops: {
     name: "GoodDrops",
+    signInLabel: "Sign in with GoodDrops",
+    referralUrl: "https://www.gooddrops.xyz/?via=goodbuild",
     logo: "/partners/gooddrops.svg",
     key: "pk_live_3A8445F456BBC2A6", // sent by their founder, 12 Dec 2026
     onByDefault: true,
@@ -81,6 +87,12 @@ export function partnerKeys(env: Partial<PublicEnv> = PUBLIC_ENV): PartnerKeys {
     if (on && /^pk_(live|test)_[A-Za-z0-9]+$/.test(key)) keys[id] = key;
   }
   return keys;
+}
+
+/** Keep the button label and the sign-in-again instruction in sync. */
+export function partnerSignInLabel(id: PartnerId): string {
+  const partner: Partner = PARTNERS[id];
+  return partner.signInLabel ?? `Continue with ${partner.name}`;
 }
 
 /** What an email wallet is called on screen. */

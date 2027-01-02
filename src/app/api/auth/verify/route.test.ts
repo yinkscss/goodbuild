@@ -51,6 +51,16 @@ describe("POST /api/auth/verify", () => {
     expect(mocks.syncGoodId).toHaveBeenCalled();
   });
 
+  it("forwards only the permitted public link tag after verifying the wallet signature", async () => {
+    const res = await post({ walletKind: "external", signupReferral: "gooddrops" });
+    expect(res.status).toBe(200);
+    expect(mocks.signInUser).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ signupReferral: "gooddrops", walletKind: "external" }));
+    mocks.signInUser.mockClear();
+    const bad = await post({ walletKind: "external", signupReferral: "unknown" });
+    expect(bad.status).not.toBe(200);
+    expect(mocks.signInUser).not.toHaveBeenCalled();
+  });
+
   it("never lets a failed chain read block a GoodDrops sign-in", async () => {
     mocks.syncGoodId.mockRejectedValueOnce(new Error("rpc down"));
     const res = await post({ walletKind: "embedded", magicApp: "gooddrops" });

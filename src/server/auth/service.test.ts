@@ -3,10 +3,11 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
 
 import { createTestDb, type Db } from "@/server/db/client";
-import { sessions } from "@/server/db/schema";
+import { sessions, users } from "@/server/db/schema";
 import { SESSION_ROTATE_AFTER_SECONDS, SESSION_ROTATE_GRACE_SECONDS, SESSION_TTL_SECONDS } from "./config";
 import { issueSession, publicUser, resolveSession, revokeSession, signInUser } from "./service";
 import { readNonceToken, signNonceToken } from "./tokens";
+import { goodDropsReferralSummary } from "./partner-referral-summary";
 
 const WALLET = "0xAbCdEf0000000000000000000000000000000001";
 const yes = { ageOk: true, notUsPerson: true };
@@ -41,6 +42,28 @@ describe("signInUser", () => {
     const own = await signInUser(db, { wallet: WALLET, walletKind: "embedded" });
     expect(publicUser(own).walletKind).toBe("embedded");
     expect(publicUser(own)).not.toHaveProperty("magicApp");
+  });
+
+  it("only attributes new accounts created with the tagged referral; repeated or later sign-ins cannot change it", async () => {
+    const untagged = await signInUser(db, { wallet: WALLET, walletKind: "gooddrops", attestation: yes });
+    expect(untagged.signupReferral).toBeNull();
+    const returning = await signInUser(db, { wallet: WALLET, walletKind: "gooddrops", signupReferral: "gooddrops" });
+    expect(returning.signupReferral).toBeNull();
+    const taggedWallet = "0xabcdef0000000000000000000000000000000002";
+    const tagged = await signInUser(db, { wallet: taggedWallet, walletKind: "external", attestation: yes, signupReferral: "gooddrops" });
+    expect(tagged.signupReferral).toBe("gooddrops");
+    const again = await signInUser(db, { wallet: taggedWallet, walletKind: "embedded" });
+    expect(again.signupReferral).toBe("gooddrops");
+    expect(publicUser(again)).not.toHaveProperty("signupReferral");
+    expect(await goodDropsReferralSummary(db)).toEqual({ signups: 1, verifiedIdentities: 0 });
+  });
+
+  it("counts distinct verified identities only among link-tagged signups, not all claimed GoodDrops wallets", async () => {
+    const tagged = await signInUser(db, { wallet: WALLET, walletKind: "gooddrops", attestation: yes, signupReferral: "gooddrops" });
+    const duplicate = await signInUser(db, { wallet: "0xabcdef0000000000000000000000000000000002", walletKind: "external", attestation: yes, signupReferral: "gooddrops" });
+    const untagged = await signInUser(db, { wallet: "0xabcdef0000000000000000000000000000000003", walletKind: "gooddrops", attestation: yes });
+    for (const id of [tagged.id, duplicate.id, untagged.id]) await db.update(users).set({goodidRoot: "0xverified", verifiedAt: new Date()}).where(eq(users.id, id));
+    expect(await goodDropsReferralSummary(db)).toEqual({ signups: 2, verifiedIdentities: 1 });
   });
 
   it("stores a GoodCash wallet as its own kind too, with no migration (D279)", async () => {
