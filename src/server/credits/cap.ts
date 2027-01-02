@@ -234,6 +234,13 @@ async function creditRefusal(db: Db, userId: string, free: CapRefusal, balance: 
   return { allowed: false, reason: "out_of_credits", message: OUT_OF_CREDITS_MESSAGE };
 }
 
+/** Read-only availability hint for the premium builder control. Admission still checks the
+ * same funding decision under the balance lock; a stale hint cannot start a premium request. */
+export async function canStartPaidBuild(db: Db, input: { userId: string; projectId: string }, env: Record<string, string | undefined> = process.env): Promise<boolean> {
+  const free = await freeAllowance(db, { ...input, mode: "build" }, env);
+  return !free.allowed && free.reason !== "one_build_at_a_time" && (await readBalance(db, input.userId)).availableMicro >= minStartMicro(env);
+}
+
 /**
  * Who funds the build this user wants to start, and what's set aside for it (MAINNET_PLAN section 5
  * item 3, D49): exempt goes ahead, free comes first, then credit if enough of it is free. Run in the

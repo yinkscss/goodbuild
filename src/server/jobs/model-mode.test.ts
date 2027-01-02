@@ -5,6 +5,7 @@ import { createTestDb } from "@/server/db/client";
 import { messages, projects, turnJobs } from "@/server/db/schema";
 import { signInUser } from "@/server/auth/service";
 import { createProjectFromPrompt } from "@/server/projects";
+import { canStartPaidBuild } from "@/server/credits/cap";
 import { postLedgerEntry } from "@/server/credits/ledger";
 import { scriptedModel } from "@/server/agent/fake-model";
 import { runTurn } from "@/server/agent/runner";
@@ -32,11 +33,14 @@ describe("request quality admission and persistence", { timeout: 60_000 }, () =>
     await expect(startTurn(db, advanced, { ...enabled, AI_CREDITS_SONNET_ENABLED: "" })).rejects.toThrow("model_mode_unavailable");
     await expect(startTurn(db, { ...advanced, mode: "plan" }, enabled)).rejects.toThrow("model_mode_unavailable");
     expect(await startTurn(db, advanced, enabled)).toHaveProperty("refused");
+    expect(await canStartPaidBuild(db, args, enabled)).toBe(false);
     await expect(startTurn(db, { ...advanced, userId: "00000000-0000-4000-8000-000000000002" }, enabled)).rejects.toThrow("project_not_found");
     expect(await db.select().from(turnJobs)).toHaveLength(0);
     await postLedgerEntry(db, { userId: args.userId, kind: "deposit", amountMicro: 5_000_000, idempotencyKey: "fixture" });
     // Exempt user must not silently spend platform funds in advanced mode.
     await expect(startTurn(db, advanced, { ...enabled, UNCAPPED_WALLETS: "0xabc" })).rejects.toThrow("model_mode_unavailable");
+    expect(await canStartPaidBuild(db, args, enabled)).toBe(true);
+    expect(await canStartPaidBuild(db, args, { ...enabled, UNCAPPED_WALLETS: "0xabc" })).toBe(false);
     const started = await startTurn(db, advanced, enabled);
     if (!("job" in started)) throw Error("Expected admitted credit build");
     expect(started.job.funding).toBe("paid");

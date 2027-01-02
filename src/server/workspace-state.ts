@@ -17,7 +17,7 @@ import { listVersions, loadFiles } from "@/server/agent/store";
 import { starterFiles, withStarterHelpers } from "@/server/agent/template";
 import { activeJobs } from "@/server/jobs/jobs";
 import { projectWaiting } from "@/server/agent/provider-status";
-import { shouldOfferVerification } from "@/server/credits/cap";
+import { canStartPaidBuild, shouldOfferVerification } from "@/server/credits/cap";
 import { freePolicy } from "@/server/credits/free-grants";
 import { availableMicro } from "@/server/credits/available";
 import { getCredits } from "@/server/credits";
@@ -129,7 +129,7 @@ export async function workspaceState(db: Db, projectId: string, ownerId: string)
     upgradableContracts: contracts.upgradable,
     offerVerification: await shouldOfferVerification(db, ownerId),
     freePolicy: freePolicy(process.env),
-    advancedAvailable: Boolean(project.currentVersion && claudeCreditsConfig("sonnet")),
+    advancedAvailable: Boolean(project.currentVersion && claudeCreditsConfig("sonnet") && await canStartPaidBuild(db, { userId: ownerId, projectId }).catch(() => false)),
     remembered: ((project.memory as { decisions?: string[] } | null)?.decisions ?? []).slice(0, 15),
     availableMicro: await availableMicro(db, ownerId, (await getCredits(ownerId, db)).balanceMicro),
     // D185: from what builds really cost lately; the formula only where there's too little data.

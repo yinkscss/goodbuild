@@ -537,7 +537,7 @@ export function Composer({
             value={quality}
             onChange={(e) => setQuality(e.target.value as ModelMode)}
             disabled={answeringQuestion}
-            className={cn("h-8 appearance-none rounded-full bg-transparent pl-3 pr-7 text-xs font-medium text-ink outline-none disabled:opacity-50", quality === "advanced" ? "w-[100px]" : "w-[76px]")}
+            className={cn("h-8 appearance-none rounded-full bg-transparent pl-3 pr-7 text-xs font-medium text-ink outline-none disabled:opacity-50", quality === "advanced" ? "w-[118px]" : "w-[76px]")}
           >
             <option value="auto">Auto</option>
             <option value="fast">Fast</option>
@@ -549,7 +549,7 @@ export function Composer({
         {blockedQuality && <span className="text-xs text-warning" role="status">Advanced is unavailable. Choose Auto or Fast.</span>}
         {quality !== "auto" && !blockedQuality && !answeringQuestion && (
           <span className="basis-full text-[11px] text-grey-600" aria-live="polite">
-            {quality === "fast" ? "Lower-cost text steps. Visual checks stay automatic." : "More capable text building, paid by usage. Visual checks stay automatic."}
+            {quality === "fast" ? "Lower-cost text steps. Image work stays automatic." : "More capable text building, paid by usage. Image work stays automatic."}
           </span>
         )}
         {/* D164: what the toggle means, in words a phone shows too (hover titles don't show on phones). */}
