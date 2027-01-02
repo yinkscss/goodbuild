@@ -11,6 +11,8 @@ export type WalletKind = "embedded" | "external";
 
 /** The external wallets offered in the connect modal (mockup a, plus OKX Wallet, D92). */
 export type ExternalWalletId = "metamask" | "minipay" | "okx" | "walletconnect";
+/** Valora can be identified in-app, but connects through WalletConnect, not a separate injected rail. */
+export type WalletDetectionId = ExternalWalletId | "valora";
 
 export interface Attestation {
   ageOk: boolean;
@@ -65,7 +67,7 @@ export interface AuthApi {
   phase: AuthPhase;
   error: string | null;
   /** Which external wallets appear to be installed (for the "Detected" chip). */
-  detected: Partial<Record<ExternalWalletId, boolean>>;
+  detected: Partial<Record<WalletDetectionId, boolean>>;
   /**
    * D236: set when the server session ended while the page was open and couldn't be renewed quietly. The sign-in
    * sheet opens by itself, with this email filled in. Cleared on sign-in and sign-out.

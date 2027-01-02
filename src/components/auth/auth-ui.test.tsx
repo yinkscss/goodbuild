@@ -149,6 +149,37 @@ describe("connect modal", () => {
     expect(auth.connectWallet).toHaveBeenCalledWith("okx", { ageOk: true, notUsPerson: true });
   });
 
+  it("hides both app-specific wallet choices in an ordinary browser", async () => {
+    await openModal(makeAuth({ partners: ["gooddrops"] }));
+    expect(screen.queryByRole("button", { name: /minipay|valora/i })).toBeNull();
+    for (const name of [/metamask/i, /okx wallet/i, /walletconnect/i, /continue with email/i, /continue with gooddrops/i]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
+  });
+
+  it("shows MiniPay only when detected, and connects the MiniPay wallet", async () => {
+    const auth = makeAuth({ detected: { minipay: true, valora: false } });
+    await openModal(auth);
+    const minipay = screen.getByRole("button", { name: /minipay/i });
+    expect(minipay).toHaveTextContent("Detected");
+    expect(screen.queryByRole("button", { name: /valora/i })).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(minipay);
+    expect(auth.connectWallet).toHaveBeenCalledWith("minipay", { ageOk: true, notUsPerson: true });
+  });
+
+  it("shows Valora only when detected and uses its supported WalletConnect rail", async () => {
+    const auth = makeAuth({ detected: { valora: true, minipay: false } });
+    await openModal(auth);
+    const valora = screen.getByRole("button", { name: /valora/i });
+    expect(valora).toHaveTextContent("Detected");
+    expect(screen.queryByRole("button", { name: /minipay/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /walletconnect/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("checkbox"));
+    await userEvent.click(valora);
+    expect(auth.connectWallet).toHaveBeenCalledWith("walletconnect", { ageOk: true, notUsPerson: true });
+  });
+
   it("validates the email and sends the code", async () => {
     const auth = makeAuth();
     await openModal(auth);

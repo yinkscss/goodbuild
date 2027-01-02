@@ -15,8 +15,8 @@ import type { Attestation, AuthApi, AuthPhase, ExternalWalletId, SessionUser, Wa
 import { switchWalletChain, switchWalletTo, walletClientFor } from "../wallet-client";
 
 /**
- * Auth with Magic (D22): email OTP creates an embedded wallet on Celo; MetaMask, MiniPay/Valora
- * (injected) and WalletConnect are external wallets. Every wallet, embedded or not, is reduced
+ * Auth with Magic (D22): email OTP creates an embedded wallet on Celo; MetaMask and MiniPay (injected),
+ * and WalletConnect (Valora and other wallets) are external wallets. Every wallet, embedded or not, is reduced
  * to one EIP-1193 provider, so `getWalletClient()` hands deploy code the same viem client.
  * The session is ours (SIWE, P9); for email wallets the server also checks a Magic DID token.
  */
@@ -119,9 +119,16 @@ function MagicBridge({ publishableKey, partnerKeys, children }: { publishableKey
   React.useEffect(() => {
     const update = () => setDetected(detectWallets());
     subscribers.add(update);
+    // Older injected wallets may become available after mount without an EIP-6963 announcement.
+    window.addEventListener("ethereum#initialized", update);
+    window.addEventListener("load", update);
     window.dispatchEvent(new Event("eip6963:requestProvider"));
     update();
-    return () => void subscribers.delete(update);
+    return () => {
+      subscribers.delete(update);
+      window.removeEventListener("ethereum#initialized", update);
+      window.removeEventListener("load", update);
+    };
   }, []);
 
   /** One Magic instance per app, each made on first use, so normal visitors never load a partner's frame (D234). */
