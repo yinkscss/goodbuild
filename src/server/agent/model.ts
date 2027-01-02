@@ -62,6 +62,8 @@ export type ModelEvent =
 
 export interface ModelRequest {
   tier: ModelTier;
+  /** A user-selected advanced text build must use the verified credit route only. */
+  strictClaude?: boolean;
   messages: ChatMessage[];
   tools?: ToolSpec[];
   maxTokens: number;

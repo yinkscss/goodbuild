@@ -1,3 +1,4 @@
+import type { ModelMode } from "@/lib/model-modes";
 import type { JevDecision } from "./jev";
 import type { Db } from "@/server/db/client";
 import type { FundingSource } from "@/server/db/schema";
@@ -23,6 +24,7 @@ export type SavedMessage = Exclude<ChatMessage, { role: "user" }> | { role: "use
 export interface TurnSetup {
   /** D190: the person turned thinking on for this message (the brain pill). Off by default, for speed. */
   think?: boolean;
+  modelMode?: ModelMode;
   decision?: JevDecision;
   v: number;
   assistantId: string;

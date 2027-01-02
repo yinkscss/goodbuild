@@ -178,3 +178,21 @@ describe("the existing worker's provider pause logic", () => {
     expect(await anyProviderPaused(db)).toBe(false);
   });
 });
+
+describe("explicit Advanced: no paid-provider fallback or downgrade", () => {
+  it("rejects an unavailable route before the direct provider gets any data", async () => {
+    const direct = fake("direct");
+    await expect(collect(modelClient({}, direct.client), req({ strictClaude: true }))).rejects.toThrow(/Advanced is temporarily unavailable/);
+    expect(direct.requests).toHaveLength(0);
+  });
+  it("never falls back, including cooldown, wrong tier, images or a pre-output failure", async () => {
+    const a = fake("Antseed", { after: 0, error: new ProviderFundsError("402") });
+    const d = fake("direct");
+    const c = withClaudeCredits(a.client, d.client, { until: 0 });
+    for (const r of [req({ strictClaude: true }), req({ strictClaude: true }), req({ tier: "cheap", strictClaude: true }), req({ strictClaude: true, messages: [{ role: "user", content: [{ type: "image", data: "AA==", mediaType: "image/png" }] }] })]) {
+      await expect(collect(c, r)).rejects.toThrow(/Advanced is temporarily unavailable/);
+    }
+    expect(d.requests).toHaveLength(0);
+    expect(a.requests).toHaveLength(1);
+  });
+});

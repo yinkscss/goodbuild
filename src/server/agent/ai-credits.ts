@@ -180,6 +180,7 @@ export function withClaudeCredits(credits: ModelClient, direct: ModelClient, sta
           if (emitted) throw new ModelUnavailableError("The G$-funded Claude provider stopped halfway.");
         }
       }
+      if (req.strictClaude) throw new ModelUnavailableError("Advanced is temporarily unavailable. Select Auto or Fast for another request.");
       yield* direct.stream(req);
     },
   };

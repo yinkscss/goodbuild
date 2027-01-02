@@ -1,5 +1,6 @@
 import { wants } from "./jev";
 import "server-only";
+import { modelMode, type ModelMode } from "@/lib/model-modes";
 
 import { and, asc, eq } from "drizzle-orm";
 
@@ -397,14 +398,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
      * model if the strong one's worst case doesn't fit, then a lower output limit. Pauses (OutOfCreditsError)
      * only when not even that fits. The hold check in checkedAgainstHold still runs on the fitted call.
      */
-    const fitToCredit = async <R extends { tier: ModelTier; messages: ChatMessage[]; tools?: unknown[]; maxTokens: number }>(asked: R): Promise<R> => {
+    const fitToCredit = async <R extends { tier: ModelTier; messages: ChatMessage[]; tools?: unknown[]; maxTokens: number; strictClaude?: boolean }>(asked: R): Promise<R> => {
       const jobId = job.jobId;
       if (funding !== "paid" || !jobId) return asked;
       const room = await job.commit((tx) => headroomMicro(tx, jobId));
       if (room === null) return asked;
       // Keep going while any credit is left: if not even the smallest call fits its worst case, run it small
       // on the fast model anyway (the real charge is far below the worst case). Pause only at zero.
-      const fit = fitCall(asked, room, (t) => MODEL_IDS[t]) ?? (room > 0 ? { tier: "cheap" as const, maxTokens: Math.min(MIN_FITTED_OUTPUT_TOKENS, asked.maxTokens) } : null);
+      const fit = fitCall(asked, room, (t) => MODEL_IDS[t], { cheaper: !asked.strictClaude }) ?? (!asked.strictClaude && room > 0 ? { tier: "cheap" as const, maxTokens: Math.min(MIN_FITTED_OUTPUT_TOKENS, asked.maxTokens) } : null);
       if (!fit) {
         log(`! credits are used up: ${formatCredits(room)} left`);
         throw new OutOfCreditsError();
@@ -470,9 +471,14 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         // A side call (the review reads pictures) only runs on the model it asked for; build, fix and
         // wrap-up calls are fitted to the credit left (D138). The saved call keeps the tier it was asked
         // for, so a resumed build replays it however it was fitted.
+        const choiceMessages = side ? side.messages : v2 ? requestView(convo, trimBefore, { dropImages: !picturesWanted() }) : convo;
+        const hasImages = choiceMessages.some((m) => m.role === "user" && Array.isArray(m.content) && m.content.some((p) => p.type === "image"));
+        const strictClaude = !side && !hasImages && !intake && input.mode === "build" && setup.modelMode === "advanced";
+        if (strictClaude && funding !== "paid") throw new Error("Advanced requires a credit-funded build.");
+        const selectedTier = !side && !hasImages && setup.modelMode === "fast" ? "cheap" : strictClaude ? "strong" : tier;
         const asked = side
           ? { tier, messages: side.messages, maxTokens: side.maxTokens }
-          : { tier, messages: v2 ? requestView(convo, trimBefore, { dropImages: !picturesWanted() }) : convo, tools, maxTokens: intake ? INTAKE_MAX_TOKENS : MAX_TOKENS, ...(intake || (tier === "cheap" && !setup.think) ? { noThinking: true } : {}), ...(v2 && tier === "strong" ? { cacheTail: true } : {}), ...(effort && tier === "cheap" && !intake && setup.think ? { effort } : {}) };
+          : { tier: selectedTier, messages: choiceMessages, tools, maxTokens: intake ? INTAKE_MAX_TOKENS : MAX_TOKENS, ...(strictClaude ? { strictClaude: true } : {}), ...(intake || (selectedTier === "cheap" && !setup.think) ? { noThinking: true } : {}), ...(v2 && selectedTier === "strong" ? { cacheTail: true } : {}), ...(effort && selectedTier === "cheap" && !intake && setup.think ? { effort } : {}) };
         const ask = side ? asked : await fitToCredit(asked);
         for (let attempt = 0; ; attempt++) {
           try {
@@ -493,7 +499,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
           } catch (error) {
             stopIfRequested();
             // An empty provider account fails every attempt the same way: no point retrying.
-            if (attempt >= 1 || !(error instanceof ModelUnavailableError) || error instanceof ProviderFundsError) throw error;
+            if (strictClaude || attempt >= 1 || !(error instanceof ModelUnavailableError) || error instanceof ProviderFundsError) throw error;
             log("! the AI provider failed mid-response; retrying once");
             replyText = "";
             deltas.length = 0;
@@ -1632,6 +1638,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
     let userMessageId = input.userMessageId;
     let isIntake = input.intake === true;
     let think = false;
+    let choice: ModelMode = "auto";
     if (userMessageId) {
       const [m] = await db
         .select()
@@ -1641,6 +1648,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       request = m?.content ?? request;
       isIntake = isIntake || (m?.meta as { intake?: boolean } | null)?.intake === true;
       think = (m?.meta as { think?: boolean } | null)?.think === true;
+      choice = modelMode(m?.meta?.modelMode);
       // The chat is ordered by time: a prompt queued behind other turns moves to the moment
       // its own turn starts, so its reply sits right under it (seen live with 3 queued prompts).
       await db.update(messages).set({ status: "done", createdAt: new Date() }).where(eq(messages.id, userMessageId));
@@ -1700,6 +1708,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
         request,
         firstBuild,
         intake: true,
+        ...(choice !== "auto" ? { modelMode: choice } : {}),
         priorStatus: finalStatus,
         assetNames: names,
         chainId: project.chainId,
@@ -1883,6 +1892,7 @@ export async function runTurn(deps: TurnDeps, input: TurnInput, emit: (e: TurnEv
       ...(appInfo ? { appInfo } : {}),
       ...(v2 ? { harness: "v2" as const, focused: true as const } : {}),
       ...(think ? { think: true } : {}),
+      ...(choice !== "auto" ? { modelMode: choice } : {}),
     };
     await job.commit((tx) => job.saveSetup(tx, result));
     return result;

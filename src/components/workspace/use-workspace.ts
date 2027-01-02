@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import type { ModelMode } from "@/lib/model-modes";
 
 import { applyTurnEvent, emptyTurn, type LiveTurn } from "@/lib/live-turn";
 import { AUTO_FIX_LEAD, isInfraError, previewFixPrompt, shouldAutoFix, type PreviewError } from "@/lib/preview-errors";
@@ -18,7 +19,7 @@ export interface UseWorkspace {
   running: boolean;
   /** Queue a prompt on the server; it runs after any turn ahead of it (AI_AGENT.md §4). */
   /** `skipPlan` builds even on a project's first message, for a plan the person already approved. */
-  send: (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => void;
+  send: (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction; modelMode?: ModelMode }) => void;
   /** D190: thinking on for this person's builds (the brain pill). Off by default, so builds are fast. */
   think: boolean;
   setThink: (on: boolean) => void;
@@ -125,7 +126,7 @@ export async function visualCheckFailure(res: Response): Promise<string> {
   return CHECK_FAILED;
 }
 
-type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean };
+type EnqueueBody = { mode: TurnMode; prompt?: string; userMessageId?: string; buildFromIntake?: boolean; skipPlan?: boolean; assetIds?: string[]; action?: TurnAction; think?: boolean; modelMode?: ModelMode };
 
 const THINK_KEY = "gb:think";
 /** How often to look whether credit held by other builds is free again (D269). */
@@ -205,7 +206,7 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
             setCreditsHeld(held);
             setNeedsCredits(!held);
             setPendingSend(body);
-          } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : res.status === 402 && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
+          } else setError(failure?.error === "unauthenticated" ? "Your session ended. Sign in again." : (res.status === 402 || failure?.error === "model_mode_unavailable") && failure?.message ? failure.message : "The build couldn't be queued. Try again.");
         }
       } catch {
         setError("Couldn't reach GoodBuild. Check your connection and try again.");
@@ -284,12 +285,12 @@ export function useWorkspace(initial: WorkspaceState): UseWorkspace {
   }, []);
 
   const send = React.useCallback(
-    (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction }) => {
+    (prompt: string, mode: TurnMode, opts?: { buildFromIntake?: boolean; skipPlan?: boolean; action?: TurnAction; modelMode?: ModelMode }) => {
       const trimmed = prompt.trim();
       if (!trimmed) return;
       const assetIds = pendingAssets.current;
       pendingAssets.current = [];
-      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(thinkRef.current ? { think: true } : {}), ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}) }));
+      sending.current = sending.current.then(() => enqueue({ mode, prompt: trimmed, assetIds, ...(thinkRef.current ? { think: true } : {}), ...(opts?.buildFromIntake ? {buildFromIntake:true}:{}), ...(opts?.skipPlan ? { skipPlan: true } : {}), ...(opts?.action ? { action: opts.action } : {}), ...(opts?.modelMode ? { modelMode: opts.modelMode } : {}) }));
     },
     [enqueue],
   );

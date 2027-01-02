@@ -58,6 +58,24 @@ describe("POST turns", () => {
     expect([job.funding, job.holdMicro]).toEqual(["free", 0]);
   });
 
+  it("validates the public choice, requires owner authentication, and saves Fast on the job", async () => {
+    expect((await send(projectId, { prompt: "Build it", modelMode: "expert" })).status).toBe(400);
+    vi.stubEnv("AI_CREDITS_SONNET_ENABLED", "");
+    try {
+      expect((await send(projectId, { prompt: "Build it", modelMode: "advanced" })).status).toBe(409);
+      expect(await db.select().from(turnJobs)).toHaveLength(0);
+    } finally { vi.unstubAllEnvs(); }
+    const originalSession = session;
+    session = null;
+    expect((await send(projectId, { prompt: "Build it", modelMode: "fast" })).status).toBe(401);
+    session = originalSession;
+    const res = await send(projectId, { prompt: "Build it", modelMode: "fast" });
+    expect(res.status).toBe(202);
+    const body = await res.json();
+    const [message] = await db.select().from(messages).where(eq(messages.id, body.messageId));
+    expect(message.meta?.modelMode).toBe("fast");
+  });
+
   it("refuses at the free limit with the same 402 as before, and queues nothing", async () => {
     await useUpFree();
     const res = await send(projectId, { prompt: "Build it" });
